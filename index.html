@@ -137,11 +137,17 @@
   #fbiHud{position:absolute;inset:0;pointer-events:none;z-index:5;display:none}
   #fbiHud #fbiHits{position:absolute;top:14px;left:22px}
   #fbiHud #fbiTimer{position:absolute;top:14px;right:22px}
+  /* FBI center badge — mirrors the saucer ABDUCT quota box (#questBox) in size/spot: level + countdown + tap-to-pause */
+  #fbiHud #fbiCenter{position:absolute;top:14px;left:50%;transform:translateX(-50%);min-width:240px;text-align:center;padding:10px 16px;pointer-events:auto}
+  /* tap-to-pause hint shared by the ABDUCT box and the FBI center badge (touch only) */
+  .tapPause{display:none;margin-top:6px;font-size:10px;font-weight:700;letter-spacing:1px;color:rgba(124,255,178,.75);text-transform:uppercase}
+  body.touch .tapPause{display:block}
+  body.touch #questBox{pointer-events:auto}
   #fbiReloadWrap{height:8px;margin-top:7px;border-radius:8px;overflow:hidden;
     background:rgba(255,255,255,.1);border:1px solid rgba(255,138,106,.45);display:none}
   #fbiReloadBar{height:100%;width:0%;background:linear-gradient(90deg,#ff8a6a,#ffe066);
     box-shadow:0 0 12px rgba(255,138,106,.8);transition:width .08s linear}
-  #fbiHud #fbiMsg{position:absolute;top:18px;left:50%;transform:translateX(-50%);text-align:center;
+  #fbiHud #fbiMsg{position:absolute;top:110px;left:50%;transform:translateX(-50%);text-align:center;
     font-weight:800;font-size:15px;letter-spacing:1px;color:#ff8a6a;text-shadow:0 0 12px rgba(255,60,40,.6);
     background:rgba(40,8,8,.5);border:1px solid rgba(255,90,70,.5);border-radius:24px;padding:8px 18px;transition:opacity .4s}
   /* cockpit terminal look for the main menu */
@@ -225,8 +231,7 @@
   body.touch .stat{padding:4px 8px!important}
   body.touch #questBox{padding:4px 10px!important}
   body.touch #quotaText{font-size:12px!important}
-  body.touch #fbiHitsVal{font-size:14px!important}
-  body.touch #fbiTimerVal{font-size:13px!important}
+  body.touch #fbiHitsVal,body.touch #fbiTimerVal,body.touch #fbiTimeVal{font-size:16px!important}
   body.touch #beamHint{font-size:10px!important;bottom:120px!important}
   /* fade overlay above touch controls so they're visible */
   #fade{z-index:190}
@@ -250,7 +255,12 @@
 <div id="crosshair"></div>
 <div id="fbiHud">
   <div class="stat panel" id="fbiHits" style="padding:8px 16px"><span class="sub">Rocket Hits</span><span class="big glow" id="fbiHitsVal">0 / 10</span></div>
-  <div class="stat panel" id="fbiTimer" style="padding:8px 16px;text-align:right"><span class="sub">Ammo · Time</span><span class="big glow" id="fbiTimerVal" style="font-size:22px">16/16 · 90s</span><div id="fbiReloadWrap"><div id="fbiReloadBar"></div></div></div>
+  <div class="stat panel" id="fbiCenter">
+    <span class="sub">LEVEL <span id="fbiLevelVal">1</span></span>
+    <span class="big glow" id="fbiTimeVal">90s</span>
+    <div class="tapPause">⏸ TAP TO PAUSE</div>
+  </div>
+  <div class="stat panel" id="fbiTimer" style="padding:8px 16px;text-align:right"><span class="sub">Ammo</span><span class="big glow" id="fbiTimerVal">16/16</span><div id="fbiReloadWrap"><div id="fbiReloadBar"></div></div></div>
   <div id="fbiMsg">🚀 FBI COUNTER-STRIKE — down the saucer! Land <b>10</b> rocket hits.</div>
 </div>
 
@@ -267,6 +277,7 @@
       <span class="sub" id="biomeName">FARMLANDS</span>
       <span class="big" id="quotaText" style="font-size:18px">Abduct 0 / 0</span>
       <div id="quotaBarWrap"><div id="quotaBar"></div></div>
+      <div class="tapPause">⏸ TAP TO PAUSE</div>
     </div>
     <div class="stat panel" style="padding:8px 16px;text-align:right">
       <span class="sub">Level</span><span class="big glow" id="levelVal">1</span>
@@ -4685,8 +4696,9 @@ function defenseCamera(dt,T){
 }
 function updateFbiHud(){
   $('#fbiHitsVal').textContent=fbiHits+' / '+fbiHitsNeeded;
-  const ammo=fbiReload>0?'RELOAD':(fbiAmmo+'/'+fbiAmmoMax);
-  $('#fbiTimerVal').textContent=ammo+'  ·  '+Math.max(0,Math.ceil(fbiTimer))+'s';
+  $('#fbiTimerVal').textContent=fbiReload>0?'RELOAD':(fbiAmmo+'/'+fbiAmmoMax);   // ammo badge: ammo only (matches Rocket Hits proportions)
+  $('#fbiTimeVal').textContent=Math.max(0,Math.ceil(fbiTimer))+'s';              // countdown moved to the center badge
+  $('#fbiLevelVal').textContent=level;
   const wrap=$('#fbiReloadWrap'), bar=$('#fbiReloadBar');
   if(fbiReload>0){
     wrap.style.display='block';
@@ -5488,9 +5500,10 @@ function initTouch(){
   document.body.classList.add('touch');
   ['Move','Beam','Fire','Rise','Dive','StrafeL','StrafeR','Brake','FireR','Reload','Hint'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
   _tEl.overlay=$('#touchOverlay');   // element id is #touchOverlay, NOT #tOverlay — query it explicitly (this was the bug that kept the overlay hidden)
-  // tap the quest/ABDUCT box to pause — bound once here; reads state at tap time
-  const qBox=$('#questBox');
-  if(qBox) qBox.onclick=()=>{ if(state===ST.PLAY||state===ST.DEFENSE) togglePause(); };
+  // tap the quest/ABDUCT box (saucer) or the FBI center badge to pause — bound once; reads state at tap time
+  const _tapPause=()=>{ if(state===ST.PLAY||state===ST.DEFENSE) togglePause(); };
+  const qBox=$('#questBox'); if(qBox) qBox.onclick=_tapPause;
+  const fbiC=$('#fbiCenter'); if(fbiC) fbiC.onclick=_tapPause;
   // show saucer buttons by default
   _showTouchMode('saucer');
   _tEl.hint.style.display='block';
