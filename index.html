@@ -224,8 +224,6 @@
   .tBtn.fireR{background:rgba(255,224,102,.35);border-color:rgba(255,224,102,.7);right:15px;bottom:180px;font-size:10px}
   .tBtn.reloadR{background:rgba(72,224,255,.3);border-color:rgba(72,224,255,.7);right:15px;bottom:270px;font-size:10px}
   .tBtn.held.fireR{background:rgba(255,150,50,.5);box-shadow:0 0 14px rgba(255,150,50,.5)}
-  #tHint{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);color:rgba(124,255,178,.5);font-size:10px;font-weight:600;letter-spacing:.5px;white-space:nowrap;text-shadow:0 2px 4px rgba(0,0,0,.7)}
-  body.touch #tHint{display:block}
   /* mobile HUD scaling */
   body.touch #topbar{font-size:11px;gap:4px}
   body.touch .stat{padding:4px 8px!important}
@@ -1753,8 +1751,16 @@ function roadSurfaceY(cx,cz,nx,nz,w){
     heightAt(cx+nx*w*0.5,cz+nz*w*0.5), heightAt(cx-nx*w*0.5,cz-nz*w*0.5));
   return Math.max(m,WATER_LEVEL+0.05)+0.22;
 }
+/* one shared deck height for a crossing so both roads meet dead level (no overlap step) — samples the whole junction footprint */
+function intersectionDeckY(x,z){
+  let m=WATER_LEVEL+0.05;
+  for(const [dx,dz] of [[0,0],[ROAD_HALF,0],[-ROAD_HALF,0],[0,ROAD_HALF],[0,-ROAD_HALF],
+                        [ROAD_HALF,ROAD_HALF],[-ROAD_HALF,ROAD_HALF],[ROAD_HALF,-ROAD_HALF],[-ROAD_HALF,-ROAD_HALF]])
+    m=Math.max(m,heightAt(x+dx,z+dz));
+  return m+0.22;
+}
 /* ---- continuous graded road: flat level top + sloped shoulders down to the ground ---- */
-function buildRoadRibbon(parent,a,b,width){
+function buildRoadRibbon(parent,a,b,width,others){
   const N=170; const pts=[];
   for(let i=0;i<=N;i++){ const t=i/N; pts.push(new THREE.Vector3(lerp(a.x,b.x,t),0,lerp(a.z,b.z,t))); }
   // terrain-following: nudge road path toward lower ground to avoid climbing hills
@@ -1830,6 +1836,15 @@ function buildRoadRibbon(parent,a,b,width){
         if(rys[j]<th+0.3) rys[j]=th+0.3;
       }
       i=bankB+1;
+    }
+  }
+  // crossings: pull the deck toward one shared junction height so both roads meet perfectly level (no overlapping step / z-fight)
+  if(_intersections.length){
+    for(let i=0;i<=N;i++){
+      for(const it of _intersections){ if(it.iy==null) continue;
+        const d=Math.hypot(pts[i].x-it.x, pts[i].z-it.z), R=ROAD_HALF+width*1.5;
+        if(d<R) rys[i]=lerp(rys[i], it.iy, (1-d/R)*0.9);
+      }
     }
   }
   // pass 2: build the cross-section — road extends to railing edge, flat across, flush with road surface
@@ -1910,7 +1925,8 @@ function buildRoadRibbon(parent,a,b,width){
   const _z=new THREE.Vector3(0,0,1);
   const _q=new THREE.Quaternion();
   for(let i=5;i<N-5;i+=5){ const p=pts[i], pa=pts[i-1], pb=pts[i+1];
-    if(nearIntersection(p.x,p.z, width*2.2)) continue;
+    // bare the junction of dashes: drop any dash that lands on another road's deck (perpendicular distance is angle-correct for + and x crossings alike)
+    if(others && others.some(s=>distPointSeg(p.x,p.z,s.a,s.b) < ROAD_HALF + width*0.6)) continue;
     const _t=new THREE.Vector3(pb.x-pa.x, rys[i+1]-rys[i-1], pb.z-pa.z).normalize();
     const geo=new THREE.BoxGeometry(width*0.12,0.18,width*0.65);
     _q.setFromUnitVectors(_z,_t); geo.applyQuaternion(_q);
@@ -2064,6 +2080,12 @@ function segIntersect(a1,b1,a2,b2){   // 2D segment intersection in XZ; returns 
   if(t<0||t>1||u<0||u>1) return null;
   return {x:a1.x+t*(b1.x-a1.x), z:a1.z+t*(b1.z-a1.z)};
 }
+function distPointSeg(px,pz,a,b){   // shortest XZ distance from a point to segment a→b
+  const vx=b.x-a.x, vz=b.z-a.z, wx=px-a.x, wz=pz-a.z;
+  const L2=vx*vx+vz*vz; let t=L2>1e-9?(wx*vx+wz*vz)/L2:0; t=clamp(t,0,1);
+  const dx=px-(a.x+vx*t), dz=pz-(a.z+vz*t);
+  return Math.hypot(dx,dz);
+}
 // building placement: collision footprints so structures never overlap / stack
 const ROAD_HALF=5.6;                 // half-width of the tarmac ribbon (width + shoulder)
 let _buildingFootprints=[]; let _ringBlockers=[];
@@ -2216,11 +2238,13 @@ function buildRoadsAndPower(){
     lines=[ {a:V(-WORLD*0.86,rand(-WORLD*0.55,WORLD*0.55)), b:V(WORLD*0.86,rand(-WORLD*0.55,WORLD*0.55))},
             {a:V(rand(-WORLD*0.55,WORLD*0.55),-WORLD*0.86), b:V(rand(-WORLD*0.55,WORLD*0.55),WORLD*0.86)} ];
   }
-  // precompute crossings so dashes/lamps/poles can avoid them
+  // precompute crossings (with a shared deck height) so dashes/lamps/poles can avoid them and the roads meet level
   for(let i=0;i<lines.length;i++) for(let j=i+1;j<lines.length;j++){
-    const ix=segIntersect(lines[i].a,lines[i].b,lines[j].a,lines[j].b); if(ix) _intersections.push(ix); }
+    const ix=segIntersect(lines[i].a,lines[i].b,lines[j].a,lines[j].b);
+    if(ix){ ix.iy=intersectionDeckY(ix.x,ix.z); _intersections.push(ix); } }
   lines.forEach((ln,li)=>{
-    const pts=buildRoadRibbon(roadG,ln.a,ln.b,roadW);
+    const others=lines.filter((_,k)=>k!==li);   // the other roads' segments — for baring dashes across this junction at any angle
+    const pts=buildRoadRibbon(roadG,ln.a,ln.b,roadW,others);
     // store every 4th point as a road exclusion sample (dense enough, cheap enough)
     for(let i=0;i<pts.length;i+=2){ const pa=pts[Math.max(0,i-1)], pb=pts[Math.min(pts.length-1,i+1)]; const rdx=pb.x-pa.x, rdz=pb.z-pa.z, rl=Math.hypot(rdx,rdz)||1; _roadPts.push({x:pts[i].x,z:pts[i].z,nx:-rdz/rl,nz:rdx/rl}); }
     // drivable centerline for ambient traffic (downsampled, riding the road-top height)
@@ -5498,7 +5522,7 @@ function initTouch(){
   if(!('ontouchstart' in window) && !(navigator.maxTouchPoints>0)) return;
   _isTouchDevice=true;
   document.body.classList.add('touch');
-  ['Move','Beam','Fire','Rise','Dive','StrafeL','StrafeR','Brake','FireR','Reload','Hint'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
+  ['Move','Beam','Fire','Rise','Dive','StrafeL','StrafeR','Brake','FireR','Reload'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
   _tEl.overlay=$('#touchOverlay');   // element id is #touchOverlay, NOT #tOverlay — query it explicitly (this was the bug that kept the overlay hidden)
   // tap the quest/ABDUCT box (saucer) or the FBI center badge to pause — bound once; reads state at tap time
   const _tapPause=()=>{ if(state===ST.PLAY||state===ST.DEFENSE) togglePause(); };
@@ -5506,12 +5530,10 @@ function initTouch(){
   const fbiC=$('#fbiCenter'); if(fbiC) fbiC.onclick=_tapPause;
   // show saucer buttons by default
   _showTouchMode('saucer');
-  _tEl.hint.style.display='block';
   function _showTouchMode(mode){
     const isFbi=mode==='fbi';
     ['beam','fire','rise','dive'].forEach(b=>_tEl[b].style.display=isFbi?'none':'');
     ['strafel','strafer','brake','firer','reload'].forEach(b=>_tEl[b].style.display=isFbi?'':'none');
-    _tEl.hint.textContent=isFbi?'L-THUMB drive  |  tap ROCKET  |  hold ROCKET auto-fire':'L-THUMB fly  |  ▲▼ altitude  |  hold BEAM to abduct · BOOST for speed';
   }
   window._showTouchMode=_showTouchMode;
   // bind hold buttons
@@ -5603,9 +5625,14 @@ if(DEBUG){
 /* ===================== END DEBUG ===================== */
 /* dev-only state hooks for screenshot/QA tooling — only active with ?dbg=1, inert otherwise */
 if(new URLSearchParams(location.search).has('dbg')){
-  window.__dbg={ ST, startGame, startDefense, togglePause,
+  window.__dbg={ ST, startGame, startDefense, togglePause, genBiome, THREE, scene, camera, renderer, roadDeckY,
     get state(){return state;}, set state(v){state=v;},
-    get level(){return level;}, set level(v){level=v;} };
+    get level(){return level;}, set level(v){level=v;},
+    get intersections(){return _intersections;},
+    // one-shot top-down render over (x,z); returns a PNG data URL captured before the game loop redraws
+    topShot(x,z,h=130){ camera.position.set(x,h,z+0.001); camera.up.set(0,0,-1); camera.lookAt(x,0,z);
+      camera.fov=55; camera.updateProjectionMatrix(); renderer.render(scene,camera);
+      return renderer.domElement.toDataURL('image/png'); } };
 }
 frame();
 </script>
@@ -5625,7 +5652,6 @@ frame();
   <div id="tBrake" class="tBtn brake fbi" style="display:none">BRK</div>
   <div id="tFireR" class="tBtn fireR fbi" style="display:none">ROCKET</div>
   <div id="tReload" class="tBtn reloadR fbi" style="display:none">RELOAD</div>
-  <div id="tHint" style="display:none"></div>
 </div>
 
 </body>
