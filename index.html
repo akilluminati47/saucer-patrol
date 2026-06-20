@@ -230,6 +230,20 @@
   #topbar{transform:scale(var(--uiScale,1));transform-origin:top center}
   #fbiHud #fbiHits{transform:scale(var(--uiScale,1));transform-origin:top left}
   #fbiHud #fbiTimer{transform:scale(var(--uiScale,1));transform-origin:top right}
+  /* touch: scale the entire menu/card/overlay system aggressively for phones — use direct sizing, NOT transform (transform breaks touch hit detection) */
+  body.touch .card{max-width:96vw!important;padding:12px 14px!important;margin-top:8px!important}
+  body.touch .title{font-size:clamp(26px,9vw,48px)!important;letter-spacing:2px!important}
+  body.touch .subtitle{font-size:10px!important;letter-spacing:3px!important}
+  body.touch .btn{font-size:13px!important;padding:10px 14px!important}
+  body.touch .ctrlRow{font-size:10px!important;padding:4px 0!important}
+  body.touch .ctrlGrid{gap:2px 8px!important;margin-top:2px!important}
+  body.touch .kc{min-width:18px!important;height:18px!important;font-size:9px!important;padding:0 3px!important}
+  body.touch .settingRow{width:auto!important;max-width:92vw!important;font-size:11px!important;gap:12px!important}
+  body.touch .row{gap:6px!important;margin-top:10px!important}
+  body.touch .termhead{font-size:10px!important}
+  body.touch .padStatus{font-size:10px!important;margin-top:6px!important}
+  body.touch #beamHint{font-size:12px!important;bottom:100px!important}
+  body.touch #settingsBtn2{font-size:11px!important;padding:8px 12px!important}
   body.touch #beamHint{font-size:10px!important;bottom:120px!important}
   /* fade overlay above touch controls so they're visible */
   #fade{z-index:190}
@@ -293,7 +307,7 @@
     <div class="subtitle">Abduction Patrol</div>
   </div>
   <div class="row"><button class="btn" id="gateBtn">▶  START GAME</button></div>
-  <div style="margin-top:12px;font-size:12px;letter-spacing:2px;opacity:.6">click &nbsp;·&nbsp; press ENTER &nbsp;·&nbsp; or any controller button</div>
+  <div style="margin-top:12px;font-size:12px;letter-spacing:2px;opacity:.6">click &nbsp;·&nbsp; press SPACE &nbsp;·&nbsp; ENTER &nbsp;·&nbsp; or any controller button</div>
   <div style="position:absolute;bottom:16px;right:20px;color:#ffffff;font-family:'JetBrains Mono','Courier New',monospace;font-size:13px;letter-spacing:1px;opacity:0.7">&copy; 2026 &bull; AK &amp; Co.</div>
 </div>
 
@@ -757,7 +771,7 @@ function applyViewport(){
   if(a<_REF_ASPECT) vfov=Math.min(2*Math.atan(Math.tan(_REF_HFOV/2)/a)*180/Math.PI, 102);  // portrait: lock horizontal fov, cap to avoid fisheye
   camera.fov=vfov; camera.aspect=a; camera.updateProjectionMatrix();
   // responsive UI scale so the HUD keeps its 1440p proportions on any screen (1 on desktop, smaller on phones)
-  const s=Math.max(0.5, Math.min(1, Math.min(innerWidth/560, innerHeight/900)));
+  const s=Math.max(0.38, Math.min(1, Math.min(innerWidth/600, innerHeight/960)));
   document.documentElement.style.setProperty('--uiScale', s.toFixed(3));
 }
 applyViewport();
@@ -5538,7 +5552,7 @@ let _tMoveId=null,_tAimId=null,_tMoveCX=0,_tMoveCY=0,_tAimLX=0,_tAimLY=0;
 let _tModeShown=null;
 const _tEl={};
 function initTouch(){
-  if(!('ontouchstart' in window) && !(navigator.maxTouchPoints>0)) return;
+  if(!('ontouchstart' in window) && !(navigator.maxTouchPoints>0) && !(window.matchMedia&&matchMedia('(pointer:coarse)').matches)) return;
   _isTouchDevice=true;
   document.body.classList.add('touch');
   ['Move','Beam','Fire','Rise','Dive','StrafeL','StrafeR','Brake','FireR','Reload'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
