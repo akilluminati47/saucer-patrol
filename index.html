@@ -219,13 +219,13 @@
   .tBtn.dive{background:rgba(72,224,255,.4);border-color:rgba(72,224,255,.7);right:110px;bottom:110px}    /* ▼ DOWN */
   .tBtn.shoot{background:rgba(124,255,178,.35);border-color:rgba(124,255,178,.7);right:30px;bottom:110px} /* BEAM (green) beside DOWN */
   .tBtn.beam{background:rgba(255,224,102,.4);border-color:rgba(255,224,102,.78);right:30px;bottom:190px}  /* BOOST (yellow) beside UP */
-  /* FBI defense touch buttons */
+  /* FBI defense touch buttons — 2×2 corner grid matching saucer spacing, ROCKET on 3rd row above right column */
   .tBtn.fbi{padding:4px}
-  .tBtn.strafeL{background:rgba(124,255,178,.3);right:120px;bottom:80px;font-size:16px}
-  .tBtn.strafeR{background:rgba(124,255,178,.3);right:30px;bottom:80px;font-size:16px}
-  .tBtn.brake{background:rgba(255,94,184,.3);border-color:rgba(255,94,184,.7);right:110px;bottom:280px;font-size:10px}
-  .tBtn.fireR{background:rgba(255,224,102,.35);border-color:rgba(255,224,102,.7);right:15px;bottom:180px;font-size:10px}
-  .tBtn.reloadR{background:rgba(72,224,255,.3);border-color:rgba(72,224,255,.7);right:15px;bottom:270px;font-size:10px}
+  .tBtn.strafeL{background:rgba(124,255,178,.3);right:105px;bottom:25px;font-size:16px}
+  .tBtn.strafeR{background:rgba(124,255,178,.3);right:25px;bottom:25px;font-size:16px}
+  .tBtn.brake{background:rgba(255,94,184,.3);border-color:rgba(255,94,184,.7);right:105px;bottom:105px;font-size:10px}
+  .tBtn.reloadR{background:rgba(72,224,255,.3);border-color:rgba(72,224,255,.7);right:25px;bottom:105px;font-size:10px}
+  .tBtn.fireR{background:rgba(255,224,102,.35);border-color:rgba(255,224,102,.7);right:25px;bottom:185px;font-size:10px}
   /* responsive HUD scale: top groups scale by --uiScale so they hold their 1440p proportions on any screen (1 on desktop, smaller on phones) */
   #topbar{transform:scale(var(--uiScale,1));transform-origin:top center}
   #fbiHud #fbiHits{transform:scale(var(--uiScale,1));transform-origin:top left}
@@ -257,15 +257,17 @@
   #fade{z-index:190}
   /* ---- portrait touch: buttons to bottom-right corner, joystick to bottom-left, badges to edges ---- */
   @media (orientation:portrait){
+    /* saucer buttons */
     body.touch .tBtn.rise{right:105px;bottom:105px}
     body.touch .tBtn.dive{right:105px;bottom:25px}
     body.touch .tBtn.shoot{right:25px;bottom:25px}
     body.touch .tBtn.beam{right:25px;bottom:105px}
+    /* fbi buttons — same 2×2 grid + ROCKET 3rd row */
     body.touch .tBtn.strafeL{right:105px;bottom:25px}
     body.touch .tBtn.strafeR{right:25px;bottom:25px}
-    body.touch .tBtn.fireR{right:105px;bottom:105px}
-    body.touch .tBtn.brake{right:25px;bottom:105px}
-    body.touch .tBtn.reloadR{right:25px;bottom:185px}
+    body.touch .tBtn.brake{right:105px;bottom:105px}
+    body.touch .tBtn.reloadR{right:25px;bottom:105px}
+    body.touch .tBtn.fireR{right:25px;bottom:185px}
     body.touch #tMove{left:12px;bottom:12px}
     body.touch #topbar{padding:0 6px!important;gap:2px!important}
     body.touch .stat{font-size:9px!important;letter-spacing:0.5px!important}
@@ -273,6 +275,10 @@
     body.touch .stat .sub{font-size:8px!important}
     body.touch #questBox{min-width:auto!important;padding:6px 8px!important}
     body.touch #quotaBarWrap{height:8px;margin-top:4px}
+    /* fbi badges match saucer sizing */
+    body.touch #fbiHud #fbiHits{transform:scale(1)!important}
+    body.touch #fbiHud #fbiTimer{transform:scale(1)!important}
+    body.touch #fbiCenter{transform:translate(-50%,0) scale(1)!important}
   }
   /* ---- landscape touch: larger top badges, buttons and joystick stay as-is with slight edge nudge ---- */
   @media (orientation:landscape){
@@ -280,11 +286,19 @@
     body.touch .tBtn.dive{right:110px;bottom:100px}
     body.touch .tBtn.shoot{right:28px;bottom:100px}
     body.touch .tBtn.beam{right:28px;bottom:180px}
+    /* fbi buttons landscape — same positions as default */
+    body.touch .tBtn.strafeL{right:105px;bottom:25px}
+    body.touch .tBtn.strafeR{right:25px;bottom:25px}
+    body.touch .tBtn.brake{right:105px;bottom:105px}
+    body.touch .tBtn.reloadR{right:25px;bottom:105px}
+    body.touch .tBtn.fireR{right:25px;bottom:185px}
     body.touch #tMove{left:18px;bottom:90px}
     body.touch #topbar{padding:0 10px!important}
     body.touch .stat{font-size:11px!important}
     body.touch .stat .big{font-size:24px!important}
     body.touch .stat .sub{font-size:9px!important}
+    /* fbi badges match saucer sizing in landscape */
+    body.touch #fbiHitsVal,body.touch #fbiTimerVal,body.touch #fbiTimeVal{font-size:inherit!important}
   }
 </style>
 </head>
@@ -5741,7 +5755,7 @@ frame();
   <!-- fbi mode -->
   <div id="tStrafeL" class="tBtn strafeL fbi" style="display:none">◀</div>
   <div id="tStrafeR" class="tBtn strafeR fbi" style="display:none">▶</div>
-  <div id="tBrake" class="tBtn brake fbi" style="display:none">BRK</div>
+   <div id="tBrake" class="tBtn brake fbi" style="display:none">BRAKE</div>
   <div id="tFireR" class="tBtn fireR fbi" style="display:none">ROCKET</div>
   <div id="tReload" class="tBtn reloadR fbi" style="display:none">RELOAD</div>
 </div>
