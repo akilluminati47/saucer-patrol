@@ -138,7 +138,7 @@
   #fbiHud #fbiHits{position:absolute;top:14px;left:22px}
   #fbiHud #fbiTimer{position:absolute;top:14px;right:22px}
   /* FBI center badge — mirrors the saucer ABDUCT quota box (#questBox) in size/spot: level + countdown + tap-to-pause */
-  #fbiHud #fbiCenter{position:absolute;top:14px;left:50%;transform:translateX(-50%);min-width:240px;text-align:center;padding:10px 16px;pointer-events:auto}
+  #fbiHud #fbiCenter{position:absolute;top:14px;left:50%;transform:translate(-50%,0) scale(var(--uiScale,1));transform-origin:top center;min-width:240px;text-align:center;padding:10px 16px;pointer-events:auto}
   /* tap-to-pause hint shared by the ABDUCT box and the FBI center badge (touch only) */
   .tapPause{display:none;margin-top:6px;font-size:10px;font-weight:700;letter-spacing:1px;color:rgba(124,255,178,.75);text-transform:uppercase}
   body.touch .tapPause{display:block}
@@ -226,12 +226,10 @@
   .tBtn.brake{background:rgba(255,94,184,.3);border-color:rgba(255,94,184,.7);right:110px;bottom:280px;font-size:10px}
   .tBtn.fireR{background:rgba(255,224,102,.35);border-color:rgba(255,224,102,.7);right:15px;bottom:180px;font-size:10px}
   .tBtn.reloadR{background:rgba(72,224,255,.3);border-color:rgba(72,224,255,.7);right:15px;bottom:270px;font-size:10px}
-  /* mobile HUD scaling */
-  body.touch #topbar{font-size:11px;gap:4px}
-  body.touch .stat{padding:4px 8px!important}
-  body.touch #questBox{padding:4px 10px!important}
-  body.touch #quotaText{font-size:12px!important}
-  body.touch #fbiHitsVal,body.touch #fbiTimerVal,body.touch #fbiTimeVal{font-size:16px!important}
+  /* responsive HUD scale: top groups scale by --uiScale so they hold their 1440p proportions on any screen (1 on desktop, smaller on phones) */
+  #topbar{transform:scale(var(--uiScale,1));transform-origin:top center}
+  #fbiHud #fbiHits{transform:scale(var(--uiScale,1));transform-origin:top left}
+  #fbiHud #fbiTimer{transform:scale(var(--uiScale,1));transform-origin:top right}
   body.touch #beamHint{font-size:10px!important;bottom:120px!important}
   /* fade overlay above touch controls so they're visible */
   #fade{z-index:190}
@@ -749,6 +747,20 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x0a1430, 0.0065);
 
 const camera = new THREE.PerspectiveCamera(62, innerWidth/innerHeight, 0.1, 2200);
+// keep a consistent FRAMING across aspect ratios: 62° vertical fov at the 16:9 desktop reference, and on
+// narrower (portrait / phone) screens widen the vertical fov so the same world WIDTH stays visible.
+const _REF_ASPECT=16/9, _BASE_VFOV=62;
+const _REF_HFOV=2*Math.atan(Math.tan(_BASE_VFOV*Math.PI/360)*_REF_ASPECT);
+function applyViewport(){
+  const a=innerWidth/innerHeight;
+  let vfov=_BASE_VFOV;
+  if(a<_REF_ASPECT) vfov=Math.min(2*Math.atan(Math.tan(_REF_HFOV/2)/a)*180/Math.PI, 102);  // portrait: lock horizontal fov, cap to avoid fisheye
+  camera.fov=vfov; camera.aspect=a; camera.updateProjectionMatrix();
+  // responsive UI scale so the HUD keeps its 1440p proportions on any screen (1 on desktop, smaller on phones)
+  const s=Math.max(0.5, Math.min(1, Math.min(innerWidth/560, innerHeight/900)));
+  document.documentElement.style.setProperty('--uiScale', s.toFixed(3));
+}
+applyViewport();
 
 // ---- post-processing: speed motion blur that smears the WORLD but keeps the saucer (screen centre) sharp ----
 // The scene is drawn straight to the screen, so the carefully-tuned sky / sunset look is left completely untouched.
@@ -5361,7 +5373,7 @@ function startAtLevel(lvl){
   },40);
 }
 
-addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+addEventListener('resize',()=>{ applyViewport();
   renderer.setSize(innerWidth,innerHeight); makeFrameTex(); });
 
 // gamepad start hint poll
