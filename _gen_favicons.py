@@ -13,18 +13,20 @@ for f in os.listdir(root):
             print(f'  DEL {f}')
 
 def add_drop_shadow(img):
-    sx, sy = max(1, img.width//50), max(1, img.width//50) + 1
-    blur = max(1, img.width//42)
-    opacity = min(180, 130 + img.width//8)
+    blur = max(2, img.width // 36)
+    opacity = min(160, 100 + img.width // 6)
     alpha = img.split()[3]
-    pad = int(blur * 2.5)
-    shadow = Image.new('RGBA', (img.width + pad*2, img.height + pad*2), (0,0,0,0))
-    shadow.paste((0,0,0,opacity), (pad - sx, pad - sy), alpha)
+    pad = int(blur * 3)
+    size = img.width + pad * 2
+    # shadow = full black silhouette, blurred, centered
+    shadow = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    shadow.paste((0, 0, 0, opacity), (pad, pad), alpha)
     shadow = shadow.filter(ImageFilter.GaussianBlur(blur))
-    result = Image.new('RGBA', shadow.size, (0,0,0,0))
-    result.paste(shadow, (0,0))
+    # composite original centered over shadow
+    result = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    result.paste(shadow, (0, 0))
     result.paste(img, (pad, pad), img)
-    return result.crop((pad, pad, pad+img.width, pad+img.height))
+    return result.crop((pad, pad, pad + img.width, pad + img.height))
 
 sizes = [16, 32, 64, 128, 180, 256, 512]
 for s in sizes:
@@ -74,4 +76,4 @@ with open(os.path.join(root, 'favicon-512.ico'), 'wb') as f:
 print(f'  ICO favicon-512.ico ({len(png512)}B)')
 
 src.close()
-print('DONE')
+print('DONE — centered drop shadow')
