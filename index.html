@@ -255,6 +255,37 @@
   body.touch #beamHint{font-size:10px!important;bottom:120px!important}
   /* fade overlay above touch controls so they're visible */
   #fade{z-index:190}
+  /* ---- portrait touch: buttons to bottom-right corner, joystick to bottom-left, badges to edges ---- */
+  @media (orientation:portrait){
+    body.touch .tBtn.rise{right:105px;bottom:105px}
+    body.touch .tBtn.dive{right:105px;bottom:25px}
+    body.touch .tBtn.shoot{right:25px;bottom:25px}
+    body.touch .tBtn.beam{right:25px;bottom:105px}
+    body.touch .tBtn.strafeL{right:105px;bottom:25px}
+    body.touch .tBtn.strafeR{right:25px;bottom:25px}
+    body.touch .tBtn.fireR{right:105px;bottom:105px}
+    body.touch .tBtn.brake{right:25px;bottom:105px}
+    body.touch .tBtn.reloadR{right:25px;bottom:185px}
+    body.touch #tMove{left:12px;bottom:12px}
+    body.touch #topbar{padding:0 6px!important;gap:2px!important}
+    body.touch .stat{font-size:9px!important;letter-spacing:0.5px!important}
+    body.touch .stat .big{font-size:20px!important}
+    body.touch .stat .sub{font-size:8px!important}
+    body.touch #questBox{min-width:auto!important;padding:6px 8px!important}
+    body.touch #quotaBarWrap{height:8px;margin-top:4px}
+  }
+  /* ---- landscape touch: larger top badges, buttons and joystick stay as-is with slight edge nudge ---- */
+  @media (orientation:landscape){
+    body.touch .tBtn.rise{right:110px;bottom:180px}
+    body.touch .tBtn.dive{right:110px;bottom:100px}
+    body.touch .tBtn.shoot{right:28px;bottom:100px}
+    body.touch .tBtn.beam{right:28px;bottom:180px}
+    body.touch #tMove{left:18px;bottom:90px}
+    body.touch #topbar{padding:0 10px!important}
+    body.touch .stat{font-size:11px!important}
+    body.touch .stat .big{font-size:24px!important}
+    body.touch .stat .sub{font-size:9px!important}
+  }
 </style>
 </head>
 <body>
@@ -278,7 +309,7 @@
   <div class="stat panel" id="fbiCenter">
     <span class="sub">LEVEL <span id="fbiLevelVal">1</span></span>
     <span class="big glow" id="fbiTimeVal">90s</span>
-    <div class="tapPause">⏸ TAP TO PAUSE</div>
+    <div class="tapPause">TAP TO PAUSE</div>
   </div>
   <div class="stat panel" id="fbiTimer" style="padding:8px 16px;text-align:right"><span class="sub">Ammo</span><span class="big glow" id="fbiTimerVal">16/16</span><div id="fbiReloadWrap"><div id="fbiReloadBar"></div></div></div>
   <div id="fbiMsg">🚀 FBI COUNTER-STRIKE — down the saucer! Land <b>10</b> rocket hits.</div>
@@ -297,7 +328,7 @@
       <span class="sub" id="biomeName">FARMLANDS</span>
       <span class="big" id="quotaText" style="font-size:18px">Abduct 0 / 0</span>
       <div id="quotaBarWrap"><div id="quotaBar"></div></div>
-      <div class="tapPause">⏸ TAP TO PAUSE</div>
+      <div class="tapPause">TAP TO PAUSE</div>
     </div>
     <div class="stat panel" style="padding:8px 16px;text-align:right">
       <span class="sub">Level</span><span class="big glow" id="levelVal">1</span>
@@ -3612,7 +3643,7 @@ function updatePlay(dt){
   const inp=Input.read();
   // touch overlay → saucer controls
   if(_isTouchDevice){
-    inp.mx=_touchMoveX||inp.mx; inp.my=-_touchMoveY||inp.my;
+    inp.mx=_touchMoveX||inp.mx; inp.my=_touchMoveY||inp.my;  // touch: push-up = forward
     if(_touchRise) inp.alt=1; else if(_touchDive) inp.alt=-1;
     if(_touchShoot) inp.beam=true;
     if(_touchBeam) inp.boost=true;
@@ -5121,7 +5152,7 @@ function updateDefense(dt,T){
   _boostCharge=lerp(_boostCharge,boosting?1:0,1-Math.pow(0.001,dt));
   // touch controls: drive, strafe, brake, rocket fire, boost
   if(_isTouchDevice){
-    if(_touchMoveY||_touchMoveX){ mx+=_touchMoveX; my-=_touchMoveY; }
+    if(_touchMoveY||_touchMoveX){ mx+=_touchMoveX; my+=_touchMoveY; }
     if(_touchStrafe!==0) sd+=_touchStrafe;
     if(_touchReload){ _touchReload=false; if(fbiAmmo<fbiAmmoMax&&fbiReload<=0){ fbiAmmo++; _manualReloadCooldown=0.3; updateFbiHud(); Audio.tone(330*Math.pow(2,randInt(0,15)/16),0.07,'square',0.14); } }
     if(_touchFireR){
@@ -5573,10 +5604,10 @@ function initTouch(){
   document.body.classList.add('touch');
   ['Move','Beam','Fire','Rise','Dive','StrafeL','StrafeR','Brake','FireR','Reload'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
   _tEl.overlay=$('#touchOverlay');   // element id is #touchOverlay, NOT #tOverlay — query it explicitly (this was the bug that kept the overlay hidden)
-  // tap the quest/ABDUCT box (saucer) or the FBI center badge to pause — bound once; reads state at tap time
-  const _tapPause=()=>{ if(state===ST.PLAY||state===ST.DEFENSE) togglePause(); };
-  const qBox=$('#questBox'); if(qBox) qBox.onclick=_tapPause;
-  const fbiC=$('#fbiCenter'); if(fbiC) fbiC.onclick=_tapPause;
+  // tap the quest/ABDUCT box (saucer) or the FBI center badge to pause — use pointerdown for instant touch response
+  const _tapPause=e=>{ e.preventDefault(); if(state===ST.PLAY||state===ST.DEFENSE) togglePause(); };
+  const qBox=$('#questBox'); if(qBox){ qBox.addEventListener('pointerdown',_tapPause); qBox.onclick=_tapPause; }
+  const fbiC=$('#fbiCenter'); if(fbiC){ fbiC.addEventListener('pointerdown',_tapPause); fbiC.onclick=_tapPause; }
   // show saucer buttons by default
   _showTouchMode('saucer');
   // wire up all menu buttons for touch: tap-down highlight + release click
