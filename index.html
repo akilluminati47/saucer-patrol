@@ -234,7 +234,8 @@
   body.touch .card{max-width:96vw!important;padding:12px 14px!important;margin-top:8px!important}
   body.touch .title{font-size:clamp(26px,9vw,48px)!important;letter-spacing:2px!important}
   body.touch .subtitle{font-size:10px!important;letter-spacing:3px!important}
-  body.touch .btn{font-size:13px!important;padding:10px 14px!important}
+  body.touch .btn{font-size:13px!important;padding:10px 14px!important;cursor:pointer!important;touch-action:manipulation!important}
+  body.touch .btn.focused{outline:2px solid rgba(255,255,255,.6);box-shadow:0 0 18px rgba(124,255,178,.7)!important}
   body.touch .ctrlRow{font-size:10px!important;padding:4px 0!important}
   body.touch .ctrlGrid{gap:2px 8px!important;margin-top:2px!important}
   body.touch .kc{min-width:18px!important;height:18px!important;font-size:9px!important;padding:0 3px!important}
@@ -244,6 +245,13 @@
   body.touch .padStatus{font-size:10px!important;margin-top:6px!important}
   body.touch #beamHint{font-size:12px!important;bottom:100px!important}
   body.touch #settingsBtn2{font-size:11px!important;padding:8px 12px!important}
+  /* touch: highlight buttons on tap-down, unhighlight on release */
+  body.touch .btn.tapped{transform:scale(0.93);box-shadow:0 0 30px rgba(255,255,255,.8)!important;transition:transform .06s,box-shadow .06s}
+  /* touch control grid — shown instead of keyboard WASD */
+  #touchCtrls{display:none}
+  body.touch #touchCtrls{display:grid}
+  body.touch #saucerCtrls{display:none}
+  body.touch #fbiCtrls{display:none}
   body.touch #beamHint{font-size:10px!important;bottom:120px!important}
   /* fade overlay above touch controls so they're visible */
   #fade{z-index:190}
@@ -344,6 +352,14 @@
       <div class="ctrlRow"><b>Rocket Reload</b><span class="key"><span class="kc">R</span><span class="kc pad">B</span></span></div>
       <div class="ctrlRow"><b>Debug Log</b><span class="key"><span class="kc">TAB</span></span></div>
       <div class="ctrlRow"><b>Pause Game</b><span class="key"><span class="kc">ESC</span><span class="kc">ENTER</span><span class="kc pad">START</span></span></div>
+    </div>
+    <div class="ctrlGrid" id="touchCtrls">
+      <div class="ctrlRow"><b>Fly / Steer</b><span class="key"><span class="kc pad">L-THUMB</span></span></div>
+      <div class="ctrlRow"><b>Look / Aim</b><span class="key"><span class="kc pad">SWIPE R</span></span></div>
+      <div class="ctrlRow"><b>▲ Ascend / ▼ Descend</b><span class="key"><span class="kc pad">BTN ▲▼</span></span></div>
+      <div class="ctrlRow"><b>Abduct Beam</b><span class="key"><span class="kc pad">BEAM</span></span></div>
+      <div class="ctrlRow"><b>Boost Speed</b><span class="key"><span class="kc pad">BOOST</span></span></div>
+      <div class="ctrlRow"><b>Pause Game</b><span class="key"><span class="kc pad">TAP ABDUCT</span></span></div>
     </div>
     <p style="margin-top:14px;font-size:13px;opacity:.75;line-height:1.6">🛸</p>
   </div>
@@ -5563,6 +5579,18 @@ function initTouch(){
   const fbiC=$('#fbiCenter'); if(fbiC) fbiC.onclick=_tapPause;
   // show saucer buttons by default
   _showTouchMode('saucer');
+  // wire up all menu buttons for touch: tap-down highlight + release click
+  const _allBtns=document.querySelectorAll('.btn');
+  _allBtns.forEach(b=>{
+    b.addEventListener('pointerdown',e=>{ e.preventDefault(); b.classList.add('tapped'); });
+    b.addEventListener('pointerup',e=>{ b.classList.remove('tapped'); b.click(); });
+    b.addEventListener('pointerleave',()=>{ b.classList.remove('tapped'); });
+    b.addEventListener('pointercancel',()=>{ b.classList.remove('tapped'); });
+  });
+  // hide keyboard focus highlight on touch
+  const _style=document.createElement('style');
+  _style.textContent='body.touch .btn.focused{outline:none!important;box-shadow:none!important}';
+  document.head.appendChild(_style);
   function _showTouchMode(mode){
     const isFbi=mode==='fbi';
     ['beam','fire','rise','dive'].forEach(b=>_tEl[b].style.display=isFbi?'none':'');
