@@ -3350,9 +3350,10 @@ function frame(){
     _tEl.overlay.classList.toggle('on', playMode||state===ST.DEFENSE);
     const tMode = state===ST.DEFENSE ? 'fbi' : (playMode ? 'saucer' : null);
     if(tMode && tMode!==_tModeShown){ window._showTouchMode(tMode); _tModeShown=tMode; }   // only swap button set when the mode actually changes
-    // touch aim → camera
+    // touch aim → camera (match the mouse/gamepad pitch range per mode: PLAY -0.12..1.15, DEFENSE -0.5..0.95)
     if(_touchAimDx||_touchAimDy){
-      camYaw-=_touchAimDx*0.003; camPitch=clamp(camPitch-_touchAimDy*0.0025,-0.5,0.95);
+      const _pMin = state===ST.DEFENSE ? -0.5 : -0.12, _pMax = state===ST.DEFENSE ? 0.95 : 1.15;
+      camYaw-=_touchAimDx*0.003; camPitch=clamp(camPitch-_touchAimDy*0.0025,_pMin,_pMax);
       _touchAimDx=0;_touchAimDy=0;
     }
   }
@@ -5525,6 +5526,8 @@ function initTouch(){
       const left=t.clientX<window.innerWidth*0.5;
       if(left&&_tMoveId===null){
         _tMoveId=t.identifier;_tMoveCX=t.clientX;_tMoveCY=t.clientY;
+        // floating joystick: anchor the visible stick under the thumb (140px stick → 70px half)
+        _tEl.move.style.left=(t.clientX-70)+'px';_tEl.move.style.top=(t.clientY-70)+'px';_tEl.move.style.bottom='auto';
         _tEl.move.classList.add('grabbing');
       }else if(!left&&_tAimId===null){
         _tAimId=t.identifier;_tAimLX=t.clientX;_tAimLY=t.clientY;
@@ -5552,6 +5555,7 @@ function initTouch(){
         _tMoveId=null;
         _touchMoveX=0;_touchMoveY=0;_setNub(0,0);
         _tEl.move.classList.remove('grabbing');
+        _tEl.move.style.left='';_tEl.move.style.top='';_tEl.move.style.bottom='';   // return to CSS home (bottom-left)
       }else if(t.identifier===_tAimId){
         _tAimId=null;
       }
@@ -5561,6 +5565,7 @@ function initTouch(){
     _tMoveId=null;_tAimId=null;_touchMoveX=0;_touchMoveY=0;
     _touchAimDx=0;_touchAimDy=0;_setNub(0,0);
     _tEl.move.classList.remove('grabbing');
+    _tEl.move.style.left='';_tEl.move.style.top='';_tEl.move.style.bottom='';   // return to CSS home (bottom-left)
   });
 }
 /* ==================== END TOUCH ==================== */
