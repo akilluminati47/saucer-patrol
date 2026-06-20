@@ -5601,6 +5601,12 @@ if(DEBUG){
   frame=function(){ try{ _frame(); }catch(e){ DBG.err('frame',e); requestAnimationFrame(frame); } };
 }
 /* ===================== END DEBUG ===================== */
+/* dev-only state hooks for screenshot/QA tooling — only active with ?dbg=1, inert otherwise */
+if(new URLSearchParams(location.search).has('dbg')){
+  window.__dbg={ ST, startGame, startDefense, togglePause,
+    get state(){return state;}, set state(v){state=v;},
+    get level(){return level;}, set level(v){level=v;} };
+}
 frame();
 </script>
 
