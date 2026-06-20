@@ -38,7 +38,9 @@
     user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
   html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     font-family:"Segoe UI",system-ui,sans-serif;color:#eaf6ff;cursor:none;
-    -webkit-text-size-adjust:none;-ms-text-size-adjust:none;text-size-adjust:none}
+    -webkit-text-size-adjust:none;-ms-text-size-adjust:none;text-size-adjust:none;
+    position:fixed;inset:0;overscroll-behavior:none;touch-action:none;
+    -webkit-touch-callout:none}
   #app{position:fixed;inset:0}
   canvas{display:block}
   #audioGate,#audioGate *{cursor:auto!important}
@@ -197,6 +199,39 @@
     box-shadow:inset 0 0 200px 40px rgba(0,0,0,.7);display:none}
   #dmgFlash{position:absolute;inset:0;pointer-events:none;z-index:6;background:radial-gradient(circle,transparent 55%,rgba(124,255,178,.0));opacity:0;transition:opacity .15s}
   #fade{position:absolute;inset:0;pointer-events:none;z-index:30;background:#03040a;opacity:0;transition:opacity 1200ms ease}
+  /* touch controls overlay — hidden on desktop, shown on touch devices during play */
+  #touchOverlay{position:fixed;inset:0;z-index:200;pointer-events:none;display:none;touch-action:none}
+  #touchOverlay.on{display:block}
+  .tJoy{position:absolute;width:140px;height:140px;border:3px solid rgba(124,255,178,.35);border-radius:50%;background:rgba(10,15,18,.45);pointer-events:auto}
+  .tJoy .tNub{position:absolute;left:50%;top:50%;width:56px;height:56px;border-radius:50%;background:rgba(124,255,178,.7);border:2px solid rgba(10,15,18,.5);transform:translate(-50%,-50%);box-shadow:0 3px 10px rgba(0,0,0,.5)}
+  #tMove{left:100px;bottom:110px;opacity:.55;transition:opacity .25s}
+  #tMove.grabbing{opacity:1;transition:opacity .12s}
+  .tBtn{position:absolute;pointer-events:auto;width:72px;height:72px;border-radius:50%;border:3px solid rgba(10,15,18,.6);color:var(--neon);font-family:"JetBrains Mono","Courier New",monospace;font-size:11px;font-weight:700;letter-spacing:0.5px;box-shadow:0 5px 0 rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;user-select:none;-webkit-user-select:none}
+  .tBtn:active,.tBtn.held{transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.45)}
+  .tBtn.beam{background:rgba(72,224,255,.4);border-color:rgba(72,224,255,.7);right:100px;bottom:110px}
+  .tBtn.shoot{background:rgba(124,255,178,.35);border-color:rgba(124,255,178,.7);right:30px;bottom:190px}
+  .tBtn.rise{background:rgba(72,224,255,.35);border-color:rgba(72,224,255,.7);right:110px;bottom:260px}
+  .tBtn.dive{background:rgba(255,94,184,.3);border-color:rgba(255,94,184,.7);right:30px;bottom:270px}
+  /* FBI defense touch buttons */
+  .tBtn.fbi{padding:4px}
+  .tBtn.strafeL{background:rgba(124,255,178,.3);right:120px;bottom:80px;font-size:16px}
+  .tBtn.strafeR{background:rgba(124,255,178,.3);right:30px;bottom:80px;font-size:16px}
+  .tBtn.brake{background:rgba(255,94,184,.3);border-color:rgba(255,94,184,.7);right:110px;bottom:280px;font-size:10px}
+  .tBtn.fireR{background:rgba(255,224,102,.35);border-color:rgba(255,224,102,.7);right:15px;bottom:180px;font-size:10px}
+  .tBtn.reloadR{background:rgba(72,224,255,.3);border-color:rgba(72,224,255,.7);right:15px;bottom:270px;font-size:10px}
+  .tBtn.held.fireR{background:rgba(255,150,50,.5);box-shadow:0 0 14px rgba(255,150,50,.5)}
+  #tHint{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);color:rgba(124,255,178,.5);font-size:10px;font-weight:600;letter-spacing:.5px;white-space:nowrap;text-shadow:0 2px 4px rgba(0,0,0,.7)}
+  body.touch #tHint{display:block}
+  /* mobile HUD scaling */
+  body.touch #topbar{font-size:11px;gap:4px}
+  body.touch .stat{padding:4px 8px!important}
+  body.touch #questBox{padding:4px 10px!important}
+  body.touch #quotaText{font-size:12px!important}
+  body.touch #fbiHitsVal{font-size:14px!important}
+  body.touch #fbiTimerVal{font-size:13px!important}
+  body.touch #beamHint{font-size:10px!important;bottom:120px!important}
+  /* fade overlay above touch controls so they're visible */
+  #fade{z-index:190}
 </style>
 </head>
 <body>
@@ -3308,6 +3343,23 @@ function frame(){
   else if(state===ST.CLEAR){ updateClear(dt); }
   else if(state===ST.FLYNEXT){ updateFlyNext(dt); }
   else if(state===ST.DEFENSE){ updateDefense(dt,T); updateFbiHud(); }
+  // touch controls overlay — shown during play/defense on touch devices
+  if(_isTouchDevice && _tEl.overlay){
+    const playMode=(state===ST.PLAY||state===ST.TRANSITION);
+    _tEl.overlay.classList.toggle('on', playMode||state===ST.DEFENSE);
+    if(state===ST.DEFENSE) window._showTouchMode('fbi');
+    else if(playMode) window._showTouchMode('saucer');
+    // touch aim → camera
+    if(_touchAimDx||_touchAimDy){
+      camYaw-=_touchAimDx*0.003; camPitch=clamp(camPitch-_touchAimDy*0.0025,-0.5,0.95);
+      _touchAimDx=0;_touchAimDy=0;
+    }
+    // tap ABDUCT to pause
+    if(_isTouchDevice){
+      const qBox=$('#questBox');
+      if(qBox) qBox.onclick=()=>{ if(state===ST.PLAY||state===ST.DEFENSE) togglePause(); };
+    }
+  }
   else if(state===ST.FADE){ updateFade(dt,T); }    // phase transition; saucer may hyperspeed away
   else if(state===ST.PAUSE){ updateAliens(dt); }   // world frozen, aliens still idle/glance
 
@@ -3484,6 +3536,13 @@ function updateMenu(dt){ hoverShip(dt,0); updateAliens(dt); }
 /* ---- core gameplay ---- */
 function updatePlay(dt){
   const inp=Input.read();
+  // touch overlay → saucer controls
+  if(_isTouchDevice){
+    inp.mx=_touchMoveX||inp.mx; inp.my=-_touchMoveY||inp.my;
+    if(_touchRise) inp.alt=1; else if(_touchDive) inp.alt=-1;
+    if(_touchShoot) inp.beam=true;
+    if(_touchBeam) inp.boost=true;
+  }
   const s=Saucer.group;
 
   // altitude drives the flight mode: low = tractor beam works (now reaches 66% taller); high = beam off + DOUBLE BOOST
@@ -4620,8 +4679,9 @@ function defenseCamera(dt,T){
   const h=Humvee.group, cy=Math.cos(camPitch);
   const aim=new THREE.Vector3(Math.sin(camYaw)*cy, Math.sin(camPitch), Math.cos(camYaw)*cy);
   Humvee.turret.rotation.y=camYaw-h.rotation.y; Humvee.barrel.rotation.x=-camPitch;
-  // manual brake: smooth zoom in for precision aiming
-  _brakeZoom=lerp(_brakeZoom, _humveeBrake?5:12, 1-Math.pow(0.02,dt));
+  // manual brake: smooth zoom in for precision aiming — reload pushes zoom out
+  const reloadZoom=fbiReload>0?16:0;
+  _brakeZoom=lerp(_brakeZoom, _humveeBrake?5:(reloadZoom||12), 1-Math.pow(0.02,dt));
   const tpos=new THREE.Vector3(); Humvee.turret.getWorldPosition(tpos);
   const camPos=tpos.clone().addScaledVector(aim,-_brakeZoom); camPos.y+=4.5-(12-_brakeZoom)*0.35;
   const minY=heightAt(camPos.x,camPos.z)+2.5; if(camPos.y<minY) camPos.y=minY;
@@ -4961,8 +5021,8 @@ function updateDefense(dt,T){
     const fp=(g.buttons[7]&&g.buttons[7].value>0.3)||(g.buttons[0]&&g.buttons[0].pressed);
     if(fp && !_padFireWasDown) fireRocket(); _padFireWasDown=fp; }    // semi-auto: fire on the press edge
   if(Input.keys['Space'] && !_spaceWasDown) fireRocket(); _spaceWasDown=!!Input.keys['Space'];
-  // brake the rig for steady aim: right mouse, LT trigger
-  _humveeBrake = _rmb || (g && g.buttons[6]&&g.buttons[6].value>0.3);
+  // brake the rig for steady aim: right mouse, LT trigger — also touch brake button
+  _humveeBrake = _rmb || (g && g.buttons[6]&&g.buttons[6].value>0.3) || (_isTouchDevice&&_touchBrake);
   // manual drive: WASD keys or left stick steer the humvee, brake 2s before auto-path resumes
   let mx=0, my=0;
   if(Input.keys['KeyW']||Input.keys['ArrowUp']) my+=1;
@@ -4977,8 +5037,24 @@ function updateDefense(dt,T){
   _strafeInput=sd;
   // dual-strafe boost: hold both Q+E (or LB+RB) + forward → ramps top speed to 2x over 2s, 4th gear kicks in
   const bothStrafe=(Input.keys['KeyQ']&&Input.keys['KeyE']||(g&&g.buttons[4]&&g.buttons[4].pressed&&g.buttons[5]&&g.buttons[5].pressed));
-  const boosting=bothStrafe&&my>0.05;
+  let boosting=bothStrafe&&my>0.05;
   _boostCharge=lerp(_boostCharge,boosting?1:0,1-Math.pow(0.001,dt));
+  // touch controls: drive, strafe, brake, rocket fire, boost
+  if(_isTouchDevice){
+    if(_touchMoveY||_touchMoveX){ mx+=_touchMoveX; my-=_touchMoveY; }
+    if(_touchStrafe!==0) sd+=_touchStrafe;
+    if(_touchReload){ _touchReload=false; if(fbiAmmo<fbiAmmoMax&&fbiReload<=0){ fbiAmmo++; _manualReloadCooldown=0.3; updateFbiHud(); Audio.tone(330*Math.pow(2,randInt(0,15)/16),0.07,'square',0.14); } }
+    if(_touchFireR){
+      _touchAutoFireT-=dt;
+      if(_touchAutoFireT<=0){
+        if(fbiReload<=0&&fbiCooldown<=0&&fbiAmmo>0){ fireRocket(); _touchAutoFireT=0.35; }
+        else if(fbiAmmo<=0&&fbiReload<=0){ fbiReload=FBI_RELOAD_TIME; _touchAutoFireT=0.3; }
+        else{ _touchAutoFireT=0.15; }
+      }
+    }
+    if(_touchStrafeLHeld&&_touchStrafeRHeld&&my>0.05) boosting=true;
+    _boostCharge=lerp(_boostCharge,boosting?1:0,1-Math.pow(0.001,dt));
+  }
   // manual single-rocket reload — R key or B button, plays random climbing tone
   if(_manualReloadCooldown>0) _manualReloadCooldown-=dt;
   const wantReload=(Input.keys['KeyR']||(g&&g.buttons[1]&&g.buttons[1].pressed));
@@ -5402,6 +5478,98 @@ function genBiomePreview(){ // light preview behind menu (farm) without targets 
   for(let i=0;i<6;i++) buildStructure(pick(BIOMES[0].structures));
 }
 
+/* ==================== TOUCH CONTROLS ==================== */
+let _isTouchDevice=false,_touchMoveX=0,_touchMoveY=0,_touchAimDx=0,_touchAimDy=0;
+let _touchBeam=false,_touchShoot=false,_touchRise=false,_touchDive=false;
+let _touchStrafe=0,_touchBrake=false,_touchFireR=false,_touchReload=false;
+let _touchStrafeLHeld=false,_touchStrafeRHeld=false;
+let _touchAutoFireT=0,_touchReloadCooldown=0;
+let _tMoveId=null,_tAimId=null,_tMoveCX=0,_tMoveCY=0,_tAimLX=0,_tAimLY=0;
+let _tSprint=false,_tLastMoveEnd=-999;
+const _tEl={};
+function initTouch(){
+  if(!('ontouchstart' in window) && !(navigator.maxTouchPoints>0)) return;
+  _isTouchDevice=true;
+  document.body.classList.add('touch');
+  ['Overlay','Move','Beam','Fire','Rise','Dive','StrafeL','StrafeR','Brake','FireR','Reload','Hint'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
+  // show saucer buttons by default
+  _showTouchMode('saucer');
+  _tEl.hint.style.display='block';
+  function _showTouchMode(mode){
+    const isFbi=mode==='fbi';
+    ['beam','fire','rise','dive'].forEach(b=>_tEl[b].style.display=isFbi?'none':'');
+    ['strafel','strafer','brake','firer','reload'].forEach(b=>_tEl[b].style.display=isFbi?'':'none');
+    _tEl.hint.textContent=isFbi?'L-THUMB drive  |  tap ROCKET  |  hold ROCKET auto-fire':'L-THUMB fly  |  ▲▼ altitude  |  hold FIRE supercharge';
+  }
+  window._showTouchMode=_showTouchMode;
+  // bind hold buttons
+  function bindHold(el,setter){
+    el.addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();el.classList.add('held');setter(true);});
+    el.addEventListener('touchend',e=>{e.preventDefault();el.classList.remove('held');setter(false);});
+    el.addEventListener('touchcancel',()=>{el.classList.remove('held');setter(false);});
+  }
+  bindHold(_tEl.beam,v=>_touchBeam=v);
+  bindHold(_tEl.fire,v=>_touchShoot=v);
+  bindHold(_tEl.rise,v=>_touchRise=v);
+  bindHold(_tEl.dive,v=>_touchDive=v);
+  bindHold(_tEl.strafel,v=>{_touchStrafeLHeld=v;_touchStrafe=v?-1:(_touchStrafeRHeld?1:0);});
+  bindHold(_tEl.strafer,v=>{_touchStrafeRHeld=v;_touchStrafe=v?1:(_touchStrafeLHeld?-1:0);});
+  bindHold(_tEl.brake,v=>_touchBrake=v);
+  bindHold(_tEl.firer,v=>{_touchFireR=v;if(v)_touchAutoFireT=0.3;});
+  _tEl.reload.addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();_touchReload=true;});
+  function _joyRadius(){return 62;}
+  function _setNub(dx,dy){const n=_tEl.move.firstElementChild;n.style.left=`calc(50% + ${dx}px)`;n.style.top=`calc(50% + ${dy}px)`;}
+  window.addEventListener('touchstart',e=>{
+    if(!_isTouchDevice)return;
+    for(const t of e.changedTouches){
+      const el=document.elementFromPoint(t.clientX,t.clientY);
+      if(el&&el.closest&&el.closest('.tBtn')) continue; // buttons handle themselves
+      const left=t.clientX<window.innerWidth*0.5;
+      if(left&&_tMoveId===null){
+        _tMoveId=t.identifier;_tMoveCX=t.clientX;_tMoveCY=t.clientY;
+        _tEl.move.classList.add('grabbing');
+        _tSprint=(performance.now()-_tLastMoveEnd)<320;
+      }else if(!left&&_tAimId===null){
+        _tAimId=t.identifier;_tAimLX=t.clientX;_tAimLY=t.clientY;
+      }
+    }
+    if(e.cancelable)e.preventDefault();
+  },{passive:false});
+  window.addEventListener('touchmove',e=>{
+    for(const t of e.changedTouches){
+      if(t.identifier===_tMoveId){
+        let dx=t.clientX-_tMoveCX,dy=t.clientY-_tMoveCY;
+        const R=_joyRadius(),len=Math.hypot(dx,dy);
+        if(len>R){dx=dx/len*R;dy=dy/len*R;}
+        _touchMoveX=dx/R;_touchMoveY=dy/R;_setNub(dx,dy);
+        _touchMoveY>0.5&&_tSprint&&(_touchMoveY>0.7)&&(e._tBoost=true);
+      }else if(t.identifier===_tAimId){
+        _touchAimDx+=t.clientX-_tAimLX;_touchAimDy+=t.clientY-_tAimLY;
+        _tAimLX=t.clientX;_tAimLY=t.clientY;
+      }
+    }
+    if(e.cancelable)e.preventDefault();
+  },{passive:false});
+  window.addEventListener('touchend',e=>{
+    for(const t of e.changedTouches){
+      if(t.identifier===_tMoveId){
+        _tLastMoveEnd=performance.now();_tMoveId=null;
+        _touchMoveX=0;_touchMoveY=0;_tSprint=false;_setNub(0,0);
+        _tEl.move.classList.remove('grabbing');
+      }else if(t.identifier===_tAimId){
+        _tAimId=null;
+      }
+    }
+  },{passive:false});
+  window.addEventListener('touchcancel',e=>{
+    _tMoveId=null;_tAimId=null;_touchMoveX=0;_touchMoveY=0;
+    _touchAimDx=0;_touchAimDy=0;_tSprint=false;_setNub(0,0);
+    _tEl.move.classList.remove('grabbing');
+  });
+}
+/* ==================== END TOUCH ==================== */
+initTouch();
+
 /* ===================== DEBUG — wrap hot functions so any throw is logged with its source (remove for release) ===================== */
 if(DEBUG){
   updatePlay    = DBG.guard('updatePlay',    updatePlay);
@@ -5421,6 +5589,24 @@ if(DEBUG){
 /* ===================== END DEBUG ===================== */
 frame();
 </script>
+
+<!-- TOUCH CONTROLS OVERLAY (shown on touch devices during play) -->
+<div id="touchOverlay">
+  <!-- left joystick -->
+  <div id="tMove" class="tJoy"><div class="tNub"></div></div>
+  <!-- saucer mode -->
+  <div id="tBeam" class="tBtn beam" style="display:none">BEAM</div>
+  <div id="tFire" class="tBtn shoot" style="display:none">FIRE</div>
+  <div id="tRise" class="tBtn rise" style="display:none">▲</div>
+  <div id="tDive" class="tBtn dive" style="display:none">▼</div>
+  <!-- fbi mode -->
+  <div id="tStrafeL" class="tBtn strafeL fbi" style="display:none">◀</div>
+  <div id="tStrafeR" class="tBtn strafeR fbi" style="display:none">▶</div>
+  <div id="tBrake" class="tBtn brake fbi" style="display:none">BRK</div>
+  <div id="tFireR" class="tBtn fireR fbi" style="display:none">ROCKET</div>
+  <div id="tReload" class="tBtn reloadR fbi" style="display:none">RELOAD</div>
+  <div id="tHint" style="display:none"></div>
+</div>
 
 </body>
 </html>
