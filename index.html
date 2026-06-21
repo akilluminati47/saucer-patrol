@@ -3140,7 +3140,6 @@ function bumpCombo(){ combo++; comboTimer=2.2;
 
 function toast(msg,col='var(--neon)'){ const t=$('#toast'); t.textContent=msg; t.style.color=col;
   t.style.opacity='1'; clearTimeout(t._t); t._t=setTimeout(()=>t.style.opacity='0',1200); }
-function markSaveDirty(){ const ok=saveGame(); toast(ok?'PROGRESS SAVED':'SAVE FAILED', ok?'var(--neon)':'var(--warn)'); return ok; }
 let _saveDirty=false,_saveBlinkT=0;
 function markSaveDirty(){
   if(!_saveDirty){ _saveBlinkT=1.0; const dot=$('.termhead .dot'); if(dot) dot.classList.add('dirty'); }
