@@ -251,7 +251,7 @@
   body.touch #touchCtrls{display:grid}
   body.touch #saucerCtrls{display:none}
   body.touch #fbiCtrls{display:none}
-  body.touch #beamHint{font-size:10px!important;bottom:auto!important;top:130px!important}
+  body.touch #beamHint{font-size:10px!important;bottom:auto!important;top:130px!important;white-space:nowrap!important}
   /* fade overlay above touch controls so they're visible */
   #fade{z-index:190}
   /* ---- portrait touch: buttons to bottom-right corner, joystick to bottom-left, badges to edges ---- */
@@ -303,8 +303,10 @@
     body.touch #fbiHud #fbiHits{transform:scale(1)!important}
     body.touch #fbiHud #fbiTimer{transform:scale(1)!important}
     body.touch #fbiCenter{transform:translate(-50%,0) scale(1)!important}
-    /* landscape: hide quota text, show only progress bar */
+    /* landscape: hide quota text, show only progress bar — skinnier badge to match corner heights */
     body.touch #quotaText{display:none}
+    body.touch #questBox{padding:4px 8px!important;min-width:auto!important}
+    body.touch #quotaBarWrap{height:6px;margin-top:2px}
   }
 </style>
 </head>
