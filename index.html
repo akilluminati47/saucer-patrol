@@ -316,10 +316,11 @@
     body.touch #fbiCenter{transform:translate(-50%,0) scale(1)!important}
     /* landscape: hide quota text, show tap pause hint under bar — even badge heights */
     body.touch #quotaText{display:none}
-    body.touch #questBox{padding:4px 8px!important;min-width:auto!important}
-    body.touch #questBox .tapPause{display:block!important;font-size:7px!important;margin-top:3px!important;letter-spacing:0.5px!important}
+    body.touch #questBox{padding:4px 8px 6px 8px!important;min-width:auto!important}
+    body.touch #questBox .tapPause{display:block!important;font-size:8px!important;margin-top:3px!important;letter-spacing:0.5px!important}
     body.touch #quotaBarWrap{height:6px;margin-top:2px}
     body.touch .tapPause{display:none!important}  /* hide on FBI center; questBox override above */
+    body.touch #beamHint{top:auto!important;bottom:14px!important;padding:4px 12px!important;font-size:9px!important}
     /* scale overlays for landscape — less vertical room, shrink everything, match FLIGHT CONTROLS proportions */
     body.touch .title{font-size:clamp(20px,5vw,36px)!important;letter-spacing:2px!important}
     body.touch .subtitle{font-size:7px!important}
