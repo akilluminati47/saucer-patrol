@@ -494,6 +494,7 @@
       <div class="settingRow"><span>Screen Shake</span><input id="shakeAmt" type="range" min="0" max="1.5" step="0.01" value="0.75"></div>
       <div class="settingRow"><span>Camera Sway</span><input id="swayAmt" type="range" min="0" max="1.5" step="0.01" value="0.75"></div>
       <div class="settingRow"><span>Motion Blur</span><input id="mblurAmt" type="range" min="0" max="2" step="0.05" value="1"></div>
+      <div class="settingRow"><span>Draw Distance</span><input id="drawDist" type="range" min="0" max="1" step="0.01" value="1"></div>
       <div class="settingRow"><span>Invert Steer Y</span><input id="invertY" type="checkbox"></div>
       <div class="settingRow"><span>Toggle Fullscreen</span><input id="fullscreenChk" type="checkbox"></div>
     </div>
@@ -1020,11 +1021,13 @@ function setTimeOfDay(mode, B){
   // body: sun for day/sunset, moon for night
   sunDisc.visible=sunHalo.visible=!night; moonDisc.visible=moonHalo.visible=night;
   if(!night){ sunDisc.position.copy(dir).multiplyScalar(480); sunHalo.position.copy(dir).multiplyScalar(486);  // halo a touch behind the disc
+    sunDisc.userData.skyDir=dir.clone(); sunHalo.userData.skyDir=dir.clone();   // so a low draw-distance far plane can pull them in without clipping
     [sunHalo,sunDisc].forEach(d=>d.lookAt(camera.position));
     sunDisc.scale.setScalar(sunset?1.05:1.0); sunHalo.scale.setScalar(sunset?1.45:1.0);
     sunDisc.material.color.setHex(sunset?0xff8a3c:0xfff2c0);
     sunHalo.material.color.setHex(sunset?0xff5a30:0xffe39a); sunHalo.material.opacity=sunset?0.36:0.22;
   } else { moonDisc.position.copy(SUN_DIR_DAY).multiplyScalar(477); moonHalo.position.copy(SUN_DIR_DAY).multiplyScalar(483);
+    moonDisc.userData.skyDir=SUN_DIR_DAY.clone(); moonHalo.userData.skyDir=SUN_DIR_DAY.clone();
     [moonHalo,moonDisc].forEach(d=>d.lookAt(0,0,0)); }
   if(starsPoints) starsPoints.visible=night;
   // light + sky palette
@@ -1044,9 +1047,20 @@ function setTimeOfDay(mode, B){
   }
   skyUniforms.top.value.copy(zenith); skyUniforms.bottom.value.copy(horizon);
   skyUniforms.sunDir.value.copy(dir); skyUniforms.sunCol.value.copy(sunCol); skyUniforms.sunInt.value=sunInt;
-  scene.fog.color.copy(fogCol); scene.fog.density=fogDen;
+  scene.fog.color.copy(fogCol); _baseFogDen=fogDen; scene.fog.density=fogDen;
   scene.background=horizon.clone(); renderer.setClearColor(fogCol);
   renderer.toneMappingExposure=exposure;
+  applyDrawDist();   // layer the draw-distance setting on top of this weather's fog/far
+}
+// draw-distance control: clamps the far plane (cheaper — distant decor/targets are culled) and thickens the fog
+// to hide the nearer cutoff; the sky dome (direction-gradient) is scaled to stay inside the far plane so it never clips.
+let _baseFogDen=0.0065;
+function applyDrawDist(){
+  const d=clamp((settings&&settings.drawDist!=null)?settings.drawDist:1,0,1);
+  const far=lerp(440,2200,d);                       // min 440 still shows the nearby playable area + its objects
+  camera.far=far; camera.updateProjectionMatrix();
+  skyDome.scale.setScalar(Math.min(1, far*0.9/1000));
+  if(scene.fog) scene.fog.density=_baseFogDen*(1+(1-d)*0.9);
 }
 setTimeOfDay('night');
 
@@ -1940,8 +1954,8 @@ function cornSoilTex(){   // light-yellow speckled tilled soil; squircle alpha s
     const s=0.6+Math.random()*3; x.fillRect(Math.random()*256,Math.random()*256,s,s); }
   const img=x.getImageData(0,0,256,256), d=img.data;                                // squircle alpha falloff
   for(let py=0;py<256;py++) for(let px=0;px<256;px++){
-    const ux=px/128-1, uy=py/128-1, se=Math.pow(Math.abs(ux),4)+Math.pow(Math.abs(uy),4);
-    const a=se<=0.74?1:clamp(1-(se-0.74)/0.26,0,1), o=(py*256+px)*4+3; d[o]=Math.round(d[o]*a); }
+    const ux=px/128-1, uy=py/128-1, se=Math.pow(Math.abs(ux),14)+Math.pow(Math.abs(uy),14);  // sharper/tighter squircle → fills the corners where the corn rows sit
+    const a=se<=0.9?1:clamp(1-(se-0.9)/0.5,0,1), o=(py*256+px)*4+3; d[o]=Math.round(d[o]*a); }
   x.putImageData(img,0,0);
   const t=new THREE.CanvasTexture(c); t.anisotropy=4; _cornSoilTex=t; return t;
 }
@@ -2892,7 +2906,7 @@ const SAVE_KEY='saucer.save.v1';
 let _savedSettings=null;   // dirty-saved sliders/checkboxes restored on load (fullscreen excluded → always windowed)
 function saveGame(){ try{ localStorage.setItem(SAVE_KEY, JSON.stringify(
   {highScoreLevel, enabledBiomes, enabledModes, enabledTimes, biomeSeen, weatherCycleIdx, weatherVisited, sizeRound, sizeVisited, mblur:settings.mblur,
-   settings:{ volMaster:+($('#volMaster')?.value??0.3), volMusic:+($('#volMusic')?.value??0.3), shake:settings.shake, sway:settings.sway, mblur:settings.mblur, invertY:!!settings.invertY }})); return true; }catch(e){ return false; } }
+   settings:{ volMaster:+($('#volMaster')?.value??0.3), volMusic:+($('#volMusic')?.value??0.3), shake:settings.shake, sway:settings.sway, mblur:settings.mblur, drawDist:settings.drawDist, invertY:!!settings.invertY }})); return true; }catch(e){ return false; } }
 function loadGame(){ try{ const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null'); if(!s) return;
   if(s.settings && typeof s.settings==='object') _savedSettings=s.settings;   // applied by centerSettings()
   if(typeof s.highScoreLevel==='number') highScoreLevel=Math.max(1,s.highScoreLevel|0);
@@ -2908,10 +2922,11 @@ function loadGame(){ try{ const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'nu
 // apply the dirty-saved sliders/checkboxes (or midpoint defaults). Fullscreen is NEVER restored → always windowed.
 function centerSettings(){
   const sv=_savedSettings||{}, num=(v,def)=>typeof v==='number'?v:def;
-  const vM=num(sv.volMaster,0.3), vU=num(sv.volMusic,0.3), sh=num(sv.shake,0.75), sw=num(sv.sway,0.75), mb=num(sv.mblur,1), iy=!!sv.invertY;
+  const vM=num(sv.volMaster,0.3), vU=num(sv.volMusic,0.3), sh=num(sv.shake,0.75), sw=num(sv.sway,0.75), mb=num(sv.mblur,1), dd=num(sv.drawDist,1), iy=!!sv.invertY;
   const set=(id,v)=>{ const el=$('#'+id); if(el) el.value=v; };
-  set('volMaster',vM); set('volMusic',vU); set('shakeAmt',sh); set('swayAmt',sw); set('mblurAmt',mb);
-  settings.shake=sh; settings.sway=sw; settings.mblur=mb; settings.invertY=iy;
+  set('volMaster',vM); set('volMusic',vU); set('shakeAmt',sh); set('swayAmt',sw); set('mblurAmt',mb); set('drawDist',dd);
+  settings.shake=sh; settings.sway=sw; settings.mblur=mb; settings.drawDist=dd; settings.invertY=iy;
+  applyDrawDist();
   const iyEl=$('#invertY'); if(iyEl) iyEl.checked=iy;
   const fc=$('#fullscreenChk'); if(fc) fc.checked=false;   // always boot windowed
   try{ Audio.setVol(vM,vU); }catch(_){}
@@ -3000,10 +3015,27 @@ function findEmptySpot(minR=15){
   return {x,z,h:heightAt(x,z)};
 }
 
+// worn dirt paths: one instanced mesh of tan ground patches laid along NPC routes so the ground looks travelled
+function buildWornPaths(routes){
+  const mats=[], m=new THREE.Matrix4(), q=new THREE.Quaternion(), p=new THREE.Vector3(), s=new THREE.Vector3();
+  for(const wps of routes){ if(!wps||wps.length<2) continue;
+    for(let i=0;i<wps.length-1;i++){ const a=wps[i], b=wps[i+1], dx=b.x-a.x, dz=b.z-a.z, L=Math.hypot(dx,dz); if(L<1.5) continue;
+      const ang=Math.atan2(dx,dz), steps=Math.max(1,Math.round(L/1.7));
+      for(let k=0;k<=steps;k++){ const t=k/steps, x=a.x+dx*t+rand(-0.5,0.5), z=a.z+dz*t+rand(-0.5,0.5);
+        if(!onLand(x,z)||onRoadDeck(x,z)) continue;     // worn dirt only off the tar, on land
+        s.set(rand(0.8,1.4),1,rand(0.9,1.6)); q.setFromEuler(new THREE.Euler(0,ang+rand(-0.25,0.25),0)); p.set(x,heightAt(x,z)+0.04,z);
+        mats.push(m.compose(p,q,s).clone()); if(mats.length>=1000) break; } } }
+  if(!mats.length) return;
+  const g=new THREE.PlaneGeometry(1.15,1.15); g.rotateX(-Math.PI/2);
+  const im=new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({color:0x9a875c,transparent:true,opacity:0.26,depthWrite:false,fog:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}), mats.length);
+  for(let i=0;i<mats.length;i++) im.setMatrixAt(i,mats[i]); im.instanceMatrix.needsUpdate=true;
+  im.renderOrder=1; im.userData.noBlock=true; scene.add(im); decor.push(im);
+}
 function genBiome(idx){
   // clear old (remove AND dispose so the GPU memory is actually released)
   targets.forEach(t=>{scene.remove(t); disposeObj(t);}); targets.length=0; chasers.length=0; chasersSpawned=false; _jamSpawned=false;
   decor.forEach(d=>{scene.remove(d); disposeObj(d);}); decor.length=0; _fishes.forEach(f=>{scene.remove(f); disposeObj(f);}); _fishes.length=0;
+  TireStreaks.clear();   // wipe leftover tyre marks from the previous biome
   _totalFishCaught=0; _fishermenLeaving=false;
   // spawn fish in water bodies proportional to lake size
   for(const l of lakes){
@@ -3178,16 +3210,25 @@ function genBiome(idx){
     const mkWanderer=(x,z,wps)=>{ const g=buildTarget(B.people,B), h=heightAt(x,z); g.position.set(x,h,z);
       const u=g.userData; u.groundY=h; u.walker=false; u.fleeing=false; u.tremble=false;
       u.wander=true; u.watching=false; u.waypoints=wps; u.wpIdx=0; u.speed=rand(1.1,1.7); u.baseX=x; u.baseZ=z; return g; };
-    let made=0, tries=0;
+    let made=0, tries=0; const routes=[];
     while(made<townies && tries++<townies*5){
       const base=pick(roadPts), a=rand(0,TAU), d=rand(3,8);
       const x=clamp(base.x+Math.cos(a)*d,-WORLD,WORLD), z=clamp(base.z+Math.sin(a)*d,-WORLD,WORLD);
       if(!onLand(x,z)||nearRoad(x,z,ROAD_HALF+0.4)) continue;     // on land, off the tar
-      const wps=mkPath(x,z); mkWanderer(x,z,wps); made++;
+      const wps=mkPath(x,z); mkWanderer(x,z,wps); made++; routes.push(wps);
       if(Math.random()<0.4 && made<townies){ const ox=clamp(x+rand(-3,3),-WORLD,WORLD), oz=clamp(z+rand(-3,3),-WORLD,WORLD);  // a friend, sharing the route
         if(onLand(ox,oz)){ mkWanderer(ox,oz,wps); made++; } }
     }
+    buildWornPaths(routes);   // tan worn-dirt paths along the townsfolk routes
     DBG.log('TOWNSHIP wanderers='+made+' (base townies='+townies+')');
+  }
+  // VILLAGE: worn footpaths from each hut/building out to the nearest road (villagers tread these)
+  if(B.key==='VILLAGE' && _roadPts.length){
+    const routes=[];
+    for(const f of _buildingFootprints){ let best=null,bd=1e9;
+      for(const rp of _roadPts){ const dd=(rp.x-f.x)**2+(rp.z-f.z)**2; if(dd<bd){ bd=dd; best=rp; } }
+      if(best && bd<120*120) routes.push([{x:f.x,z:f.z},{x:best.x,z:best.z}]); }
+    buildWornPaths(routes);
   }
   // ISLES: triple fish — spawn freely in open ocean around islands
   if(B.water){
@@ -3368,7 +3409,7 @@ const ST={MENU:'menu',TRANSITION:'transition',PLAY:'play',PAUSE:'pause',CLEAR:'c
 let state=ST.MENU;
 let camMode=0;       // 0 cockpit ... 1 thirdperson
 let camTarget=0;
-const settings={shake:0.75,sway:0.75,invertY:false,mblur:1};   // defaults = slider midpoints (re-applied on every load)
+const settings={shake:0.75,sway:0.75,invertY:false,mblur:1,drawDist:1};   // defaults = slider midpoints (re-applied on every load)
 
 // velocities
 const vel=new THREE.Vector3();
@@ -4038,7 +4079,10 @@ function frame(){
   if(state!==ST.DEFENSE && state!==ST.FADE) updateCamera(dt,T);   // defense/fade hold their own camera
   if(!usingPad && state!==ST.DEFENSE){ _cursorIdleT+=dt; if(_cursorIdleT>3.0) showCursor(false); }  // auto-fade cursor after 3s idle
   skyDome.position.copy(camera.position);                 // keep the gradient sky infinitely far
-  [sunHalo,sunDisc,moonHalo,moonDisc].forEach(d=>{ if(d.visible) d.lookAt(camera.position); });
+  const _lowFar=camera.far<560;                           // low draw distance → pull the sky bodies inside the far plane so they don't clip
+  [sunHalo,sunDisc,moonHalo,moonDisc].forEach(d=>{ if(!d.visible) return;
+    if(_lowFar && d.userData.skyDir) d.position.copy(camera.position).addScaledVector(d.userData.skyDir, camera.far*0.8);
+    d.lookAt(camera.position); });
   if(starsPoints&&starsPoints.material.uniforms){ starsPoints.material.uniforms.uTime.value=T; }  // twinkle
   updateWeatherFog(dt,T);
   // contrast/saturation stays a cheap CSS tweak; the blur itself is a WebGL pass so the saucer stays sharp
@@ -4959,9 +5003,23 @@ function nearestRoadPoint(x,z){ let best=null,bd=1e9;                           
 // (never below → no clipping/sinking through the map), drop each wheel onto its exact ground point so all
 // four touch on any angle, and kick biome-tinted dust off the rear tyres while rolling.
 const HUMVEE_WHEEL_R=0.55;
-let _humSF=0,_humSS=0,_humveeRideY=null,_dustT=0;
+let _humSF=0,_humSS=0,_humveeRideY=null,_dustT=0,_streakT=0;
 const _shadeC=new THREE.Color();
 function shade(hex,amt){ _shadeC.set(hex); const hsl={}; _shadeC.getHSL(hsl); _shadeC.setHSL(hsl.h,hsl.s,clamp(hsl.l+amt,0,1)); return _shadeC.getHex(); }  // lighten/darken a colour
+// fading tyre streaks: a recycled pool of flat ground quads dropped behind each wheel off-road, fading out over ~2.5s
+const TireStreaks=(()=>{
+  const MAX=180, pool=[]; const geo=new THREE.PlaneGeometry(0.34,1.0); geo.rotateX(-Math.PI/2);   // flat on the ground, long axis = travel
+  for(let i=0;i<MAX;i++){ const m=new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color:0x2a1d10,transparent:true,opacity:0,depthWrite:false,fog:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+    m.visible=false; m.renderOrder=1; scene.add(m); pool.push({m,life:0,max:1}); }
+  let head=0;
+  function drop(x,z,ang,hex){ const e=pool[head]; head=(head+1)%MAX;
+    e.m.position.set(x, heightAt(x,z)+0.05, z); e.m.rotation.y=ang; e.m.material.color.setHex(hex);
+    e.life=2.5; e.max=2.5; e.m.material.opacity=0.42; e.m.visible=true; }
+  function update(dt){ for(const e of pool){ if(e.life<=0) continue; e.life-=dt;
+    if(e.life<=0){ e.m.visible=false; e.m.material.opacity=0; continue; } e.m.material.opacity=0.42*(e.life/e.max); } }
+  function clear(){ for(const e of pool){ e.life=0; e.m.visible=false; e.m.material.opacity=0; } }
+  return {drop,update,clear};
+})();
 const _yAxis=new THREE.Vector3(0,1,0), _qYaw=new THREE.Quaternion(), _qTilt=new THREE.Quaternion(), _sitTmp=new THREE.Vector3();
 // ram physics: a hard hit kicks/throws the rig into a tumble scaled by impact, then it always rights onto its tyres
 const RAM_MIN=20;   // minimum ramming speed that tips the rig
@@ -5031,16 +5089,18 @@ function humveeSit(dt){
     const dY=(w._gy+HUMVEE_WHEEL_R)-(h.position.y+_sitTmp.y);
     w.g.position.y=lerp(w.g.position.y, clamp(w.g.position.y+dY, w.baseY-0.5, w.baseY+0.5), 1-Math.pow(0.0009,dt));
   }
-  if(_hspeed>7){   // kicked-up ground dust off the rear tyres — biome-shaded; seabeds throw their bed colour; turbo off-road erupts
-    const B=BIOMES[curBiomeIdx], off=!onRoadDeck(h.position.x,h.position.z), boosting=(_boostCharge||0)>0.4 && off;
-    _dustT-=dt; if(_dustT<=0){ _dustT=boosting?0.025:0.05;
-      for(const w of [W[2],W[3]]){ if(!off && Math.random()>0.5) continue;
-        const seabed=w._gy<WATER_LEVEL+0.5, base=seabed?(B.waterbed||B.ground):B.ground;
-        const col=shade(base, rand(-0.18,0.12));                                 // per-puff shade variation
-        const n=boosting?6:(off?3:2), up=boosting?1.9:0.7, spread=boosting?1.2:0.5, life=boosting?1.3:0.7;
-        Particles.burst(new THREE.Vector3(w._wx,w._gy+0.18,w._wz), col, n, spread, up, 0.3, life, 0.5);
-        if(boosting) Particles.burst(new THREE.Vector3(w._wx,w._gy+0.3,w._wz), shade(base,rand(-0.1,0.18)), 4, 1.4, 2.4, 0.4, 1.6, 0.35);  // big rooster-tail
-      } } }
+  const B=BIOMES[curBiomeIdx], off=!onRoadDeck(h.position.x,h.position.z);
+  // fading tyre streaks from ALL four wheels while off-road (worn marks in the dirt)
+  if(off && _hspeed>5){ _streakT-=dt; if(_streakT<=0){ _streakT=0.06; const sc=shade(B.ground,-0.34); for(const w of W) TireStreaks.drop(w._wx,w._wz,ry,sc); } }
+  // dust puffs off the rear tyres ONLY when boosting or strafing (not from plain cruising)
+  const boosting=(_boostCharge||0)>0.4, strafing=Math.abs(_strafeInput||0)>0.1;
+  if(_hspeed>7 && (boosting||strafing)){ _dustT-=dt; if(_dustT<=0){ _dustT=boosting?0.025:0.05;
+    for(const w of [W[2],W[3]]){
+      const seabed=w._gy<WATER_LEVEL+0.5, base=seabed?(B.waterbed||B.ground):B.ground, col=shade(base, rand(-0.18,0.12));
+      const n=boosting?6:3, up=boosting?1.9:0.8, spread=boosting?1.2:0.6, life=boosting?1.3:0.7;
+      Particles.burst(new THREE.Vector3(w._wx,w._gy+0.18,w._wz), col, n, spread, up, 0.3, life, 0.5);
+      if(boosting) Particles.burst(new THREE.Vector3(w._wx,w._gy+0.3,w._wz), shade(base,rand(-0.1,0.18)), 4, 1.4, 2.4, 0.4, 1.6, 0.35);  // big rooster-tail
+    } } }
   // suspension diagnostic: wheelErr = each tyre's gap from its ground (want ≈0 = touching); max>0.15 means a wheel floats/digs
   _debugTireT+=dt;
   if(_debugTireT>0.75){ _debugTireT=0;
@@ -5705,11 +5765,11 @@ function updateDefense(dt,T){
         else{ _touchAutoFireT=0.15; }
       }
     }
-    if(_touchStrafeLHeld&&_touchStrafeRHeld&&my>0.05) boosting=true;
   }
   _strafeInput=sd;
-  // dual-strafe boost: hold both Q+E (or LB+RB) + forward → ramps top speed to 2x over 2s, 4th gear kicks in
-  const bothStrafe=(Input.keys['KeyQ']&&Input.keys['KeyE']||(g&&g.buttons[4]&&g.buttons[4].pressed&&g.buttons[5]&&g.buttons[5].pressed));
+  // dual-strafe boost: hold both Q+E / LB+RB / BOTH touch strafe buttons + forward → ramps top speed to 2x over 2s
+  const bothStrafe=(Input.keys['KeyQ']&&Input.keys['KeyE'])||(g&&g.buttons[4]&&g.buttons[4].pressed&&g.buttons[5]&&g.buttons[5].pressed)
+    ||(_isTouchDevice&&_touchStrafeLHeld&&_touchStrafeRHeld);   // touch: hold both strafe + push the L-thumb forward
   let boosting=bothStrafe&&my>0.05;
   _boostCharge=lerp(_boostCharge,boosting?1:0,1-Math.pow(0.001,dt));
   // manual single-rocket reload — R key or B button, plays random climbing tone
@@ -5744,7 +5804,7 @@ function updateDefense(dt,T){
   saucerAI(dt,T);
   if(saucerHitT>0){ const k=saucerHitT*0.7; const s=Saucer.group;
     s.position.x+=rand(-k,k); s.position.y+=rand(-k,k); s.position.z+=rand(-k,k); s.rotation.z+=rand(-k,k)*0.35; }
-  humveeDrive(dt,T); humveeSit(dt); Audio.setHumveeEngine(_hspeed/36); updateChasers(dt); defenseSpawns(dt); updateRockets(dt,T);
+  humveeDrive(dt,T); humveeSit(dt); TireStreaks.update(dt); Audio.setHumveeEngine(_hspeed/36); updateChasers(dt); defenseSpawns(dt); updateRockets(dt,T);
   Shield.update(dt,T); updateAliens(dt); defenseCamera(dt,T);
 }
 // mouse aim + fire for the defense mode
@@ -5921,7 +5981,7 @@ $('#toMenuBtn').onclick=()=>{ Audio.sfx.ui();
 
 // settings sliders — each blips a SINE note from the hologram pad's A-major chord (A C# E A C#),
 // so the controls ring in tune with the engine-purr idle; pitch sweeps ±¼-octave across the slider's travel
-const _sliderNote={volMaster:220, volMusic:277, shakeAmt:329, swayAmt:440, mblurAmt:554};
+const _sliderNote={volMaster:220, volMusic:277, shakeAmt:329, swayAmt:440, mblurAmt:554, drawDist:659};
 function sliderBlip(id,v){ const el=$('#'+id); if(!el) return;
   const min=+el.min||0, max=(el.max!==''?+el.max:1), n=clamp((v-min)/((max-min)||1),0,1);
   const f=_sliderNote[id]*Math.pow(2,(n-0.5)*0.5);          // value sweeps the note within ±¼ octave
@@ -5931,6 +5991,7 @@ $('#volMusic').oninput=e=>{Audio.setVol(+$('#volMaster').value, +e.target.value)
 $('#shakeAmt').oninput=e=>{settings.shake=+e.target.value;sliderBlip('shakeAmt',+e.target.value);markSaveDirty();};
 $('#swayAmt').oninput=e=>{settings.sway=+e.target.value;sliderBlip('swayAmt',+e.target.value);markSaveDirty();};
 $('#mblurAmt').oninput=e=>{ settings.mblur=+e.target.value; saveGame(); sliderBlip('mblurAmt',+e.target.value); };
+$('#drawDist').oninput=e=>{ settings.drawDist=+e.target.value; applyDrawDist(); sliderBlip('drawDist',+e.target.value); markSaveDirty(); };
 $('#invertY').onchange=e=>{settings.invertY=e.target.checked;Audio.sfx.ui();markSaveDirty();};
 $('#fullscreenChk').onchange=e=>{ if(e.target.checked){ document.documentElement.requestFullscreen?.().catch(()=>{}); }else{ document.exitFullscreen?.().catch(()=>{}); } };
 addEventListener('fullscreenchange',()=>{ const el=$('#fullscreenChk'); if(el) el.checked=!!document.fullscreenElement; });
@@ -6272,6 +6333,8 @@ function initTouch(){
       _tPinchBase=state===ST.DEFENSE?_humveeCamDist:camDistTarget;
       _tPinchDist=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
       _tMoveId=null;_tAimId=null;_tStrafeId=null;_touchSideStrafe=0; // release single-finger
+      _touchMoveX=0;_touchMoveY=0;_setNub(0,0);                       // pinch must not drag the joystick → snap it back to its home
+      _tEl.move.classList.remove('grabbing'); _tEl.move.style.left='';_tEl.move.style.top='';_tEl.move.style.bottom='';
       return;
     }
     if(_tPinchId1!==null) return; // pinch active — skip single-finger

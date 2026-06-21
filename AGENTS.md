@@ -33,8 +33,9 @@ Single-file 3D game (`index.html`, ~5900 lines) — UFO saucer abduction + FBI h
   - Active zone: left 40% + bottom 50% of screen on portrait; left 40% full height on landscape
 - **Right side**: swipe-aim zone (60% of screen). `_touchAimDx/_touchAimDy` feed `camYaw/camPitch` in frame loop
 - **Four button grid** (bottom-right): 2×2 layout at `right:105/25, bottom:105/25`. Saucer: ▲▼ BEAM BOOST. FBI: ◀▶ BRAKE RELOAD. ROCKET on 3rd row above right column (`bottom:185px`)
-- **Multi-touch boost**: both strafe buttons held + forward on joystick = `_boostCharge` ramps
-- **Pinch-to-zoom**: two-finger pinch adjusts `camDistTarget` (range 6-40), cancels single-finger tracking
+- **Multi-touch boost**: both strafe buttons held + forward on joystick → `_boostCharge` ramps. The dual-strafe boost condition (`bothStrafe`) folds in `_isTouchDevice&&_touchStrafeLHeld&&_touchStrafeRHeld` (don't assign `boosting` before its `let` — that was a TDZ bug)
+- **3rd L-thumb zone (saucer)**: a 2nd finger in the left zone while the joystick is held = a hard left/right strafe (`_tStrafeId`/`_touchSideStrafe`, dir = finger vs `_tMoveCX`); added to `inp.mx`. Saucer-mode-gated, isolated from the FBI strafe buttons
+- **Pinch-to-zoom**: two-finger pinch adjusts `camDistTarget` (saucer) / `_humveeCamDist` (defense), cancels single-finger tracking AND snaps the joystick home (`_setNub(0,0)` + CSS reset) so it can't drag
 - **Tap-to-pause**: `pointerdown` on `#questBox` (saucer) and `#fbiCenter` (FBI)
 - **Settings sliders**: `stopPropagation()` on touch, `user-select:auto` override, `touch-action:pan-x`, `pointer-events:auto`
 - **Chips/dynamic buttons**: event delegation on `document` for `pointerdown/pointerup` on `.btn, .chip`
@@ -99,9 +100,14 @@ Single-file 3D game (`index.html`, ~5900 lines) — UFO saucer abduction + FBI h
 - Toasts: "MISSION START!" and "RELOAD COMPLETE!" (no emoji)
 - `humveeSit(dt)` (runs after `humveeDrive`): per-wheel suspension — samples ground under all 4 wheels (`Humvee.wheels`), tilts the chassis to the contact plane, sits at mean ground (never below → no map clipping), drops each tyre onto its exact ground point. Skipped while `_tumble.active`. Logs `HUMSIT … wheelErr` (≈0 = touching)
 - Ram tumble: `humveeRamCheck` (head-on solid at `_hspeed>RAM_MIN=20`) → `startHumveeTumble` kicks/spins the rig (scaled by impact) with a front-end impact burst; `updateHumveeTumble` lands it and snaps upright fast so it can drive. Logs `HUMRAM`
-- Tire dust (in `humveeSit`): biome-shaded via `shade(hex,amt)`, seabeds throw `B.waterbed`, turbo off-road erupts a rooster-tail
+- Tyre marks (in `humveeSit`): off-road, all 4 wheels drop fading `TireStreaks` quads (pool of 180, ~2.5s fade, `.update` each defense frame, `.clear()` per biome). Dust PUFFS off the rear tyres only when `boosting||strafing` (biome-shaded via `shade(hex,amt)`, seabeds throw `B.waterbed`, turbo erupts a rooster-tail)
 - Chase-cam distance: `HUMVEE_ZOOM=[12,16,20]` (12 closest, small range) via scroll/pinch/Select; `_humveeCamDist` feeds `_brakeZoom`. Logs `HUMZOOM`
-- Beam FX: `beamFx(dt,on,charge,alt)` expands/intensifies/precesses with the supercharge throttle (`_beamThrottle`)
+- Beam FX: `beamFx(dt,on,charge,alt)` expands/intensifies/precesses with the throttle (`_beamThrottle`). The player beam fires over EMPTY space too: `on = beaming||pressed`; throttle is `-0.45` weak(empty) · `0` auto/stable · `+1` turbo. `Audio.beamCharge` spans `[-0.5,1]`
+
+## Rendering / Performance
+- **Draw distance**: `settings.drawDist` (slider `#drawDist`, default 1) → `applyDrawDist()` clamps `camera.far` (2200→440), thickens `scene.fog.density` (base captured as `_baseFogDen` in `setTimeOfDay`), and scales `skyDome` to fit. Sun/moon discs are pulled inside the far plane only when `camera.far<560` (`d.userData.skyDir`) so they don't clip. `setTimeOfDay` calls `applyDrawDist` each weather; persisted in settings
+- **Worn paths**: `buildWornPaths(routes)` — one instanced mesh of tan ground patches along NPC routes (TOWNSHIP wanderer routes + VILLAGE building→nearest-road). `userData.noBlock`, in `decor`
+- **Corn soil**: `cornSoilTex()` squircle alpha uses exponent 14 (sharp/tight corners so the corn rows sit fully on the yellow)
 
 ## Focus / Pause
 - `autoPauseOnFocusLoss()` on window `blur` + `visibilitychange` hidden → pauses from `ST.PLAY`/`ST.DEFENSE` (resume stays manual)
