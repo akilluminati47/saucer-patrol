@@ -5744,7 +5744,7 @@ function initTouch(){
     for(const t of e.changedTouches){
       const el=document.elementFromPoint(t.clientX,t.clientY);
       if(el&&el.closest&&el.closest('.tBtn, input, .settingRow, .segbtn, .selarrow, #pause, #menu, #levels, #audioGate, #questBox, #fbiCenter, #timer, #fbiTimer')) continue;
-      const left=t.clientX<window.innerWidth*0.4;  // 40% left = L-thumb zone, 60% right = aim zone
+      const left=t.clientX<window.innerWidth*0.4 && t.clientY>window.innerHeight*0.5;  // left 40% + bottom 50% = L-thumb; rest = aim
       if(left&&_tMoveId===null){
         _tMoveId=t.identifier;_tMoveCX=t.clientX;_tMoveCY=t.clientY;
         _tEl.move.style.left=(t.clientX-90)+'px';_tEl.move.style.top=(t.clientY-90)+'px';_tEl.move.style.bottom='auto';
