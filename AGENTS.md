@@ -111,6 +111,8 @@ Single-file 3D game (`index.html`, ~5900 lines) — UFO saucer abduction + FBI h
 - Green dot (`.termhead .dot`) blinks orange 6x rapid via CSS `@keyframes dotDirty` when changes stack
 - Auto-saves after 800ms idle via `setTimeout`
 - `saveGame()` calls directly on level clear (immediate, no blink)
+- Settings persistence: `saveGame` stores `settings:{volMaster,volMusic,shake,sway,mblur,invertY}`; `loadGame` → `_savedSettings`; `centerSettings()` applies them (or midpoint defaults). Fullscreen is NEVER persisted → always boots windowed; volume re-applied in `enterFromGate`
+- Biome-change loading: `genBiome` runs while the screen is fully black, then `warmRender()` (camera→origin, `renderer.compile`+`render`) uploads the new world's first frame under the fade so the cutscene resumes hitch-free. Used by `startGame`/`flyToNextBiome`/`goToDefense`. `genBiome` disposes all prior decor/targets/fishes/ground/water; lamp arrays cleared in `buildRoadsAndPower`; warm-up cars disposed
 
 ## Splash / Branding
 - `© 2026 • AK & Co.` on `#audioGate`

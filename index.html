@@ -1928,6 +1928,34 @@ function cornPlotFlatness(cx,cz,dx,dz,nx,nz,hl,hw){
   }
   return hi-lo;
 }
+let _cornSoilTex=null;
+function cornSoilTex(){   // light-yellow speckled tilled soil; squircle alpha so the plot reads as a rounded-square field
+  if(_cornSoilTex) return _cornSoilTex;
+  const c=document.createElement('canvas'); c.width=c.height=256; const x=c.getContext('2d');
+  x.fillStyle='#e6d98a'; x.fillRect(0,0,256,256);                                  // base light-yellow soil
+  for(let i=0;i<2800;i++){ const lite=Math.random()<0.5;                            // speckle
+    x.fillStyle=lite?`rgba(247,238,176,${0.16+Math.random()*0.34})`:`rgba(198,176,92,${0.14+Math.random()*0.3})`;
+    const s=0.6+Math.random()*3; x.fillRect(Math.random()*256,Math.random()*256,s,s); }
+  const img=x.getImageData(0,0,256,256), d=img.data;                                // squircle alpha falloff
+  for(let py=0;py<256;py++) for(let px=0;px<256;px++){
+    const ux=px/128-1, uy=py/128-1, se=Math.pow(Math.abs(ux),4)+Math.pow(Math.abs(uy),4);
+    const a=se<=0.74?1:clamp(1-(se-0.74)/0.26,0,1), o=(py*256+px)*4+3; d[o]=Math.round(d[o]*a); }
+  x.putImageData(img,0,0);
+  const t=new THREE.CanvasTexture(c); t.anisotropy=4; _cornSoilTex=t; return t;
+}
+function buildCornSoil(f){   // a ground decal under the plot: yellow-speckle soil in a terrain-hugging squircle
+  const SEG=20, hw=f.halfWid*1.06, hl=f.halfLen*1.06, verts=[], uvs=[], idx=[];
+  for(let i=0;i<=SEG;i++) for(let j=0;j<=SEG;j++){
+    const su=i/SEG*2-1, sv=j/SEG*2-1, X=f.x+f.nx*su*hw+f.dx*sv*hl, Z=f.z+f.nz*su*hw+f.dz*sv*hl;
+    verts.push(X, heightAt(X,Z)+0.06, Z); uvs.push(su*0.5+0.5, sv*0.5+0.5); }
+  for(let i=0;i<SEG;i++) for(let j=0;j<SEG;j++){ const a=i*(SEG+1)+j, b=a+1, c2=a+SEG+1, d2=c2+1; idx.push(a,c2,b, b,c2,d2); }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2)); g.setIndex(idx); g.computeVertexNormals();
+  const mesh=new THREE.Mesh(g, new THREE.MeshStandardMaterial({map:cornSoilTex(),transparent:true,roughness:1,metalness:0,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+  mesh.receiveShadow=true; mesh.userData.noBlock=true;   // flat decal — never a collision blocker
+  scene.add(mesh); decor.push(mesh);
+}
 function buildCornField(){
   if(!lakes.length || !_roadPaths.length) return;
   const lake=lakes[0];
@@ -1980,6 +2008,7 @@ function buildCornField(){
   mkIM(cornTuftGeo(),    greenMats,  ()=>[0.2+rand(-0.05,0.07),0.25,rand(0.8,1.0)]);     // green crop, subtle tint
   mkIM(cornDividerGeo(), yellowMats, ()=>[0.13+rand(-0.02,0.03),0.5,rand(0.85,1.05)]);   // golden divider rows
   _cornField={x:cx,z:cz,dx,dz,nx,nz,halfLen,halfWid,y:heightAt(cx,cz)};
+  buildCornSoil(_cornField);   // yellow-speckle soil squircle under the plot
   spawnCrows();
   DBG.log('CORN green='+greenMats.length+' div='+yellowMats.length+' flat='+bestFlat.toFixed(2)+' @('+cx.toFixed(0)+','+cz.toFixed(0)+') crows='+_crows.length);
 }
@@ -2029,6 +2058,25 @@ function roadSurfaceY(cx,cz,nx,nz,w){
     heightAt(cx+nx*w*0.5,cz+nz*w*0.5), heightAt(cx-nx*w*0.5,cz-nz*w*0.5));
   return Math.max(m,WATER_LEVEL+0.05)+0.22;
 }
+/* a streetlamp's ground glow pool: a disc whose vertices sit ON the road deck (+5cm) so it drapes over any
+   camber/cup/bow and paints the surface; additive blending + radial vertex falloff = a soft light pool.
+   verts are local to the lamp group origin (lx,lh,lz). depthTest stays on → buildings/humvee still occlude it. */
+function lampGlowDisc(lx,lz,lh,tipX,tipZ,hex){
+  const R=1.65, SEG=18, col=new THREE.Color(hex), verts=[], cols=[], idx=[];
+  const put=(wx,wz,b)=>{ verts.push(wx-lx, (heightAt(wx,wz)+0.05)-lh, wz-lz); cols.push(col.r*b,col.g*b,col.b*b); };
+  put(tipX,tipZ,1.0);                                                                                  // 0: bright centre
+  for(let s=0;s<SEG;s++){ const a=s/SEG*TAU; put(tipX+Math.cos(a)*R*0.5, tipZ+Math.sin(a)*R*0.5, 0.55); }  // mid ring
+  for(let s=0;s<SEG;s++){ const a=s/SEG*TAU; put(tipX+Math.cos(a)*R,     tipZ+Math.sin(a)*R,     0.0); }   // fade edge
+  const m1=1, m2=1+SEG;
+  for(let s=0;s<SEG;s++) idx.push(0, m1+s, m1+(s+1)%SEG);                                               // centre fan
+  for(let s=0;s<SEG;s++){ const a=m1+s, an=m1+(s+1)%SEG, c=m2+s, cn=m2+(s+1)%SEG; idx.push(a,c,cn, a,cn,an); }  // mid→edge band
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
+  g.setIndex(idx);
+  const mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,fog:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
+  mesh.renderOrder=1; return mesh;
+}
 /* ---- continuous graded road: flat level top + sloped shoulders down to the ground ---- */
 function buildRoadRibbon(parent,a,b,width,others){
   const N=170; const pts=[];
@@ -2039,7 +2087,9 @@ function buildRoadRibbon(parent,a,b,width,others){
   for(let pass=0;pass<2;pass++){
     const cp=pts.map(p=>p.clone());
     for(let i=2;i<N-1;i++){
-      const p=pts[i], hMid=heightAt(p.x,p.z);
+      const p=pts[i];
+      if(nearIntersection(p.x,p.z, width*3.5)) continue;   // crossings go STRAIGHT across — no curving near an intersection
+      const hMid=heightAt(p.x,p.z);
       const hLeft=heightAt(p.x+tnx*8,p.z+tnz*8);
       const hRight=heightAt(p.x-tnx*8,p.z-tnz*8);
       const nudge=(hRight-hLeft)*0.25;
@@ -2051,7 +2101,9 @@ function buildRoadRibbon(parent,a,b,width,others){
   for(let pass=0;pass<1;pass++){
     const cp=pts.map(p=>p.clone());
     for(let i=3;i<N-2;i++){
-      const p=pts[i], hMid=heightAt(p.x,p.z);
+      const p=pts[i];
+      if(nearIntersection(p.x,p.z, width*3.5)) continue;   // keep the approach straight into every crossing
+      const hMid=heightAt(p.x,p.z);
       const hOff=heightAt(p.x+tnx*14,p.z+tnz*14); // sample offset for direction
       let nudge=0;
       if(hMid<1.5) nudge=(hOff-hMid)*0.4;          // steer away from water
@@ -2445,6 +2497,7 @@ function placeBuildingNearRoad(r,tries=40){
 }
 function buildRoadsAndPower(){
   _roadPts=[]; _intersections=[]; _buildingFootprints=[]; _roadPaths=[];
+  _lampHalos.length=0; _lampGroundGlows.length=0;   // rebuilt per biome → keep halo/glow indices in sync (no stale leak)
   const roadG=new THREE.Group(); scene.add(roadG); decor.push(roadG);
   const B=BIOMES[curBiomeIdx];
   const isCity = B.key==='METROPOLIS';
@@ -2518,9 +2571,18 @@ function buildRoadsAndPower(){
     lines=[ {a:V(-WORLD*0.86,rand(-35,35)), b:V(WORLD*0.86,rand(-35,35))} ];
   } else if(B.key==='TOWNSHIP'){
     if(Math.random()<0.5){
-      // two parallel roads far apart (no crossing)
+      // two parallel roads far apart + a third connector crossing both on the FLATTEST N-S corridor
       lines=[ {a:V(-WORLD*0.86,rand(45,75)), b:V(WORLD*0.86,rand(45,75))},
               {a:V(-WORLD*0.86,rand(-75,-45)), b:V(WORLD*0.86,rand(-75,-45))} ];
+      // sample candidate vertical corridors; score by climb + height so the road avoids rising too much
+      let bestX=0, bestCost=Infinity;
+      for(let xc=-WORLD*0.62; xc<=WORLD*0.62; xc+=WORLD*0.06){
+        let cost=0, prevH=heightAt(xc,-WORLD*0.86);
+        for(let z=-WORLD*0.86; z<=WORLD*0.86; z+=WORLD*0.05){ const h=heightAt(xc,z); cost+=Math.abs(h-prevH)*1.5+Math.max(0,h-2.5); prevH=h; }
+        if(cost<bestCost){ bestCost=cost; bestX=xc; }
+      }
+      // slight start/end offset → buildRoadRibbon eases it into a gentle curve along the flat corridor
+      lines.push({a:V(bestX+rand(-8,8),-WORLD*0.86), b:V(bestX+rand(-8,8),WORLD*0.86)});
     } else {
       // standard crossing
       lines=[ {a:V(-WORLD*0.86,rand(-WORLD*0.55,WORLD*0.55)), b:V(WORLD*0.86,rand(-WORLD*0.55,WORLD*0.55))},
@@ -2655,17 +2717,9 @@ function buildRoadsAndPower(){
         halo.position.set(tipX-lx, postH-0.5, tipZ-lz);
         lampPost.add(halo); _lampHalos.push(halo);
         // ground glow disc under lamp — breathes in sync with halo
-        // ground glow disc — tilt it to its OWN road's slope + lift a hair so it never z-fights that segment,
-        // but keep depthTest ON so buildings / the humvee / other road segments correctly occlude it (no shining through)
-        const _aS=2.0;
-        const _slA=(heightAt(tipX+dir.x*_aS,tipZ+dir.z*_aS)-heightAt(tipX-dir.x*_aS,tipZ-dir.z*_aS))/(2*_aS);
-        const _slC=(heightAt(tipX+nx*_aS,tipZ+nz*_aS)-heightAt(tipX-nx*_aS,tipZ-nz*_aS))/(2*_aS);
-        const _gnrm=new THREE.Vector3(-_slA*dir.x-_slC*nx, 1, -_slA*dir.z-_slC*nz).normalize();
-        const gGlow=new THREE.Mesh(new THREE.CircleGeometry(1.2,12),
-          new THREE.MeshBasicMaterial({color:0xffe6a0,transparent:true,opacity:0.10,blending:THREE.AdditiveBlending,depthWrite:false,fog:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
-        gGlow.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), _gnrm);   // lie parallel to the road surface
-        const _gly=heightAt(tipX,tipZ)-lh;
-        gGlow.position.set(tipX-lx+_gnrm.x*0.05, _gly+_gnrm.y*0.05, tipZ-lz+_gnrm.z*0.05); gGlow.renderOrder=1;
+        // ground glow pool — a disc whose verts DRAPE on the actual road deck (+5cm), so it paints the surface
+        // over any camber / cup / bow and always reads as a light on the tar
+        const gGlow=lampGlowDisc(lx,lz,lh,tipX,tipZ,0xffe6a0);
         lampPost.add(gGlow); _lampGroundGlows.push(gGlow);
       }
     }
@@ -2833,9 +2887,12 @@ let weatherVisited=[];
 let sizeRound=0;          // map/quota TIER — stays put for a whole rotation, steps up only once the set is cleared
 let sizeVisited=[];       // enabled biomes already played at the current tier
 const SAVE_KEY='saucer.save.v1';
+let _savedSettings=null;   // dirty-saved sliders/checkboxes restored on load (fullscreen excluded → always windowed)
 function saveGame(){ try{ localStorage.setItem(SAVE_KEY, JSON.stringify(
-  {highScoreLevel, enabledBiomes, enabledModes, enabledTimes, biomeSeen, weatherCycleIdx, weatherVisited, sizeRound, sizeVisited, mblur:settings.mblur})); return true; }catch(e){ return false; } }
+  {highScoreLevel, enabledBiomes, enabledModes, enabledTimes, biomeSeen, weatherCycleIdx, weatherVisited, sizeRound, sizeVisited, mblur:settings.mblur,
+   settings:{ volMaster:+($('#volMaster')?.value??0.3), volMusic:+($('#volMusic')?.value??0.3), shake:settings.shake, sway:settings.sway, mblur:settings.mblur, invertY:!!settings.invertY }})); return true; }catch(e){ return false; } }
 function loadGame(){ try{ const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null'); if(!s) return;
+  if(s.settings && typeof s.settings==='object') _savedSettings=s.settings;   // applied by centerSettings()
   if(typeof s.highScoreLevel==='number') highScoreLevel=Math.max(1,s.highScoreLevel|0);
   if(Array.isArray(s.enabledBiomes)&&s.enabledBiomes.length) enabledBiomes=s.enabledBiomes.filter(i=>i>=0&&i<BIOMES.length);
   if(s.enabledModes && (s.enabledModes.saucer||s.enabledModes.fbi)) enabledModes={saucer:!!s.enabledModes.saucer, fbi:!!s.enabledModes.fbi};
@@ -2845,15 +2902,17 @@ function loadGame(){ try{ const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'nu
   if(Array.isArray(s.weatherVisited)) weatherVisited=s.weatherVisited.filter(i=>i>=0&&i<BIOMES.length);
   if(typeof s.sizeRound==='number') sizeRound=Math.max(0,s.sizeRound|0);
   if(Array.isArray(s.sizeVisited)) sizeVisited=s.sizeVisited.filter(i=>i>=0&&i<BIOMES.length);
-  // NB: settings sliders are intentionally NOT restored — they re-center to their midpoints every load (centerSettings)
 }catch(e){} }
-// reset every settings slider to the middle of its range and apply it (called on load)
+// apply the dirty-saved sliders/checkboxes (or midpoint defaults). Fullscreen is NEVER restored → always windowed.
 function centerSettings(){
-  const mids={volMaster:0.3, volMusic:0.3, shakeAmt:0.75, swayAmt:0.75, mblurAmt:1};
-  for(const id in mids){ const el=$('#'+id); if(el) el.value=mids[id]; }
-  settings.shake=0.75; settings.sway=0.75; settings.mblur=1; settings.invertY=false;
-  const iy=$('#invertY'); if(iy) iy.checked=false;
-  try{ Audio.setVol(0.3,0.3); }catch(_){}
+  const sv=_savedSettings||{}, num=(v,def)=>typeof v==='number'?v:def;
+  const vM=num(sv.volMaster,0.3), vU=num(sv.volMusic,0.3), sh=num(sv.shake,0.75), sw=num(sv.sway,0.75), mb=num(sv.mblur,1), iy=!!sv.invertY;
+  const set=(id,v)=>{ const el=$('#'+id); if(el) el.value=v; };
+  set('volMaster',vM); set('volMusic',vU); set('shakeAmt',sh); set('swayAmt',sw); set('mblurAmt',mb);
+  settings.shake=sh; settings.sway=sw; settings.mblur=mb; settings.invertY=iy;
+  const iyEl=$('#invertY'); if(iyEl) iyEl.checked=iy;
+  const fc=$('#fullscreenChk'); if(fc) fc.checked=false;   // always boot windowed
+  try{ Audio.setVol(vM,vU); }catch(_){}
 }
 function noteHighScore(){ if(level>highScoreLevel){ highScoreLevel=level; saveGame(); } }
 // pick the next biome from the enabled set (random, avoid immediate repeat when possible)
@@ -3102,6 +3161,31 @@ function genBiome(idx){
         g.userData.baseX=x; g.userData.baseZ=z;
       }
     }
+  }
+  // TOWNSHIP: double the populace — the extra half WANDER cyclic routes (to building fronts + along the roads),
+  // and freeze to watch + tremble (never resuming their path) once the saucer enters the crow-flee zone
+  if(B.key==='TOWNSHIP'){
+    const townies=targets.filter(t=>t.userData.kind===B.people).length||8;
+    const bldgPts=_buildingFootprints.map(f=>({x:f.x,z:f.z}));
+    const roadPts=_roadPts.length?_roadPts:[{x:0,z:0}];
+    const mkPath=(sx,sz)=>{ const wps=[{x:sx,z:sz}];
+      for(let k=0,n=randInt(2,4);k<n;k++){ const useB=bldgPts.length&&Math.random()<0.5, src=useB?bldgPts:roadPts, p=pick(src);
+        const off=useB?5.5:4, a=rand(0,TAU), wx=clamp(p.x+Math.cos(a)*off,-WORLD,WORLD), wz=clamp(p.z+Math.sin(a)*off,-WORLD,WORLD);
+        if(onLand(wx,wz)) wps.push({x:wx,z:wz}); }
+      return wps.length>1?wps:[{x:sx,z:sz},{x:clamp(sx+rand(-30,30),-WORLD,WORLD),z:clamp(sz+rand(-30,30),-WORLD,WORLD)}]; };
+    const mkWanderer=(x,z,wps)=>{ const g=buildTarget(B.people,B), h=heightAt(x,z); g.position.set(x,h,z);
+      const u=g.userData; u.groundY=h; u.walker=false; u.fleeing=false; u.tremble=false;
+      u.wander=true; u.watching=false; u.waypoints=wps; u.wpIdx=0; u.speed=rand(1.1,1.7); u.baseX=x; u.baseZ=z; return g; };
+    let made=0, tries=0;
+    while(made<townies && tries++<townies*5){
+      const base=pick(roadPts), a=rand(0,TAU), d=rand(3,8);
+      const x=clamp(base.x+Math.cos(a)*d,-WORLD,WORLD), z=clamp(base.z+Math.sin(a)*d,-WORLD,WORLD);
+      if(!onLand(x,z)||nearRoad(x,z,ROAD_HALF+0.4)) continue;     // on land, off the tar
+      const wps=mkPath(x,z); mkWanderer(x,z,wps); made++;
+      if(Math.random()<0.4 && made<townies){ const ox=clamp(x+rand(-3,3),-WORLD,WORLD), oz=clamp(z+rand(-3,3),-WORLD,WORLD);  // a friend, sharing the route
+        if(onLand(ox,oz)){ mkWanderer(ox,oz,wps); made++; } }
+    }
+    DBG.log('TOWNSHIP wanderers='+made+' (base townies='+townies+')');
   }
   // ISLES: triple fish — spawn freely in open ocean around islands
   if(B.water){
@@ -3743,7 +3827,7 @@ function updateLampHalos(T){
     const h=_lampHalos[i]; if(!h||!h.material) continue;
     const breath=isDay?0:(0.14+Math.sin(T*2.5+i*1.7)*0.06);
     h.material.opacity=breath;
-    if(i<_lampGroundGlows.length){ const g=_lampGroundGlows[i]; if(g&&g.material) g.material.opacity=breath*0.55; }
+    if(i<_lampGroundGlows.length){ const g=_lampGroundGlows[i]; if(g&&g.material) g.material.opacity=breath*1.6; }   // brighter pool so it reads as a light on the tar
   }
 }
 function frame(){
@@ -3895,6 +3979,30 @@ function frame(){
       } else {
         t.position.y=gy+Math.sin(T*1.5+u.wobble)*0.04;
       }
+      continue;
+    }
+    if(u.wander && state===ST.PLAY){
+      const dx=sp.x-t.position.x, dz=sp.z-t.position.z, sdist=Math.hypot(dx,dz);
+      if(u.watching || sdist<CROW_R.APPROACH){           // saucer entered the flee zone → stop, watch + tremble, never resume
+        u.watching=true;
+        if(!u._scaredFace && u.face){ u._scaredFace=true; u.face.material.map=FaceTex.make('scared'); u.face.material.needsUpdate=true; }
+        t.rotation.y=Math.atan2(dx,dz);                  // keep facing the saucer
+        t.position.y=u.groundY+Math.abs(Math.sin(T*24+u.wobble))*0.035;
+        if(u.legL){ u.legL.rotation.x=lerp(u.legL.rotation.x,0,0.2); u.legR.rotation.x=lerp(u.legR.rotation.x,0,0.2); }
+        continue;
+      }
+      let wp=u.waypoints[u.wpIdx], tx=wp.x-t.position.x, tz=wp.z-t.position.z, td=Math.hypot(tx,tz);
+      if(td<1.5){ u.wpIdx=(u.wpIdx+1)%u.waypoints.length; wp=u.waypoints[u.wpIdx]; tx=wp.x-t.position.x; tz=wp.z-t.position.z; td=Math.hypot(tx,tz)||1; }  // reached → next stop (cycles)
+      let wdx=tx/td, wdz=tz/td;
+      for(const f of _buildingFootprints){ const bx=t.position.x-f.x, bz=t.position.z-f.z, bd=footprintDist(t.position.x,t.position.z,f), safe=(f.isBox?2.0:f.r+1.5);
+        if(bd<safe && (f.isBox||bd>1e-3)){ const wgt=(safe-bd)/safe; wdx+=bx/(bd||1e-4)*wgt*1.6; wdz+=bz/(bd||1e-4)*wgt*1.6; } }
+      const wl=Math.hypot(wdx,wdz)||1; wdx/=wl; wdz/=wl;
+      const step=u.speed*dt, nx=t.position.x+wdx*step, nz=t.position.z+wdz*step;
+      if(onLand(nx,nz)){ t.position.x=nx; t.position.z=nz; u.groundY=heightAt(nx,nz);
+        t.rotation.y=Math.atan2(wdx,wdz); u.walkPhase=(u.walkPhase||0)+dt*8;
+        t.position.y=u.groundY+Math.abs(Math.sin(u.walkPhase))*0.09;
+        if(u.legL){ u.legL.rotation.x=Math.sin(u.walkPhase)*0.7; u.legR.rotation.x=-Math.sin(u.walkPhase)*0.7; }
+      } else { u.wpIdx=(u.wpIdx+1)%u.waypoints.length; }  // blocked/shoreline → reroute
       continue;
     }
     if(u.walker && state===ST.PLAY){
@@ -4444,6 +4552,14 @@ const FADE_OUT=1300, FADE_IN=1300;
 let _escaping=false, _escapeT=0, _escapeCamSet=false;
 const _escDir=new THREE.Vector3(), _escCamPos=new THREE.Vector3();   // escape heading + fixed cinematic vantage
 function fade(op,ms){ const f=$('#fade'); f.style.transition=`opacity ${ms}ms ease`; f.style.opacity=String(op); }
+// after a biome (re)build, draw the new world ONCE while the screen is black so every program links and every
+// texture uploads now — the cutscene/fade-in then resumes with zero asset hitch. Hidden behind the fade overlay.
+function warmRender(){ try{
+  const cp=camera.position.clone(), cq=camera.quaternion.clone();
+  camera.position.set(0,46,34); camera.lookAt(0,2,0);     // frame the freshly-built world so its draws hit the GPU
+  renderer.compile(scene,camera); renderer.render(scene,camera);
+  camera.position.copy(cp); camera.quaternion.copy(cq);
+}catch(e){ DBG.err('warmRender',e); } }
 function flyToNextBiome(escape){
   if(state===ST.FADE) return;
   _escaping=!!escape; _escapeT=0; _escapeCamSet=false;   // camera vantage is set on the first escape frame
@@ -4459,6 +4575,7 @@ function flyToNextBiome(escape){
       _escaping=false; Shield.clear();
       level++; const next=nextBiomeIdx(); DBG.log('→ genBiome', next, (BIOMES[next]&&BIOMES[next].key)); genBiome(next);
       Saucer.group.position.set(0,16,0); Saucer.group.rotation.set(0,0,0); vel.set(0,0,0);
+      warmRender();   // upload the new biome under the black hold → the fade-in resumes hitch-free (true procedural-load wait)
       if(enabledModes.saucer){ state=ST.TRANSITION; camMode=0; setCamTarget(0); _transT=0; fade(0,1300); combo=0; toast('Entering '+BIOMES[next].key+'!','var(--neon2)'); }
       else { startDefense(); }
       fade(0,FADE_IN);
@@ -4475,7 +4592,7 @@ function goToDefense(){
   state=ST.FADE; Audio.beamOn(false); $('#clear').classList.add('hidden');
   fade(1,FADE_OUT);
   clearTimeout(goToDefense._t); goToDefense._t=setTimeout(()=>{
-    level++; startDefense(); fade(0,FADE_IN);
+    level++; startDefense(); warmRender(); fade(0,FADE_IN);   // hold black until the rig/scene is staged + warmed
   }, FADE_OUT+60);
 }
 function updateFade(dt,T){
@@ -4859,12 +4976,12 @@ function startHumveeTumble(impact){
   _tumble.spin.set(rand(-1,1)*8*k, rand(-0.6,0.6)*4*k, rand(-1,1)*8*k);      // little impacts barely rotate
   _hspeed=0; _manualDriveT=0;
   addShake(0.7*k); fbiVibrate(1,1,240); Audio.sfx.pop(2);
-  // front-end impact: sparks + embers + smoke + debris at the brush guard
+  // front-end impact, fully scaled by crash speed: a grind/slow tap is a faint puff, only a turbo ram erupts
   const ip=h.position.clone().addScaledVector(fw,2.2).setY(h.position.y+0.8);
-  Particles.burst(ip,0xffe08a,10+Math.round(k*12),3.2,3.2,0.15,0.5,0.4);      // sparks
-  Particles.burst(ip,0xff7a2a,8+Math.round(k*8),2.6,2.6,0.2,0.7,0.5);          // embers
-  Particles.burst(ip,0x8a8a8a,9,2.0,2.2,0.4,1.3,-0.25);                        // smoke puff (rises)
-  Particles.burst(ip,0xcfcccc,8,3.0,1.6,0.3,0.8,0.6);                          // debris/dust
+  Particles.burst(ip,0xffe08a,Math.round(2+k*18),1.0+k*2.4,1.0+k*2.4,0.15,0.5,0.4);   // sparks
+  Particles.burst(ip,0xff7a2a,Math.round(1+k*13),0.8+k*2.0,0.8+k*2.0,0.2,0.7,0.5);     // embers
+  Particles.burst(ip,0x8a8a8a,Math.round(1+k*10),0.7+k*1.6,0.8+k*1.6,0.4,1.3,-0.25);   // smoke puff (rises)
+  Particles.burst(ip,0xcfcccc,Math.round(1+k*9),1.0+k*2.2,0.6+k*1.4,0.3,0.8,0.6);      // debris/dust
   DBG.log('HUMRAM impact='+impact.toFixed(0)+' scale='+k.toFixed(2)+' throwY='+_tumble.vel.y.toFixed(1));
 }
 function updateHumveeTumble(dt,T){
@@ -5642,6 +5759,7 @@ function enterFromGate(){
   try{ const el=document.documentElement, rf=el.requestFullscreen||el.webkitRequestFullscreen;
     if(rf && !document.fullscreenElement){ const p=rf.call(el); if(p&&p.catch) p.catch(()=>{}); } }catch(e){}
   Audio.init(); Audio.resume(); Audio.sfx.ui(); Audio.setEngine(0.12);  // gentle idle hum under the menu
+  try{ Audio.setVol(+($('#volMaster')?.value??0.3), +($('#volMusic')?.value??0.3)); }catch(_){}  // apply the restored volume now audio is live
   // permanently clear first-load dark vignette — never shown again
   const v=$('#vignette'); v.style.display='none'; v.style.background=''; v.style.boxShadow='';
   $('#audioGate').classList.add('hidden');
@@ -5693,6 +5811,7 @@ function startGame(){
   const first = enabledBiomes.includes(0)?0:(enabledBiomes[0]??0);
   setTimeout(()=>{ $('#loadfill').style.width='70%';
     genBiome(first);                   // (also runs renderer.compile internally)
+    warmRender();                      // upload the first biome behind the loading hologram → flight starts hitch-free
     setTimeout(()=>{ $('#loadfill').style.width='100%';
       setTimeout(()=>{
         fade(1,0); $('#loading').classList.add('hidden'); $('#loadfill').style.width='0%';
@@ -6040,7 +6159,7 @@ function warmup(){
     blurMat.uniforms.tDiffuse.value=_frameTex; blurMat.uniforms.uRadial.value=0.0; blurMat.uniforms.uTurn.value=0.0;
     renderer.setRenderTarget(null); blurQuad.render(renderer);
   }catch(e){}
-  tmp.forEach(g=>{ scene.remove(g);
+  tmp.forEach(g=>{ scene.remove(g); disposeObj(g);   // free the warm-up cars' GPU buffers (no leak)
     let i=targets.indexOf(g); if(i>=0)targets.splice(i,1);
     i=chasers.indexOf(g); if(i>=0)chasers.splice(i,1); });
   chasers.length=0;
