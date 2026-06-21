@@ -5368,10 +5368,9 @@ $('#restartBtn').onclick=()=>{ Audio.sfx.ui(); Audio.sfx.launch();
   }, 40);
 };
 
-function swapControls(fbi){ const s=$('#saucerCtrls'),f=$('#fbiCtrls'),t=$('#ctrlTitle'),e=$('#saucerEmoji');
+function swapControls(fbi){ const s=$('#saucerCtrls'),f=$('#fbiCtrls'),t=$('#ctrlTitle');
   if(!s||!f) return; s.style.display=fbi?'none':''; f.style.display=fbi?'':'none';
-  if(t) t.textContent=fbi?'▣ GROUND PATROL':'▣ FLIGHT CONTROLS';
-  if(e) e.style.display=fbi?'none':''; }
+  if(t) t.textContent=fbi?'▣ GROUND PATROL':'▣ FLIGHT CONTROLS'; }
 function togglePause(){
   if(!$('#levels').classList.contains('hidden')){ closeLevels(); return; }
   if(state===ST.PLAY){ state=ST.PAUSE; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED';
