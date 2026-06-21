@@ -5241,7 +5241,6 @@ function enterFromGate(){
   $('#audioGate').classList.add('hidden');
   $('#menu').classList.remove('hidden');
   placeCursor();   // keep the alien cursor hidden until the mouse actually moves (buttons/sliders are tap+pad usable)
-  focusIndex=0; refreshFocus();
 }
 $('#gateBtn').onclick=enterFromGate;
 $('#audioGate').onclick=enterFromGate;
@@ -5333,7 +5332,7 @@ function togglePause(){
 }
 let _settingsFromMenu=false; let _wasDefense=false;
 function closeSettingsToMenu(){ _settingsFromMenu=false; $('#pause').classList.add('hidden');
-  $('#menu').classList.remove('hidden'); focusIndex=0; refreshFocus(); }   // gracefully return the menu
+  $('#menu').classList.remove('hidden'); }   // gracefully return the menu
 $('#resumeBtn').onclick=()=>{ Audio.sfx.ui();
   if(_settingsFromMenu){ closeSettingsToMenu(); return; }
   togglePause(); };
@@ -5398,10 +5397,10 @@ function openLevels(){ Audio.sfx.ui();
   selLevel=highScoreLevel; clampSelLevel();
   buildModeChips(); buildTimeChips(); buildBiomeChips();
   $('#pause').classList.add('hidden'); $('#menu').classList.add('hidden');
-  $('#levels').classList.remove('hidden'); focusIndex=0; refreshFocus(); showProgressSaved();
+  $('#levels').classList.remove('hidden'); showProgressSaved();
 }
 function closeLevels(){ $('#levels').classList.add('hidden');
-  $('#pause').classList.remove('hidden'); focusIndex=0; refreshFocus(); }
+  $('#pause').classList.remove('hidden'); }
 $('#levelsBtn').onclick=openLevels;
 $('#lvlDown').onclick=()=>{ Audio.sfx.ui(); selLevel--; if(selLevel<1) selLevel=highScoreLevel+1; clampSelLevel(); };
 $('#lvlUp').onclick  =()=>{ Audio.sfx.ui(); selLevel++; if(selLevel>highScoreLevel+1) selLevel=1; clampSelLevel(); };
@@ -5458,7 +5457,7 @@ setInterval(()=>{ const gps=navigator.getGamepads?navigator.getGamepads():[];
 },1500);
 
 /* ---------------- alien cursor + menu navigation (mouse / keyboard / controller) ------------- */
-let focusList=[], focusIndex=0;
+let focusList=[], focusIndex=-1;  // -1 = no initial highlight; keyboard/gamepad nav sets it
 const cursorEl=$('#cursor');
 let cursorX=innerWidth/2, cursorY=innerHeight/2, usingPad=false, lastHoverBtn=null, _cursorIdleT=0;
 function placeCursor(){ cursorEl.style.transform=`translate(${cursorX-18}px,${cursorY-22}px)`; }
