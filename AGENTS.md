@@ -106,6 +106,8 @@ Single-file 3D game (`index.html`, ~5900 lines) — UFO saucer abduction + FBI h
 
 ## Rendering / Performance
 - **Draw distance**: `settings.drawDist` (slider `#drawDist`, default 1) → `applyDrawDist()` clamps `camera.far` (2200→440), thickens `scene.fog.density` (base captured as `_baseFogDen` in `setTimeOfDay`), and scales `skyDome` to fit. Sun/moon discs are pulled inside the far plane only when `camera.far<560` (`d.userData.skyDir`) so they don't clip. `setTimeOfDay` calls `applyDrawDist` each weather; persisted in settings
+- **Biome-change loading / no-stutter resume**: `genBiome` runs only once the screen is fully black; then `warmRender()` frames the WHOLE map from overhead with a temporarily UN-clamped far plane and double-renders, so every shader links + every texture uploads under the black. Fade-in is deferred 2 `rAF` (≈1 swap) so the warmed frame presents first → ~0% asset stutter. (Minimum hold = 1 frame, NOT 1s — warmRender is synchronous. For a fixed beat, swap the rAF chain for `setTimeout(...,250|1000)`.) `genBiome` disposes all prior decor/targets/fishes/ground/water; lamp arrays cleared in `buildRoadsAndPower`; `TireStreaks.clear()`; warm-up cars disposed
+- **Saucer→saucer cutscene**: `flyToNextBiome(escape=false)` (FBI disabled) plays a cockpit cruise (`updateFade` `_cruising` branch: nose-down warp dash, `shipLocal` cockpit cam, `CRUISE_MS=2200`) that keeps animating THROUGH the fade-to-black, loads at black, then resumes via `ST.TRANSITION`. `escape=true` = the humvee→next-biome departure cinematic. `ST.FLYNEXT`/`updateFlyNext` were dead and removed
 - **Worn paths**: `buildWornPaths(routes)` — one instanced mesh of tan ground patches along NPC routes (TOWNSHIP wanderer routes + VILLAGE building→nearest-road). `userData.noBlock`, in `decor`
 - **Corn soil**: `cornSoilTex()` squircle alpha uses exponent 14 (sharp/tight corners so the corn rows sit fully on the yellow)
 
@@ -117,8 +119,10 @@ Single-file 3D game (`index.html`, ~5900 lines) — UFO saucer abduction + FBI h
 - Green dot (`.termhead .dot`) blinks orange 6x rapid via CSS `@keyframes dotDirty` when changes stack
 - Auto-saves after 800ms idle via `setTimeout`
 - `saveGame()` calls directly on level clear (immediate, no blink)
-- Settings persistence: `saveGame` stores `settings:{volMaster,volMusic,shake,sway,mblur,invertY}`; `loadGame` → `_savedSettings`; `centerSettings()` applies them (or midpoint defaults). Fullscreen is NEVER persisted → always boots windowed; volume re-applied in `enterFromGate`
-- Biome-change loading: `genBiome` runs while the screen is fully black, then `warmRender()` (camera→origin, `renderer.compile`+`render`) uploads the new world's first frame under the fade so the cutscene resumes hitch-free. Used by `startGame`/`flyToNextBiome`/`goToDefense`. `genBiome` disposes all prior decor/targets/fishes/ground/water; lamp arrays cleared in `buildRoadsAndPower`; warm-up cars disposed
+- Settings persistence: `saveGame` stores `settings:{volMaster,volMusic,shake,sway,mblur,drawDist,invertY}`; `loadGame` → `_savedSettings`; `centerSettings()` applies them (or midpoint defaults). Fullscreen is NEVER persisted → always boots windowed; volume re-applied in `enterFromGate`. (Biome-change loading detail is under Rendering / Performance.)
+
+## Mode toggles / resume safety
+- Mode chips (`buildModeChips`, in the `#levels` screen) won't disable the mode an in-progress game is in (`$('#resumeGameBtn')` shown or `state===ST.PAUSE` + `_wasDefense`) → toasts instead. This prevents the resume from desyncing into a disabled mode. `updatePlay` also force-hides the FBI badges (saucer states only) as a backstop
 
 ## Splash / Branding
 - `© 2026 • AK & Co.` on `#audioGate`
