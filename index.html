@@ -5675,7 +5675,7 @@ function initTouch(){
     if(!_isTouchDevice)return;
     for(const t of e.changedTouches){
       const el=document.elementFromPoint(t.clientX,t.clientY);
-      if(el&&el.closest&&el.closest('.tBtn, input, .settingRow, .segbtn, .selarrow')) continue; // buttons + form controls handle themselves
+      if(el&&el.closest&&el.closest('.tBtn, input, .settingRow, .segbtn, .selarrow, #pause, #menu, #levels, #audioGate')) continue; // buttons + form controls + menus handle themselves
       const left=t.clientX<window.innerWidth*0.5;
       if(left&&_tMoveId===null){
         _tMoveId=t.identifier;_tMoveCX=t.clientX;_tMoveCY=t.clientY;
@@ -5689,18 +5689,19 @@ function initTouch(){
     if(e.cancelable)e.preventDefault();
   },{passive:false});
   window.addEventListener('touchmove',e=>{
+    let ours=false;
     for(const t of e.changedTouches){
       if(t.identifier===_tMoveId){
-        let dx=t.clientX-_tMoveCX,dy=t.clientY-_tMoveCY;
+        ours=true; let dx=t.clientX-_tMoveCX,dy=t.clientY-_tMoveCY;
         const R=_joyRadius(),len=Math.hypot(dx,dy);
         if(len>R){dx=dx/len*R;dy=dy/len*R;}
         _touchMoveX=dx/R;_touchMoveY=dy/R;_setNub(dx,dy);
       }else if(t.identifier===_tAimId){
-        _touchAimDx+=t.clientX-_tAimLX;_touchAimDy+=t.clientY-_tAimLY;
+        ours=true; _touchAimDx+=t.clientX-_tAimLX;_touchAimDy+=t.clientY-_tAimLY;
         _tAimLX=t.clientX;_tAimLY=t.clientY;
       }
     }
-    if(e.cancelable)e.preventDefault();
+    if(ours&&e.cancelable)e.preventDefault();  // only block moves we own — let sliders/scrolls pass through
   },{passive:false});
   window.addEventListener('touchend',e=>{
     for(const t of e.changedTouches){
