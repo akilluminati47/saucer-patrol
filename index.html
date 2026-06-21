@@ -163,6 +163,9 @@
   .termhead{display:flex;gap:8px;align-items:center;font-family:Consolas,monospace;
     font-size:11px;letter-spacing:2px;color:var(--neon2);opacity:.8;margin-bottom:10px}
   .termhead .dot{width:9px;height:9px;border-radius:50%;background:var(--neon);
+    transition:background .15s}
+  .termhead .dot.dirty{background:var(--cheese,#ff9214);animation:dotDirty .18s ease-in-out alternate 6}
+  @keyframes dotDirty{from{background:var(--neon)}to{background:var(--cheese,#ff9214)}}
     box-shadow:0 0 8px var(--neon);animation:blink 1.4s steps(1) infinite}
   @keyframes blink{50%{opacity:.25}}
   .termhead .grow{flex:1;height:1px;background:linear-gradient(90deg,var(--neon2),transparent)}
@@ -3137,7 +3140,16 @@ function bumpCombo(){ combo++; comboTimer=2.2;
 
 function toast(msg,col='var(--neon)'){ const t=$('#toast'); t.textContent=msg; t.style.color=col;
   t.style.opacity='1'; clearTimeout(t._t); t._t=setTimeout(()=>t.style.opacity='0',1200); }
-function showProgressSaved(){ const ok=saveGame(); toast(ok?'PROGRESS SAVED':'SAVE FAILED', ok?'var(--neon)':'var(--warn)'); return ok; }
+function markSaveDirty(){ const ok=saveGame(); toast(ok?'PROGRESS SAVED':'SAVE FAILED', ok?'var(--neon)':'var(--warn)'); return ok; }
+let _saveDirty=false,_saveBlinkT=0;
+function markSaveDirty(){
+  if(!_saveDirty){ _saveBlinkT=1.0; const dot=$('.termhead .dot'); if(dot) dot.classList.add('dirty'); }
+  _saveDirty=true;
+  clearTimeout(markSaveDirty._t); markSaveDirty._t=setTimeout(()=>{
+    if(_saveDirty){ saveGame(); _saveDirty=false; }
+    const dot=$('.termhead .dot'); if(dot) dot.classList.remove('dirty');
+  }, 800);
+}
 
 /* ------------------------------------------------------------------ *
  *  ABDUCTION LOGIC
@@ -3193,7 +3205,7 @@ function levelCleared(){
      <div>Score: <b style="color:var(--warn)">${Math.floor(score)}</b></div>
      <div style="opacity:.7;margin-top:6px">Max combo ×${combo}</div>`;
   $('#nextBtn').textContent = enabledModes.fbi ? '🚀 FBI COUNTER-STRIKE ▶' : 'FLY TO NEXT BIOME ▶';
-  setTimeout(()=>{ $('#clear').classList.remove('hidden'); showProgressSaved(); }, 900);
+  setTimeout(()=>{ $('#clear').classList.remove('hidden'); markSaveDirty(); }, 900);
 }
 
 $('#nextBtn').onclick=()=>{
@@ -5371,12 +5383,12 @@ function swapControls(fbi){ const s=$('#saucerCtrls'),f=$('#fbiCtrls'),t=$('#ctr
 function togglePause(){
   if(!$('#levels').classList.contains('hidden')){ closeLevels(); return; }
   if(state===ST.PLAY){ state=ST.PAUSE; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED';
-    Audio.beamOn(false); $('#beamHint').style.opacity='0'; setCamTarget(0); showProgressSaved(); }
+    Audio.beamOn(false); $('#beamHint').style.opacity='0'; setCamTarget(0); markSaveDirty(); }
   else if(state===ST.DEFENSE){ state=ST.PAUSE; _wasDefense=true; $('#pauseTitle').textContent='PAUSED';
     // fade to black 1200ms → wait 800ms pitch black → fade in 1000ms + show humvee controls menu
     swapControls(true); fade(1,1200); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true);
     setTimeout(()=>{ fade(0,1000); setCamTarget(0); $('#pause').classList.remove('hidden'); }, 2000);
-    Audio.beamOn(false); $('#beamHint').style.display='none'; showProgressSaved(); try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){} }
+    Audio.beamOn(false); $('#beamHint').style.display='none'; markSaveDirty(); try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){} }
   else if(state===ST.PAUSE){ if(_wasDefense){ state=ST.DEFENSE; _wasDefense=false; _boostCharge=0; Audio.setAmbientActive(false); $('#pause').classList.add('hidden'); last=performance.now()/1000;
     // fade to black 1200ms → wait 800ms → fade in 1000ms back to humvee view
     Saucer.cockpitShell.visible=false; Saucer.holo.visible=false;
@@ -5393,7 +5405,7 @@ $('#resumeBtn').onclick=()=>{ Audio.sfx.ui();
   togglePause(); };
 $('#settingsBtn2').onclick=()=>{ Audio.init();Audio.resume();Audio.sfx.ui();
   $('#menu').classList.add('hidden');                       // hide the main menu behind settings
-  $('#pauseTitle').textContent='SETTINGS'; $('#pause').classList.remove('hidden'); _settingsFromMenu=true; showProgressSaved(); };
+  $('#pauseTitle').textContent='SETTINGS'; $('#pause').classList.remove('hidden'); _settingsFromMenu=true; markSaveDirty(); };
 $('#toMenuBtn').onclick=()=>{ Audio.sfx.ui();
   if(_settingsFromMenu){ closeSettingsToMenu(); return; }
   $('#pause').classList.add('hidden');
@@ -5408,12 +5420,12 @@ $('#toMenuBtn').onclick=()=>{ Audio.sfx.ui();
 };
 
 // settings sliders
-$('#volMaster').oninput=e=>Audio.setVol(+e.target.value, +$('#volMusic').value);
-$('#volMusic').oninput=e=>Audio.setVol(+$('#volMaster').value, +e.target.value);
-$('#shakeAmt').oninput=e=>settings.shake=+e.target.value;
-$('#swayAmt').oninput=e=>settings.sway=+e.target.value;
-$('#mblurAmt').oninput=e=>{ settings.mblur=+e.target.value; saveGame(); };
-$('#invertY').onchange=e=>settings.invertY=e.target.checked;
+$('#volMaster').oninput=e=>{Audio.setVol(+e.target.value, +$('#volMusic').value);Audio.tone(80+e.target.value*60,0.1,'sawtooth',0.06,100+e.target.value*40);markSaveDirty();};
+$('#volMusic').oninput=e=>{Audio.setVol(+$('#volMaster').value, +e.target.value);Audio.tone(80+e.target.value*60,0.1,'sawtooth',0.06,100+e.target.value*40);markSaveDirty();};
+$('#shakeAmt').oninput=e=>{settings.shake=+e.target.value;Audio.tone(80+e.target.value*60,0.1,'sawtooth',0.06,100+e.target.value*40);markSaveDirty();};
+$('#swayAmt').oninput=e=>{settings.sway=+e.target.value;Audio.tone(80+e.target.value*60,0.1,'sawtooth',0.06,100+e.target.value*40);markSaveDirty();};
+$('#mblurAmt').oninput=e=>{ settings.mblur=+e.target.value; saveGame(); Audio.tone(80+e.target.value*60,0.1,'sawtooth',0.06,100+e.target.value*40); };
+$('#invertY').onchange=e=>{settings.invertY=e.target.checked;Audio.sfx.ui();markSaveDirty();};
 $('#fullscreenChk').onchange=e=>{ if(e.target.checked){ document.documentElement.requestFullscreen?.().catch(()=>{}); }else{ document.exitFullscreen?.().catch(()=>{}); } };
 addEventListener('fullscreenchange',()=>{ const el=$('#fullscreenChk'); if(el) el.checked=!!document.fullscreenElement; });
 // init checkbox state on settings open
@@ -5432,8 +5444,7 @@ function buildBiomeChips(){
       if(on){ if(enabledBiomes.length<=1) return;            // keep at least one enabled
         enabledBiomes=enabledBiomes.filter(x=>x!==i); }
       else enabledBiomes.push(i);
-      c.classList.toggle('off', enabledBiomes.includes(i)?false:true);
-      saveGame();
+      c.classList.toggle('off', enabledBiomes.includes(i)?false:true);markSaveDirty();
     };
     wrap.appendChild(c);
   });
@@ -5446,7 +5457,7 @@ function buildModeChips(){
       if(enabledModes[key]){ if(!(enabledModes.saucer&&enabledModes.fbi)) return;  // never disable the last one
         enabledModes[key]=false; }
       else enabledModes[key]=true;
-      c.classList.toggle('off', !enabledModes[key]); saveGame();
+      c.classList.toggle('off', !enabledModes[key]); markSaveDirty();
     };
     wrap.appendChild(c);
   });
@@ -5456,7 +5467,7 @@ function openLevels(){ Audio.sfx.ui();
   selLevel=highScoreLevel; clampSelLevel();
   buildModeChips(); buildTimeChips(); buildBiomeChips();
   $('#pause').classList.add('hidden'); $('#menu').classList.add('hidden');
-  $('#levels').classList.remove('hidden'); showProgressSaved();
+  $('#levels').classList.remove('hidden'); markSaveDirty();
 }
 function closeLevels(){ $('#levels').classList.add('hidden');
   $('#pause').classList.remove('hidden'); }
@@ -5475,7 +5486,7 @@ function buildTimeChips(){
       const remaining=Object.values(enabledTimes).filter(Boolean).length;
       if(enabledTimes[key] && remaining<=1) return;
       enabledTimes[key]=!enabledTimes[key];
-      c.classList.toggle('off',!enabledTimes[key]); saveGame();
+      c.classList.toggle('off',!enabledTimes[key]); markSaveDirty();
     };
     wrap.appendChild(c);
   });
@@ -5871,3 +5882,4 @@ frame();
 
 </body>
 </html>
+
