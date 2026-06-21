@@ -320,25 +320,25 @@
     body.touch #quotaBarWrap{height:6px;margin-top:2px}
     body.touch #beamHint{top:auto!important;bottom:30px!important}
     body.touch .tapPause{display:none!important}  /* landscape: even badge heights, no pause hint */
-    /* scale overlays for landscape — less vertical room, shrink everything */
+    /* scale overlays for landscape — less vertical room, shrink everything, match FLIGHT CONTROLS proportions */
     body.touch .title{font-size:clamp(22px,6vw,40px)!important;letter-spacing:2px!important}
     body.touch .subtitle{font-size:8px!important}
-    body.touch .card{max-width:96vw!important;padding:10px 14px!important;margin-top:4px!important}
+    body.touch .card{max-width:96vw!important;padding:10px 14px calc(10px + env(safe-area-inset-bottom, 20px)) 14px!important;margin-top:4px!important}
     body.touch .big-emoji{font-size:36px!important}
     body.touch .row{gap:6px!important;margin-top:8px!important}
     body.touch .btn{font-size:12px!important;padding:8px 12px!important}
     body.touch .btn.alt{font-size:10px!important}
     body.touch #clear .btn{font-size:14px!important}
-    body.touch .settingRow{font-size:10px!important;padding:4px 0!important;width:auto!important}
-    body.touch .chip{font-size:11px!important;padding:6px 10px!important}
+    body.touch .settingRow{font-size:10px!important;padding:4px 0!important;width:auto!important;max-width:90vw!important}
+    body.touch .chip{font-size:10px!important;padding:5px 8px!important}
     body.touch .ctrlGrid{gap:2px 6px!important;margin-top:2px!important}
     body.touch .ctrlRow{font-size:9px!important;padding:2px 0!important}
-    body.touch #levels .card{min-width:auto!important;max-width:96vw!important;padding:8px 12px calc(12px + env(safe-area-inset-bottom, 24px)) 12px!important;margin-top:2px!important}
-    body.touch #levels .card>div{margin:6px 0 2px!important;font-size:10px!important}
-    body.touch .biomeChips{gap:5px!important;max-width:96vw!important;grid-template-columns:repeat(3,1fr)!important}
-    body.touch .levelSel{gap:8px!important}
-    body.touch .levelSel #lvlNum{font-size:26px!important;min-width:50px!important}
-    body.touch #levels .btn{font-size:11px!important;padding:6px 10px!important}
+    /* levels: tighter than flight controls — fewer sections, less vertical */
+    body.touch #levels .card>div{margin:5px 0 1px!important;font-size:9px!important}
+    body.touch .biomeChips{gap:4px!important;max-width:96vw!important;grid-template-columns:repeat(3,1fr)!important}
+    body.touch .levelSel{gap:6px!important}
+    body.touch .levelSel #lvlNum{font-size:24px!important;min-width:48px!important}
+    body.touch #levels .btn{font-size:11px!important;padding:5px 8px!important}
   }
 </style>
 </head>
