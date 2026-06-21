@@ -1,7 +1,39 @@
 # Saucer Patrol - Agent Context
 
 ## Project
-Single-file 3D game (`index.html`, ~5900 lines) — UFO saucer abduction + FBI humvee defense mode. WebGL/Three.js, procedural audio, no external assets.
+Single-file 3D game (`index.html`, ~6.5k lines) — UFO saucer abduction + FBI humvee defense mode. WebGL/Three.js, procedural audio, no external assets.
+> Line numbers in this doc are **approximate and drift** — grep by function/identifier name, not by line.
+
+## Dev workflow / verifying changes
+- **No `package.json`, no build step, no test framework, no headless browser here.** One HTML file loaded directly; Three.js + addons via the unpkg importmap (`three@0.161.0`, `mergeGeometries`, `FullScreenQuad`).
+- **Syntax-check after every edit** (fast, catches most breakage — you can't run the game here): extract the module script and `node --check`:
+  ```
+  awk '/<script type="module">/{f=1;next} /<\/script>/{if(f){f=0}} f' index.html > /tmp/sp.mjs && node --check /tmp/sp.mjs
+  ```
+  `node --check` validates ESM **syntax** even though the bare `three` import won't resolve — it does NOT catch runtime/TDZ errors (a real TDZ bug shipped this way once: assigning a `let` before its declaration).
+- **Deploy**: commit to `master` → Cloudflare Pages auto-deploys. Single-developer working tree on `master`; commit directly (no PR flow) when asked.
+
+## Core helpers & gotchas
+- `heightAt(x,z)` — THE terrain height fn. **It already returns the graded road-deck height when on/near a road** (`onRoadDeck`→`roadDeckY`), not raw terrain. `onLand(x,z)` = above water; `onRoadDeck(x,z)` = `nearRoad(x,z,6)`.
+- Materials: `mat(color,opts)`→`MeshStandardMaterial` (`opts {r,m,e,ei,flat,...}` = roughness/metalness/emissive/emissiveIntensity/flatShading); `std(...)` for the saucer. `shade(hex,amt)` lightens/darkens via HSL.
+- `Particles.burst(p, color, n=18, spread=6, up=3, lifeMin=0.5, lifeMax=1.1, gravityScale=1)` — one pooled additive-points system (MAX 600). `Audio.tone(freq, dur, type='sine', vol=0.3, glideTo=null, delay=0)`. `fade(opacity, ms)` = `#fade` black overlay; `toast(text, color)`.
+- **`disposeObj(o)` frees geometry + material but NOT textures** (shared/cached). So cache procedural TEXTURES at module scope (`asphaltTex`, pre-built `FaceTex`, `_cornSoilTex`), but build per-instance GEOMETRY **fresh each biome** — a cached geometry handed to a decor mesh gets disposed on the next `genBiome` and dangles (this bit the corn-tuft cache).
+
+## Object lifecycle & userData flags
+- `genBiome(idx)` builds the world (terrain mesh → water → `buildRoadsAndPower` → structures → foliage → targets/people → traffic → fish → FARMLANDS corn+crows → `renderer.compile`); it first disposes+clears `targets`, `decor`, `_fishes`, ground/water and resets `mtPeaks/lakes/_roadPts/_roadPaths/_intersections/_buildingFootprints/_ringBlockers/_lampHalos`. **Push per-biome scenery to `decor[]`** for auto-disposal.
+- Per-frame dispatch in `frame()`: `updatePlay` (PLAY+TRANSITION), `updateMenu`, `updateClear`, `updateDefense`, `updateFade`, plus `updateFish/updateBirds/updateTraffic/updateReturning`. **Wrap new per-frame fns in `DBG.guard`** (list near the bottom) so a throw is caught and the RAF loop survives.
+- Target `userData`: `kind,size,points,face,beamed,absorb,alive,groundY,wobble` + behaviour flags `walker/fleeing/tremble/wander/watching/traffic/chaser/staticPose/fallen`.
+- Footprint/decor flags: `struct`+`structKind`, `folKind`+`collR`, `noBlock` (excluded from ring-blockers), `isBox/w/d/rotY`, `isBldg/isDecor/isRail`.
+
+## Constants / world
+- `BASE_WORLD=220`, `WORLD` (per-biome, grows with tier up to 2×), `WATER_LEVEL=0`, `ROAD_HALF=5.6`.
+- Beam: `LOCK_R=13` (abduct radius), `BEAM_MAX=23` (max alt to reach ground). Crow/townsfolk scare radii `CROW_R={APPROACH:26,BEAM:46,DRIVE:22,EXPL:30}`.
+- Humvee: `HUMVEE_R=2.4`, `HUMVEE_WHEEL_R=0.55`, `RAM_MIN=20`, `HUMVEE_ZOOM=[12,16,20]`.
+- `BIOMES[]` entry: `{key, ground, accent, sky, day, structures[], vehicle, animals[], people, houseSmall, waterbed, waterColor, waterOpacity, water?}`. Progression state: `curBiomeIdx, level, quota, abducted, enabledModes{saucer,fbi}, enabledBiomes[], enabledTimes`.
+
+## Debug / QA
+- `DBG.log/warn/err` → console (`[DBG]`) + on-screen `#dbgPanel` (toggle **Tab** in-game). `?dbg=1` URL exposes `window.__dbg` (`ST, startGame, startDefense, genBiome, state/level setters, scene, camera, renderer`) to jump to a biome/mode.
+- Grep these log tags when debugging: `HUMSIT` (suspension `wheelErr≈0`), `HUMRAM`, `HUMZOOM`, `BEAMFX`, `CORN`, `TOWNSHIP wanderers`, `PRELOAD`, `FISH`, `SPAWN`/`SCATTER`.
 
 ## Key Architecture
 - Everything in `index.html` — HTML/CSS/JS in one file
