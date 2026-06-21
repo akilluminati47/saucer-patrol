@@ -79,11 +79,11 @@ Single-file 3D game (`index.html`, ~5900 lines) — UFO saucer abduction + FBI h
 - Abduction detaches gear (cooler/rod/bobber) to scene with `startPos`, cleaned up on release
 
 ## Collision System
-- `footprintDist(px, pz, f)` — unified distance for circle/box/diamond footprints
-- Box buildings: barn (6×8), house/shop (3×3), hut (2×2), palmhut (3×3) — stored with `w,d,isBox,rotY`
-- Pyramids: diamond `|lx|+|lz|` with taper
-- `collideBuildings`, `footprintFree`, chaser/rocket/humvee/pedestrian steering all use `footprintDist`
-- `_ringBlockers` for decor — humvee skips `isDecor`, rockets hit
+- `footprintDist(px, pz, f)` — unified distance for circle/box/diamond footprints (box returns dist from the WALL, 0 inside; do NOT add `f.r` for box collision)
+- `structDims(kind)` matches the built BODY (not roof/canopy): barn 6×8, house 5×5, shop 5.5×5, palmhut 3.5×3.5, tower 7×7, tower2 6×6, dock 3×7 (boxes); silo/hut/well/obelisk are round (circle `r`); pyramid is a diamond
+- `collideBuildings` resolves boxes as a true rotated AABB-vs-circle (axis of least penetration, no fling); circles/pyramids push radially with taper
+- Steering (chaser/humvee AI) + rockets + pedestrians use `effR = isBox?0:f.r*taper` (box dist is already from the wall). Rockets hit boxes at `reach 0.4`
+- `_ringBlockers`: buildings flagged `isBldg` (box-tested elsewhere → skipped by `humveeSolidPush`/ram/rocket, kept only for the beam-ring climb). Foliage carries `userData.collR` (tight trunk/base radius × instance scale, not the canopy bbox). `userData.noBlock` (crows/corn) is excluded entirely
 
 ## Traffic
 - `spawnTraffic()`: positions immediately on road, uses actual segment-summed `actLen`
@@ -97,6 +97,14 @@ Single-file 3D game (`index.html`, ~5900 lines) — UFO saucer abduction + FBI h
 - Touch auto-fire: hold ROCKET button, 0.35s cadence, auto-reload when empty, `_touchAutoFireT` waits full reload time after trigger
 - `_strafeInput` wired before assignment (touch strafe fix)
 - Toasts: "MISSION START!" and "RELOAD COMPLETE!" (no emoji)
+- `humveeSit(dt)` (runs after `humveeDrive`): per-wheel suspension — samples ground under all 4 wheels (`Humvee.wheels`), tilts the chassis to the contact plane, sits at mean ground (never below → no map clipping), drops each tyre onto its exact ground point. Skipped while `_tumble.active`. Logs `HUMSIT … wheelErr` (≈0 = touching)
+- Ram tumble: `humveeRamCheck` (head-on solid at `_hspeed>RAM_MIN=20`) → `startHumveeTumble` kicks/spins the rig (scaled by impact) with a front-end impact burst; `updateHumveeTumble` lands it and snaps upright fast so it can drive. Logs `HUMRAM`
+- Tire dust (in `humveeSit`): biome-shaded via `shade(hex,amt)`, seabeds throw `B.waterbed`, turbo off-road erupts a rooster-tail
+- Chase-cam distance: `HUMVEE_ZOOM=[12,16,20]` (12 closest, small range) via scroll/pinch/Select; `_humveeCamDist` feeds `_brakeZoom`. Logs `HUMZOOM`
+- Beam FX: `beamFx(dt,on,charge,alt)` expands/intensifies/precesses with the supercharge throttle (`_beamThrottle`)
+
+## Focus / Pause
+- `autoPauseOnFocusLoss()` on window `blur` + `visibilitychange` hidden → pauses from `ST.PLAY`/`ST.DEFENSE` (resume stays manual)
 
 ## Save System
 - `markSaveDirty()` — replaces old `showProgressSaved()` text toasts

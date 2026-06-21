@@ -1795,7 +1795,10 @@ function buildFoliage(kind,rc=8,pos){
   }
   g.position.copy(sp).setY(sp.y-0.15);
   g.rotation.y=rand(0,TAU); g.scale.setScalar(rand(1.07,1.73));
-  g.userData.folKind=kind; scene.add(g); decor.push(g); return g;
+  // tight ground-collision radius from the kind's base (trunk/body) scaled by this instance — not the high canopy bbox
+  const _folCollR={tree:0.42,bush:0.6,palm:0.36,cactus:0.5,rock:1.0}[kind]||0.5;
+  g.userData.folKind=kind; g.userData.collR=_folCollR*g.scale.x;
+  scene.add(g); decor.push(g); return g;
 }
 
 /* orient a thin cylinder between two world points (for power wires) */
@@ -1973,7 +1976,7 @@ function buildCornField(){
     const im=new THREE.InstancedMesh(geo,cropMat,mats.length), col=new THREE.Color();
     for(let i=0;i<mats.length;i++){ im.setMatrixAt(i,mats[i]); col.setHSL(...hsl()); im.setColorAt(i,col); }
     im.instanceMatrix.needsUpdate=true; if(im.instanceColor) im.instanceColor.needsUpdate=true;
-    im.castShadow=false; im.receiveShadow=true; im.frustumCulled=false; scene.add(im); decor.push(im); };
+    im.castShadow=false; im.receiveShadow=true; im.frustumCulled=false; im.userData.noBlock=true; scene.add(im); decor.push(im); };
   mkIM(cornTuftGeo(),    greenMats,  ()=>[0.2+rand(-0.05,0.07),0.25,rand(0.8,1.0)]);     // green crop, subtle tint
   mkIM(cornDividerGeo(), yellowMats, ()=>[0.13+rand(-0.02,0.03),0.5,rand(0.85,1.05)]);   // golden divider rows
   _cornField={x:cx,z:cz,dx,dz,nx,nz,halfLen,halfWid,y:heightAt(cx,cz)};
@@ -1992,6 +1995,7 @@ function buildCrow(x,z){
   [-0.07,0.07].forEach(sx=>{ const e=new THREE.Mesh(new THREE.SphereGeometry(0.03,5,5),mat('#ffd24a',{e:0xffd24a,ei:0.5})); e.position.set(sx,0.56,0.4); g.add(e); });
   g.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
   g.position.set(x,heightAt(x,z),z); g.scale.setScalar(rand(1.1,1.4));
+  g.userData.noBlock=true;   // crows fly/hop — never a collision blocker
   scene.add(g); decor.push(g);
   return { g, wingL, wingR, state:'graze', t:rand(0,5), flap:rand(0,TAU), headBob:rand(0,TAU),
     hopT:rand(0.4,1.5), hopFrom:null, hopTo:null, hopP:1,
@@ -3163,10 +3167,12 @@ function genBiome(idx){
   _ringBlockers = _buildingFootprints.filter(f=>f.kind!=='pyramid').map(f=>({x:f.x,z:f.z,r:f.r,top:f.top,isBldg:true}));   // isBldg: hit-tested as a true box elsewhere; circle here is only for the beam-ring climb
   decor.forEach(d=>{ const bp=d.position; if(!bp) return;
     if(d.userData?.structKind==='pyramid') return; // diamond collision only
+    if(d.userData?.noBlock) return;                // crows / corn etc. don't block
     const bb=new THREE.Box3().setFromObject(d);
     const rx=Math.max(Math.abs(bb.max.x-bp.x),Math.abs(bb.min.x-bp.x));
     const rz=Math.max(Math.abs(bb.max.z-bp.z),Math.abs(bb.min.z-bp.z));
-    const rr=Math.hypot(rx,rz)+0.1; if(rr<30) _ringBlockers.push({x:bp.x,z:bp.z,r:rr,top:bb.max.y});
+    const rr = d.userData?.collR ?? (Math.hypot(rx,rz)+0.1);   // foliage: tight trunk/base radius; else the bbox
+    if(rr<30) _ringBlockers.push({x:bp.x,z:bp.z,r:rr,top:bb.max.y});
   });
 
   // precompile all materials/shaders for this biome up-front (avoids mid-flight hitches)
@@ -4764,6 +4770,7 @@ function humveeSolidPush(pos,spd){
     if(b.r<0.8) continue;
     // skip road decor (columns, lamps, poles) — humvee drives through freely
     if(b.isDecor) continue;
+    if(b.isBldg) continue;   // buildings get the tight rotated-box push in collideBuildings — don't re-blob them as circles here
     // guard rails: allow exiting from inside (one-way), block entry from outside
     if(b.isRail && onRoadDeck(pos.x,pos.z)) continue;
     const dx=pos.x-b.x, dz=pos.z-b.z, dist=Math.hypot(dx,dz), minDist=b.r+HUMVEE_R;
@@ -4847,12 +4854,17 @@ function humveeRamCheck(){   // returns impact speed if the rig is about to ram 
 function startHumveeTumble(impact){
   const h=Humvee.group, fw=_hdir.lengthSq()>1e-4?_hdir.clone().normalize():new THREE.Vector3(1,0,0);
   const k=clamp((impact-RAM_MIN)/24, 0.25, 1.5);             // collision scale → bigger hit, bigger throw + spin
-  _tumble.active=true; _tumble.t=0.9+k*0.9;
+  _tumble.active=true; _tumble.t=0.7+k*0.7;
   _tumble.vel.set(-fw.x*impact*0.22, 7+k*9, -fw.z*impact*0.22);        // launched up + back off the wall
   _tumble.spin.set(rand(-1,1)*7*k, rand(-0.6,0.6)*4, rand(-1,1)*7*k);  // tumbling
   _hspeed=0; _manualDriveT=0;
   addShake(0.7*k); fbiVibrate(1,1,240); Audio.sfx.pop(2);
-  Particles.burst(h.position.clone().setY(h.position.y+0.6),0xd8d8d8,16,4,4);
+  // front-end impact: sparks + embers + smoke + debris at the brush guard
+  const ip=h.position.clone().addScaledVector(fw,2.2).setY(h.position.y+0.8);
+  Particles.burst(ip,0xffe08a,10+Math.round(k*12),3.2,3.2,0.15,0.5,0.4);      // sparks
+  Particles.burst(ip,0xff7a2a,8+Math.round(k*8),2.6,2.6,0.2,0.7,0.5);          // embers
+  Particles.burst(ip,0x8a8a8a,9,2.0,2.2,0.4,1.3,-0.25);                        // smoke puff (rises)
+  Particles.burst(ip,0xcfcccc,8,3.0,1.6,0.3,0.8,0.6);                          // debris/dust
   DBG.log('HUMRAM impact='+impact.toFixed(0)+' scale='+k.toFixed(2)+' throwY='+_tumble.vel.y.toFixed(1));
 }
 function updateHumveeTumble(dt,T){
@@ -4865,15 +4877,14 @@ function updateHumveeTumble(dt,T){
   if(h.position.y<=floorY){ h.position.y=floorY; grounded=true;
     if(t.vel.y<0) t.vel.y=-t.vel.y*0.32;                    // bounce, shed energy
     t.vel.x*=0.55; t.vel.z*=0.55; t.spin.multiplyScalar(0.55); if(Math.abs(t.vel.y)<2.2) t.vel.y=0; }
-  t.spin.multiplyScalar(Math.pow(0.45,dt));
-  const calm=grounded && t.vel.lengthSq()<6 && t.spin.lengthSq()<3;
-  if(t.t<0.6 || calm){                                       // settle → always hop back onto its tyres
+  t.spin.multiplyScalar(Math.pow(0.4,dt));
+  const calm=grounded && t.vel.lengthSq()<5 && t.spin.lengthSq()<2.5;
+  if(calm || t.t<0.4){                                       // landed (or timer nearly up) → snap upright fast so it can drive
     const ry=_hdir.lengthSq()>1e-4?Math.atan2(-_hdir.z,_hdir.x):h.rotation.y;
-    _tUpright.setFromAxisAngle(_yAxis,ry); h.quaternion.slerp(_tUpright,1-Math.pow(0.0008,dt));
-    h.position.y=lerp(h.position.y, gy+0.05, 1-Math.pow(0.01,dt));
-    if(t.t<=0 && h.quaternion.angleTo(_tUpright)<0.05){ t.active=false; _humveeRideY=null; if(Humvee.wheels) Humvee.wheels.forEach(w=>w.g.position.y=w.baseY); }
+    _tUpright.setFromAxisAngle(_yAxis,ry); h.quaternion.slerp(_tUpright,1-Math.pow(0.00003,dt));   // snappy righting
+    h.position.y=lerp(h.position.y, gy+0.05, 1-Math.pow(0.004,dt));
+    if((calm||t.t<=0) && h.quaternion.angleTo(_tUpright)<0.12){ t.active=false; _hspeed=0; _humveeRideY=null; if(Humvee.wheels) Humvee.wheels.forEach(w=>w.g.position.y=w.baseY); }
   }
-  if(t.t<=0 && t.active && !calm) t.t=0.05;                  // stay alive until upright + settled
 }
 function humveeSit(dt){
   if(_tumble.active) return;   // the tumble owns the transform while airborne
@@ -5725,6 +5736,10 @@ function togglePause(){
     try{ const pl=renderer.domElement.requestPointerLock&&renderer.domElement.requestPointerLock(); if(pl&&pl.catch)pl.catch(()=>{}); }catch(e){} }
     else { state=ST.PLAY; $('#pause').classList.add('hidden'); last=performance.now()/1000; setCamTarget(1); } }
 }
+// auto-pause whenever the window/tab loses focus (only from an active gameplay state; resume stays manual)
+function autoPauseOnFocusLoss(){ if(state===ST.PLAY||state===ST.DEFENSE) togglePause(); }
+addEventListener('blur', autoPauseOnFocusLoss);
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden) autoPauseOnFocusLoss(); });
 let _settingsFromMenu=false; let _wasDefense=false;
 function closeSettingsToMenu(){ _settingsFromMenu=false; $('#pause').classList.add('hidden');
   $('#menu').classList.remove('hidden'); }   // gracefully return the menu
