@@ -285,6 +285,12 @@
     body.touch #fbiCenter .sub{font-size:8px!important}
     body.touch #toast{font-size:10px!important}
     body.touch #gateHint{font-size:9px!important;letter-spacing:1px!important;margin:8px 10px 0!important}
+    /* levels screen fit */
+    body.touch #levels .card{min-width:auto!important;max-width:98vw!important;padding:10px 12px!important}
+    body.touch #levels .card>div{margin:8px 0 3px!important;font-size:10px!important}
+    body.touch .biomeChips{gap:6px!important;max-width:96vw!important;grid-template-columns:repeat(3,1fr)!important}
+    body.touch .levelSel{gap:10px!important}
+    body.touch .levelSel #lvlNum{font-size:28px!important;min-width:50px!important}
   }
   /* ---- landscape touch: larger top badges, buttons and joystick stay as-is with slight edge nudge ---- */
   @media (orientation:landscape){
@@ -327,6 +333,12 @@
     body.touch .chip{font-size:11px!important;padding:6px 10px!important}
     body.touch .ctrlGrid{gap:2px 6px!important;margin-top:2px!important}
     body.touch .ctrlRow{font-size:9px!important;padding:2px 0!important}
+    body.touch #levels .card{min-width:auto!important;max-width:96vw!important;padding:8px 12px!important;margin-top:2px!important}
+    body.touch #levels .card>div{margin:6px 0 2px!important;font-size:10px!important}
+    body.touch .biomeChips{gap:5px!important;max-width:96vw!important;grid-template-columns:repeat(3,1fr)!important}
+    body.touch .levelSel{gap:8px!important}
+    body.touch .levelSel #lvlNum{font-size:26px!important;min-width:50px!important}
+    body.touch #levels .btn{font-size:11px!important;padding:6px 10px!important}
   }
 </style>
 </head>
