@@ -3191,10 +3191,7 @@ function levelCleared(){
      <div>Score: <b style="color:var(--warn)">${Math.floor(score)}</b></div>
      <div style="opacity:.7;margin-top:6px">Max combo ×${combo}</div>`;
   $('#nextBtn').textContent = enabledModes.fbi ? '🚀 FBI COUNTER-STRIKE ▶' : 'FLY TO NEXT BIOME ▶';
-  setTimeout(()=>{ $('#clear').classList.remove('hidden'); showProgressSaved();
-    // hide topbar badges on landscape touch so clear screen has clean cockpit view
-    if(_isTouchDevice && window.matchMedia('(orientation:landscape)').matches) $('#topbar').style.display='none';
-  }, 900);
+  setTimeout(()=>{ $('#clear').classList.remove('hidden'); showProgressSaved(); }, 900);
 }
 
 $('#nextBtn').onclick=()=>{
@@ -3513,9 +3510,6 @@ function frame(){
   // ship idle bob/sway always
   const s=Saucer.group;
   s.children; // noop
-
-  // restore topbar if hidden (landscape touch clear screen)
-  if(state!==ST.CLEAR && $('#topbar').style.display==='none') $('#topbar').style.display='';
 
   if(state===ST.PLAY || state===ST.TRANSITION){ updatePlay(dt); }
   else if(state===ST.MENU){ updateMenu(dt); }
@@ -4153,6 +4147,8 @@ function updateClear(dt){
   if(highFiveT>0.45 && !updateClear._slap){ updateClear._slap=true; Audio.sfx.highfive();
     Particles.burst(Saucer.group.position.clone().add(new THREE.Vector3(0,1,0)),0xffe066,20,4,4);
     addShake(0.4); }
+  // dynamic topbar hide on landscape touch during clear screen — reappears on portrait
+  if(_isTouchDevice) $('#topbar').style.display=window.matchMedia('(orientation:landscape)').matches?'none':'';
 }
 
 /* ---- fly to next biome (cockpit view) ---- */
