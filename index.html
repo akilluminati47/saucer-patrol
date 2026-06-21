@@ -163,11 +163,12 @@
   .termhead{display:flex;gap:8px;align-items:center;font-family:Consolas,monospace;
     font-size:11px;letter-spacing:2px;color:var(--neon2);opacity:.8;margin-bottom:10px}
   .termhead .dot{width:9px;height:9px;border-radius:50%;background:var(--neon);
-    transition:background .15s}
-  .termhead .dot.dirty{background:var(--cheese,#ff9214);animation:dotDirty .18s ease-in-out alternate 6}
-  @keyframes dotDirty{from{background:var(--neon)}to{background:var(--cheese,#ff9214)}}
-    box-shadow:0 0 8px var(--neon);animation:blink 1.4s steps(1) infinite}
-  @keyframes blink{50%{opacity:.25}}
+    box-shadow:0 0 7px var(--neon),0 0 3px var(--neon);    /* steady green glow at rest */
+    transition:background .15s,box-shadow .15s}
+  .termhead .dot.dirty{animation:dotDirty .16s ease-in-out alternate 8}   /* extended orange 'writing' burst, restarted on every save tick */
+  @keyframes dotDirty{
+    from{background:var(--neon);box-shadow:0 0 7px var(--neon),0 0 3px var(--neon)}
+    to{background:var(--cheese,#ff9214);box-shadow:0 0 13px var(--cheese,#ff9214),0 0 5px var(--cheese,#ff9214)}}
   .termhead .grow{flex:1;height:1px;background:linear-gradient(90deg,var(--neon2),transparent)}
   /* gamepad/cursor focus highlight on buttons */
   .btn.focused{transform:translateY(-2px) scale(1.06);
@@ -1266,6 +1267,9 @@ const decor=[];                // non-abductable scenery to clear each biome
 const _fishes=[];              // ambient fish swimming near fishermen
 let _totalFishCaught=0;       // biome-wide catch tally → triggers fisherman departure at ~12
 let _fishermenLeaving=false;  // flag for pack-up + walk-off sequence
+let _cornField=null;           // FARMLANDS: a lake-sized corn plot laid in rows parallel to a road
+const _crows=[];               // crows that graze the corn + flee the saucer/beam/humvee
+let _playerBeaming=false;      // true while the player's tractor beam is firing (scares crows from afar)
 const _lampHalos=[];           // lit lamppost glow halos for breathing animation
 const _lampGroundGlows=[];   // ground glow discs under each lamp — breathe in sync with halo
 let groundMesh=null, groundMat=null;
@@ -1877,6 +1881,92 @@ function buildFish(x,y,z){
   return g;
 }
 
+/* ============ FARMLANDS: big lake-sized corn field in tufted rows + grazing crows ============ */
+function paintGeo(geo,hex){ const c=new THREE.Color(hex), n=geo.attributes.position.count, a=new Float32Array(n*3);
+  for(let i=0;i<n;i++){ a[i*3]=c.r; a[i*3+1]=c.g; a[i*3+2]=c.b; } geo.setAttribute('color',new THREE.Float32BufferAttribute(a,3)); return geo; }
+function cornTuftGeo(){   // one merged tuft: green stalk/leaves + a golden corn tassel on top.
+  // built fresh per field — disposeObj() frees the InstancedMesh geometry on biome change, so a shared cache would dangle
+  const stalk =paintGeo(new THREE.ConeGeometry(0.32,1.5,6).translate(0,0.75,0),0x6fae3a);
+  const tassel=paintGeo(new THREE.ConeGeometry(0.13,0.55,5).translate(0,1.78,0),0xd9c24a);
+  return mergeGeometries([stalk,tassel],false);
+}
+function cornOK(x,z){ return onLand(x,z) && !onRoadDeck(x,z) && footprintFree(x,z,0.8); }
+function buildCornField(){
+  if(!lakes.length || !_roadPaths.length) return;
+  const lake=lakes[0];
+  let road=_roadPaths[0]; for(const rp of _roadPaths) if(rp.len>road.len) road=rp;   // run the rows along the longest road
+  const pts=road.pts; if(!pts || pts.length<6) return;
+  const ci=Math.floor(pts.length*0.5);
+  const a=pts[Math.max(0,ci-2)], b=pts[Math.min(pts.length-1,ci+2)];
+  let dx=b.x-a.x, dz=b.z-a.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;   // along-road (rows)
+  const nx=-dz, nz=dx;                                                          // across-road (stand-off)
+  const halfLen=clamp(lake.r*0.85, 28, WORLD*0.5);     // ~lake-sized footprint
+  const halfWid=clamp(lake.r*0.55, 18, WORLD*0.35);
+  const base=pts[ci];
+  // try both sides + a few stand-offs; keep the plot that sits mostly on dry, road-free ground
+  let best=null, bestScore=0;
+  for(const side of [1,-1]) for(const off of [0,18,38]){
+    const cx=base.x+nx*side*(ROAD_HALF+8+halfWid+off), cz=base.z+nz*side*(ROAD_HALF+8+halfWid+off);
+    let ok=0,tot=0;
+    for(let u=-1;u<=1;u++) for(let v=-2;v<=2;v++){
+      const px=cx+nx*(u*halfWid*0.8)+dx*(v*halfLen*0.45), pz=cz+nz*(u*halfWid*0.8)+dz*(v*halfLen*0.45);
+      tot++; if(cornOK(px,pz)) ok++; }
+    const sc=ok/tot; if(sc>bestScore){ bestScore=sc; best={cx,cz}; }
+  }
+  if(!best || bestScore<0.55) return;   // nowhere flat/dry enough beside this road — skip the field this biome
+  const cx=best.cx, cz=best.cz;
+  // tufts: tight along the road, wider between rows so the rows read from the air
+  const along=1.8, across=2.8, m=new THREE.Matrix4(), q=new THREE.Quaternion(), p=new THREE.Vector3(), s=new THREE.Vector3();
+  const place=[];
+  for(let r=-halfWid; r<=halfWid; r+=across) for(let l=-halfLen; l<=halfLen; l+=along){
+    const jx=rand(-0.4,0.4), jl=rand(-0.4,0.4);
+    const x=cx+nx*r+dx*l+nx*jx+dx*jl, z=cz+nz*r+dz*l+nz*jx+dz*jl;
+    if(!cornOK(x,z)) continue;
+    s.set(rand(0.8,1.25), rand(0.9,1.4), rand(0.8,1.25));
+    q.setFromEuler(new THREE.Euler(rand(-0.06,0.06), rand(0,TAU), rand(-0.06,0.06)));
+    p.set(x,heightAt(x,z),z); place.push(m.compose(p,q,s).clone());
+    if(place.length>=2600) break;
+  }
+  if(!place.length) return;
+  const im=new THREE.InstancedMesh(cornTuftGeo(),
+    new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.92,metalness:0,flatShading:true}), place.length);
+  const col=new THREE.Color();
+  for(let i=0;i<place.length;i++){ im.setMatrixAt(i,place[i]);
+    col.setHSL(0.2+rand(-0.05,0.07), 0.25, rand(0.8,1.0)); im.setColorAt(i,col); }   // subtle per-stalk tint over the baked greens/golds
+  im.instanceMatrix.needsUpdate=true; if(im.instanceColor) im.instanceColor.needsUpdate=true;
+  im.castShadow=false; im.receiveShadow=true; im.frustumCulled=false;
+  scene.add(im); decor.push(im);
+  _cornField={x:cx,z:cz,dx,dz,nx,nz,halfLen,halfWid,y:heightAt(cx,cz)};
+  spawnCrows();
+  DBG.log('CORN tufts='+place.length+' @('+cx.toFixed(0)+','+cz.toFixed(0)+') lakeR='+lake.r.toFixed(0)+' crows='+_crows.length);
+}
+function buildCrow(x,z){
+  const g=new THREE.Group(); const blk=mat('#15151a',{r:0.6,m:0.1});
+  const body=new THREE.Mesh(new THREE.SphereGeometry(0.26,8,7),blk); body.scale.set(0.8,0.7,1.25); body.position.y=0.32; g.add(body);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(0.16,7,6),blk); head.position.set(0,0.52,0.28); g.add(head);
+  const beak=new THREE.Mesh(new THREE.ConeGeometry(0.06,0.22,5),mat('#e0a02a',{r:0.5})); beak.rotation.x=Math.PI/2; beak.position.set(0,0.5,0.48); g.add(beak);
+  const tail=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.04,0.34),blk); tail.position.set(0,0.32,-0.42); g.add(tail);
+  const mkWing=sgn=>{ const piv=new THREE.Group(); piv.position.set(0.1*sgn,0.4,0.02);
+    const w=new THREE.Mesh(new THREE.BoxGeometry(0.5,0.04,0.34),blk); w.position.x=0.26*sgn; piv.add(w); g.add(piv); return piv; };
+  const wingL=mkWing(1), wingR=mkWing(-1);
+  [-0.07,0.07].forEach(sx=>{ const e=new THREE.Mesh(new THREE.SphereGeometry(0.03,5,5),mat('#ffd24a',{e:0xffd24a,ei:0.5})); e.position.set(sx,0.56,0.4); g.add(e); });
+  g.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
+  g.position.set(x,heightAt(x,z),z); g.scale.setScalar(rand(1.1,1.4));
+  scene.add(g); decor.push(g);
+  return { g, wingL, wingR, state:'graze', t:rand(0,5), flap:rand(0,TAU), headBob:rand(0,TAU),
+    hopT:rand(0.4,1.5), hopFrom:null, hopTo:null, hopP:1,
+    ang:rand(0,TAU), angSpd:0, cx:x, cz:z, cruiseY:0, ra:1, rb:1, flyT:0, lx:x, lz:z, ly:heightAt(x,z) };
+}
+function spawnCrows(){
+  if(!_cornField) return; const f=_cornField, n=randInt(2,3);
+  for(let i=0;i<n;i++){
+    let x=f.x, z=f.z;
+    for(let t=0;t<12;t++){ const u=rand(-0.85,0.85), v=rand(-0.85,0.85);
+      const px=f.x+f.nx*u*f.halfWid+f.dx*v*f.halfLen, pz=f.z+f.nz*u*f.halfWid+f.dz*v*f.halfLen;
+      if(cornOK(px,pz)){ x=px; z=pz; break; } }
+    _crows.push(buildCrow(x,z));
+  }
+}
 /* procedural black asphalt texture */
 let _asphalt=null;
 function asphaltTex(){
@@ -1894,14 +1984,6 @@ function roadSurfaceY(cx,cz,nx,nz,w){
     heightAt(cx+nx*w,cz+nz*w),         heightAt(cx-nx*w,cz-nz*w),
     heightAt(cx+nx*w*0.5,cz+nz*w*0.5), heightAt(cx-nx*w*0.5,cz-nz*w*0.5));
   return Math.max(m,WATER_LEVEL+0.05)+0.22;
-}
-/* one shared deck height for a crossing so both roads meet dead level (no overlap step) — samples the whole junction footprint */
-function intersectionDeckY(x,z){
-  let m=WATER_LEVEL+0.05;
-  for(const [dx,dz] of [[0,0],[ROAD_HALF,0],[-ROAD_HALF,0],[0,ROAD_HALF],[0,-ROAD_HALF],
-                        [ROAD_HALF,ROAD_HALF],[-ROAD_HALF,ROAD_HALF],[ROAD_HALF,-ROAD_HALF],[-ROAD_HALF,-ROAD_HALF]])
-    m=Math.max(m,heightAt(x+dx,z+dz));
-  return m+0.22;
 }
 /* ---- continuous graded road: flat level top + sloped shoulders down to the ground ---- */
 function buildRoadRibbon(parent,a,b,width,others){
@@ -1982,12 +2064,13 @@ function buildRoadRibbon(parent,a,b,width,others){
       i=bankB+1;
     }
   }
-  // crossings: pull the deck toward one shared junction height so both roads meet perfectly level (no overlapping step / z-fight)
+  // crossings: pull the deck toward one shared junction height so both roads meet perfectly level (no overlapping step / z-fight).
+  // smoothstep ramp → the blend eases in/out with no kink where it starts; floor keeps the deck above ground when pulled down to the lower road.
   if(_intersections.length){
     for(let i=0;i<=N;i++){
       for(const it of _intersections){ if(it.iy==null) continue;
         const d=Math.hypot(pts[i].x-it.x, pts[i].z-it.z), R=ROAD_HALF+width*1.5;
-        if(d<R) rys[i]=lerp(rys[i], it.iy, (1-d/R)*0.9);
+        if(d<R){ const s=1-d/R, w=s*s*(3-2*s); rys[i]=Math.max(lerp(rys[i], it.iy, w), heightAt(pts[i].x,pts[i].z)+0.22); }
       }
     }
   }
@@ -2382,10 +2465,12 @@ function buildRoadsAndPower(){
     lines=[ {a:V(-WORLD*0.86,rand(-WORLD*0.55,WORLD*0.55)), b:V(WORLD*0.86,rand(-WORLD*0.55,WORLD*0.55))},
             {a:V(rand(-WORLD*0.55,WORLD*0.55),-WORLD*0.86), b:V(rand(-WORLD*0.55,WORLD*0.55),WORLD*0.86)} ];
   }
-  // precompute crossings (with a shared deck height) so dashes/lamps/poles can avoid them and the roads meet level
+  // precompute crossings (with a shared deck height) so dashes/lamps/poles can avoid them and the roads meet level.
+  // junction sits at the LOWER of the two crossing roads' own deck heights, so neither road has to hump up to meet it.
+  const _lineDeckY=(ln,p)=>{ const dx=ln.b.x-ln.a.x, dz=ln.b.z-ln.a.z, L=Math.hypot(dx,dz)||1; return roadSurfaceY(p.x,p.z,-dz/L,dx/L,roadW); };
   for(let i=0;i<lines.length;i++) for(let j=i+1;j<lines.length;j++){
     const ix=segIntersect(lines[i].a,lines[i].b,lines[j].a,lines[j].b);
-    if(ix){ ix.iy=intersectionDeckY(ix.x,ix.z); _intersections.push(ix); } }
+    if(ix){ ix.iy=Math.min(_lineDeckY(lines[i],ix), _lineDeckY(lines[j],ix)); _intersections.push(ix); } }
   lines.forEach((ln,li)=>{
     const others=lines.filter((_,k)=>k!==li);   // the other roads' segments — for baring dashes across this junction at any angle
     const pts=buildRoadRibbon(roadG,ln.a,ln.b,roadW,others);
@@ -2858,6 +2943,9 @@ function genBiome(idx){
 
   // roads + powerlines FIRST so _roadPts is populated before structures/foliage spawn
   buildRoadsAndPower();
+  // FARMLANDS: lay a lake-sized corn field beside a road + drop in its grazing crows (old corn/crows already disposed with decor above)
+  _cornField=null; _crows.length=0;
+  if(B.key==='FARMLANDS') buildCornField();
   // pick saucer landing spot BEFORE targets spawn so they avoid it
   const saAng=rand(0,TAU), saDist=WORLD*rand(0.35,0.55);
   _saucerSpot={x:Math.cos(saAng)*saDist, z:Math.sin(saAng)*saDist};
@@ -3140,13 +3228,14 @@ function bumpCombo(){ combo++; comboTimer=2.2;
 
 function toast(msg,col='var(--neon)'){ const t=$('#toast'); t.textContent=msg; t.style.color=col;
   t.style.opacity='1'; clearTimeout(t._t); t._t=setTimeout(()=>t.style.opacity='0',1200); }
-let _saveDirty=false,_saveBlinkT=0;
+let _saveDirty=false;
 function markSaveDirty(){
-  if(!_saveDirty){ _saveBlinkT=1.0; const dot=$('.termhead .dot'); if(dot) dot.classList.add('dirty'); }
+  // restart the orange 'writing' flash on every dirty tick (whichever holo terminal is on screen)
+  document.querySelectorAll('.termhead .dot').forEach(dot=>{ dot.classList.remove('dirty'); void dot.offsetWidth; dot.classList.add('dirty'); });
   _saveDirty=true;
   clearTimeout(markSaveDirty._t); markSaveDirty._t=setTimeout(()=>{
     if(_saveDirty){ saveGame(); _saveDirty=false; }
-    const dot=$('.termhead .dot'); if(dot) dot.classList.remove('dirty');
+    document.querySelectorAll('.termhead .dot').forEach(dot=>dot.classList.remove('dirty'));   // settle back to the steady green glow
   }, 800);
 }
 
@@ -3494,6 +3583,81 @@ function updateFish(dt,T){
   }
 }
 
+/* ---- crows: graze the corn, flush into a long circling flight when spooked, then drift back to land ---- */
+const CROW_R={ APPROACH:26, BEAM:46, DRIVE:22, EXPL:30 };   // saucer fly-by / beam-from-afar / humvee drive-by / rocket blast
+function crowTakeoff(c){
+  if(c.state==='fly') return;
+  const f=_cornField; c.state='fly';
+  c.cx=f.x+rand(-6,6); c.cz=f.z+rand(-6,6);
+  c.ra=Math.max(18,f.halfLen*0.85)+rand(-4,6); c.rb=Math.max(14,f.halfWid*0.95)+rand(-3,5);
+  c.cruiseY=f.y+rand(16,24);
+  c.angSpd=(Math.random()<0.5?1:-1)*rand(0.5,0.8);
+  c.ang=Math.atan2(c.g.position.z-c.cz, c.g.position.x-c.cx);
+  c.flyT=rand(50,70);                                        // circle for ~a minute
+  Particles.burst(c.g.position.clone().setY(c.g.position.y+0.3),0x222226,7,3,3,0.4,0.9,0.6);   // feather puff
+}
+function scareCrows(x,z,r){   // spook every grazing/landing crow within r (XZ) — called from explode()
+  if(!_crows.length) return; const r2=r*r;
+  for(const c of _crows){ if(c.state==='fly') continue;
+    const dx=c.g.position.x-x, dz=c.g.position.z-z; if(dx*dx+dz*dz<r2) crowTakeoff(c); }
+}
+function _crowThreat(x,z){     // a menace near (x,z): saucer/beam in play, humvee in defense
+  if(state===ST.PLAY||state===ST.TRANSITION){ const s=Saucer.group.position, d2=(s.x-x)*(s.x-x)+(s.z-z)*(s.z-z);
+    return d2<CROW_R.APPROACH*CROW_R.APPROACH || (_playerBeaming && d2<CROW_R.BEAM*CROW_R.BEAM); }
+  if(state===ST.DEFENSE){ const h=Humvee.group.position; return (h.x-x)*(h.x-x)+(h.z-z)*(h.z-z)<CROW_R.DRIVE*CROW_R.DRIVE; }
+  return false;
+}
+function updateBirds(dt,T){
+  if(!_crows.length || !_cornField) return; const f=_cornField;
+  for(const c of _crows) if(c.state!=='fly' && _crowThreat(c.g.position.x,c.g.position.z)) crowTakeoff(c);
+  for(const c of _crows){
+    c.t+=dt; const g=c.g;
+    if(c.state==='fly'){
+      c.flyT-=dt; c.ang+=c.angSpd*dt;
+      const tx=c.cx+Math.cos(c.ang)*c.ra, tz=c.cz+Math.sin(c.ang)*c.rb;
+      const px=g.position.x, pz=g.position.z, k=1-Math.pow(0.02,dt);
+      g.position.x=lerp(px,tx,k); g.position.z=lerp(pz,tz,k);
+      g.position.y=lerp(g.position.y, c.cruiseY+Math.sin(T*1.3+c.flap)*0.6, 1-Math.pow(0.05,dt));
+      const vx=g.position.x-px, vz=g.position.z-pz; if(Math.hypot(vx,vz)>1e-3) g.rotation.y=Math.atan2(vx,vz);
+      g.rotation.z=clamp(-c.angSpd*0.5,-0.5,0.5); g.rotation.x=-0.12;        // bank into the turn
+      const a=Math.sin(c.t*16)*0.9; c.wingL.rotation.z=a; c.wingR.rotation.z=-a;
+      if(_crowThreat(g.position.x,g.position.z)||_crowThreat(f.x,f.z)) c.flyT=Math.max(c.flyT,6);   // stay up while menaced (+ a short tail once clear)
+      if(c.flyT<=0 && !_crowThreat(f.x,f.z)){                                // minute's up + coast clear → pick a spot near the plot
+        c.state='descend'; let lx=f.x, lz=f.z;
+        for(let t=0;t<14;t++){ const u=rand(-1,1), v=rand(-1,1);
+          const X=f.x+f.nx*u*f.halfWid+f.dx*v*f.halfLen, Z=f.z+f.nz*u*f.halfWid+f.dz*v*f.halfLen;
+          if(cornOK(X,Z)){ lx=X; lz=Z; break; } }
+        c.lx=lx; c.lz=lz; c.ly=heightAt(lx,lz);
+      }
+    } else if(c.state==='descend'){
+      const k=1-Math.pow(0.04,dt);
+      g.position.x=lerp(g.position.x,c.lx,k); g.position.z=lerp(g.position.z,c.lz,k);
+      g.position.y=lerp(g.position.y,c.ly+0.02,1-Math.pow(0.06,dt));
+      const dx=c.lx-g.position.x, dz=c.lz-g.position.z; if(Math.hypot(dx,dz)>1e-3) g.rotation.y=Math.atan2(dx,dz);
+      g.rotation.z=lerp(g.rotation.z,0,k); g.rotation.x=lerp(g.rotation.x,0.2,k);   // flare
+      const a=Math.sin(c.t*10)*0.7; c.wingL.rotation.z=a; c.wingR.rotation.z=-a;
+      if(Math.hypot(dx,dz)<0.4 && Math.abs(g.position.y-c.ly)<0.15){ c.state='graze'; c.hopT=rand(0.4,1.2); c.hopP=1; g.rotation.set(0,g.rotation.y,0); }
+    } else {   // graze: fold wings, peck-bob, hop back toward the plot
+      c.wingL.rotation.z=lerp(c.wingL.rotation.z,0,1-Math.pow(0.02,dt)); c.wingR.rotation.z=lerp(c.wingR.rotation.z,0,1-Math.pow(0.02,dt));
+      if(c.hopP<1){
+        c.hopP=Math.min(1,c.hopP+dt*3);
+        g.position.x=lerp(c.hopFrom.x,c.hopTo.x,c.hopP); g.position.z=lerp(c.hopFrom.z,c.hopTo.z,c.hopP);
+        g.position.y=lerp(c.hopFrom.y,c.hopTo.y,c.hopP)+Math.sin(c.hopP*Math.PI)*0.35;
+        const dx=c.hopTo.x-c.hopFrom.x, dz=c.hopTo.z-c.hopFrom.z; if(Math.hypot(dx,dz)>1e-3) g.rotation.y=Math.atan2(dx,dz);
+      } else {
+        c.headBob+=dt*6; g.position.y=c.ly; g.rotation.x=Math.sin(c.headBob)*0.18+0.05;   // pecking
+        c.hopT-=dt;
+        if(c.hopT<=0){ c.hopT=rand(0.7,1.8);
+          let dx=f.x-g.position.x, dz=f.z-g.position.z; const dl=Math.hypot(dx,dz)||1;   // bias hops toward plot centre
+          const ang=Math.atan2(dz/dl,dx/dl)+rand(-0.7,0.7), step=rand(0.6,1.6);
+          let nx=g.position.x+Math.cos(ang)*step, nz=g.position.z+Math.sin(ang)*step;
+          if(!cornOK(nx,nz)){ nx=g.position.x-Math.cos(ang)*step*0.5; nz=g.position.z-Math.sin(ang)*step*0.5; }
+          if(cornOK(nx,nz)){ c.hopFrom={x:g.position.x,y:c.ly,z:g.position.z}; c.hopTo={x:nx,y:heightAt(nx,nz),z:nz}; c.hopP=0; c.ly=c.hopTo.y; }
+        }
+      }
+    }
+  }
+}
 function updateLampHalos(T){
   const isDay=curWeather==='day';
   for(let i=0;i<_lampHalos.length;i++){
@@ -3547,7 +3711,7 @@ function frame(){
   }
 
   if(state===ST.PLAY||state===ST.TRANSITION||state===ST.DEFENSE) updateReturning(dt);  // beam-released targets ride back down
-  if(state!==ST.MENU && state!==ST.PAUSE && state!==ST.FADE) updateFish(dt,T);
+  if(state!==ST.MENU && state!==ST.PAUSE && state!==ST.FADE){ updateFish(dt,T); updateBirds(dt,T); }
   updateLampHalos(T);
   navPoll();   // controller navigation of menus
 
@@ -3901,6 +4065,7 @@ function updatePlay(dt){
       if(u.face.material.map!==nm){ u.face.material.map=nm; u.face.material.needsUpdate=true; }
     }
   }
+  _playerBeaming=beaming;            // crows read this to bolt from a beam fired at them from afar
   $('#beamHint').style.opacity=(state===ST.PLAY && beaming && !inp.beam)?'1':'0';   // only during active play; hide once supercharging
   // underside emitter throbs with the heaviest thing being pulled in
   if(beaming){ const k=1-maxE*0.4*(0.5+supercharge); Saucer.emitter.scale.set(k,1+Math.sin(T*40)*0.1,k); }
@@ -4358,6 +4523,7 @@ function explode(pos){
   Particles.burst(pos,0xff3a2a,30,9,6); Particles.burst(pos,0x303030,24,7,4);
   Particles.burst(pos,0xffbb44,18,6,5);
   addShake(0.7);
+  scareCrows(pos.x,pos.z,CROW_R.EXPL);   // a blast in the tractor-beam range flushes the crows (humvee rockets)
 }
 function clearRockets(){ rockets.forEach(r=>{ if(r.light)r.light.intensity=0; scene.remove(r.g); }); rockets.length=0; }
 function updateRockets(dt,T){
@@ -5418,12 +5584,18 @@ $('#toMenuBtn').onclick=()=>{ Audio.sfx.ui();
   }
 };
 
-// settings sliders
-$('#volMaster').oninput=e=>{Audio.setVol(+e.target.value, +$('#volMusic').value);Audio.tone(80+e.target.value*60,0.1,'sawtooth',0.06,100+e.target.value*40);markSaveDirty();};
-$('#volMusic').oninput=e=>{Audio.setVol(+$('#volMaster').value, +e.target.value);Audio.tone(80+e.target.value*60,0.1,'sawtooth',0.06,100+e.target.value*40);markSaveDirty();};
-$('#shakeAmt').oninput=e=>{settings.shake=+e.target.value;Audio.tone(80+e.target.value*60,0.1,'sawtooth',0.06,100+e.target.value*40);markSaveDirty();};
-$('#swayAmt').oninput=e=>{settings.sway=+e.target.value;Audio.tone(80+e.target.value*60,0.1,'sawtooth',0.06,100+e.target.value*40);markSaveDirty();};
-$('#mblurAmt').oninput=e=>{ settings.mblur=+e.target.value; saveGame(); Audio.tone(80+e.target.value*60,0.1,'sawtooth',0.06,100+e.target.value*40); };
+// settings sliders — each blips a SINE note from the hologram pad's A-major chord (A C# E A C#),
+// so the controls ring in tune with the engine-purr idle; pitch sweeps ±¼-octave across the slider's travel
+const _sliderNote={volMaster:220, volMusic:277, shakeAmt:329, swayAmt:440, mblurAmt:554};
+function sliderBlip(id,v){ const el=$('#'+id); if(!el) return;
+  const min=+el.min||0, max=(el.max!==''?+el.max:1), n=clamp((v-min)/((max-min)||1),0,1);
+  const f=_sliderNote[id]*Math.pow(2,(n-0.5)*0.5);          // value sweeps the note within ±¼ octave
+  Audio.tone(f, 0.13, 'sine', 0.05, f*1.04); }              // sine = matches the purr; tiny glide = sweep character
+$('#volMaster').oninput=e=>{Audio.setVol(+e.target.value, +$('#volMusic').value);sliderBlip('volMaster',+e.target.value);markSaveDirty();};
+$('#volMusic').oninput=e=>{Audio.setVol(+$('#volMaster').value, +e.target.value);sliderBlip('volMusic',+e.target.value);markSaveDirty();};
+$('#shakeAmt').oninput=e=>{settings.shake=+e.target.value;sliderBlip('shakeAmt',+e.target.value);markSaveDirty();};
+$('#swayAmt').oninput=e=>{settings.sway=+e.target.value;sliderBlip('swayAmt',+e.target.value);markSaveDirty();};
+$('#mblurAmt').oninput=e=>{ settings.mblur=+e.target.value; saveGame(); sliderBlip('mblurAmt',+e.target.value); };
 $('#invertY').onchange=e=>{settings.invertY=e.target.checked;Audio.sfx.ui();markSaveDirty();};
 $('#fullscreenChk').onchange=e=>{ if(e.target.checked){ document.documentElement.requestFullscreen?.().catch(()=>{}); }else{ document.exitFullscreen?.().catch(()=>{}); } };
 addEventListener('fullscreenchange',()=>{ const el=$('#fullscreenChk'); if(el) el.checked=!!document.fullscreenElement; });
@@ -5534,6 +5706,7 @@ function setHover(h){ cursorEl.classList.toggle('hover',h); }
 function showCursor(on){ cursorEl.style.opacity=on?'1':'0'; }
 placeCursor();
 addEventListener('mousemove',e=>{ if(state===ST.DEFENSE){ showCursor(false); return; }
+  if(_isTouchDevice && e.target && e.target.type==='checkbox'){ showCursor(false); return; }  // touch: tapping a checkbox synthesizes a mousemove — don't pop the alien head over it
   const dbgOpen = document.getElementById('dbgPanel')?.style.display !== 'none';
   if(dbgOpen && e.target?.closest && e.target.closest('#dbgPanel')){ showCursor(false); return; }
   showCursor(true); _cursorIdleT=0; usingPad=false;
@@ -5698,20 +5871,22 @@ function initTouch(){
   _showTouchMode('saucer');
   // wire up all menu buttons for touch: tap-down highlight + release click
   // wire up all menu buttons + chips for touch: tap-down highlight + release click (event delegation for dynamic chips)
+  // e.target isn't always an Element — capture-phase pointerleave/cancel off the page fires with target = document, which has no .closest()
+  const _btnAt=e=>{ const t=e.target; return (t && t.closest)?t.closest('.btn, .chip'):null; };
   document.addEventListener('pointerdown',e=>{
-    const b=e.target.closest('.btn, .chip'); if(!b) return;
+    const b=_btnAt(e); if(!b) return;
     e.preventDefault(); b.classList.add('tapped');
   });
   document.addEventListener('pointerup',e=>{
-    const b=e.target.closest('.btn, .chip'); if(!b) return;
+    const b=_btnAt(e); if(!b) return;
     b.classList.remove('tapped'); b.click();
   });
   document.addEventListener('pointerleave',e=>{
-    const b=e.target.closest('.btn, .chip'); if(!b) return;
+    const b=_btnAt(e); if(!b) return;
     b.classList.remove('tapped');
   },true);
   document.addEventListener('pointercancel',e=>{
-    const b=e.target.closest('.btn, .chip'); if(!b) return;
+    const b=_btnAt(e); if(!b) return;
     b.classList.remove('tapped');
   },true);
   // hide keyboard focus highlight on touch
@@ -5840,6 +6015,7 @@ if(DEBUG){
   humveeDrive   = DBG.guard('humveeDrive',   humveeDrive);
   updateChasers = DBG.guard('updateChasers', updateChasers);
   updateRockets = DBG.guard('updateRockets', updateRockets);
+  updateBirds   = DBG.guard('updateBirds',   updateBirds);
   genBiome      = DBG.guard('genBiome',      genBiome);
   startDefense  = DBG.guard('startDefense',  startDefense);
   updateCamera  = DBG.guard('updateCamera',  updateCamera);
