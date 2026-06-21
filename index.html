@@ -5179,7 +5179,7 @@ function updateDefense(dt,T){
     const curTicks=Math.ceil(Math.max(fbiReload,0)/(FBI_RELOAD_TIME/16));
     if(curTicks<prevTicks){ fbiAmmo=Math.min(fbiAmmoMax,fbiAmmo+1);
       Audio.tone(330*Math.pow(2,(fbiAmmo-1)/16),0.07,'square',0.14); updateFbiHud(); }
-    if(fbiReload<=0){ fbiAmmo=fbiAmmoMax; updateFbiHud(); toast('🔁 RELOAD COMPLETE','var(--neon)'); }
+    if(fbiReload<=0){ fbiAmmo=fbiAmmoMax; updateFbiHud(); toast('RELOAD COMPLETE!','var(--neon)'); }
   }
   if(saucerHitT>0) saucerHitT-=dt;
   // alarm light strobe on jam cars + wreck smoke
