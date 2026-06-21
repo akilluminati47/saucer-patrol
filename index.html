@@ -681,12 +681,13 @@ const Audio = (()=> {
     if(beamGain) beamGain.gain.setTargetAtTime(on?0.12:0.0, ctx.currentTime, 0.05);
     if(on) beamCharge(mode==='turbo'?1:0);
   }
-  function beamCharge(intensity){ // 0..1 supercharge -> pitch & vol
+  function beamCharge(intensity){ // -0.5 weak(empty) .. 0 auto/stable .. 1 turbo -> pitch, osc rate & vol
     if(!beamOsc) return;
-    beamMode=intensity>0.6?'turbo':'slow';
-    beamOsc.frequency.setTargetAtTime(260+intensity*640, ctx.currentTime,0.03);
-    if(beamLfo) beamLfo.frequency.setTargetAtTime(6+intensity*34, ctx.currentTime,0.05);
-    if(beamGain) beamGain.gain.setTargetAtTime(0.12+intensity*0.12, ctx.currentTime,0.05);
+    const i=Math.max(-0.5,Math.min(1,intensity)), pos=Math.max(0,i), neg=Math.min(0,i);
+    beamMode=i>0.6?'turbo':'slow';
+    beamOsc.frequency.setTargetAtTime(260+pos*640+neg*110, ctx.currentTime,0.03);          // dips below the auto pitch when weak
+    if(beamLfo) beamLfo.frequency.setTargetAtTime(6+pos*34+neg*3.5, ctx.currentTime,0.05);  // oscillates a touch slower when weak
+    if(beamGain) beamGain.gain.setTargetAtTime(0.12+pos*0.12+neg*0.05, ctx.currentTime,0.05); // quieter than the auto stable beam
   }
   // humvee diesel engine — 4-gear churn, blocks saucer purr until paused
   function setHumveeEngine(speed){
@@ -1235,10 +1236,11 @@ let _beamSpin=0, _beamThrottle=0, _beamDbgT=0;
 function beamFx(dt,on,charge,alt){
   const coneLen=Math.max(1,(alt+1.5)/16);
   if(on){
-    const w=1 + charge*0.6 + Math.sin(T*9)*0.05*(0.4+charge);              // expansion + breathing, grows with throttle
+    const c=Math.max(0,charge), weak=Math.max(0,-charge);                  // c: above auto (0..1); weak: below auto (empty press)
+    const w=1 + c*0.6 - weak*0.22 + Math.sin(T*9)*0.05*(0.4+c);            // empty beam is a touch narrower than the auto cone
     Beam.cone.scale.set(w,coneLen,w); Beam.core.scale.set(w*0.85,coneLen,w*0.85);
-    _beamSpin += dt*(3 + charge*10);                                        // oscillation speeds up with throttle
-    const wob=0.05 + charge*0.16;                                           // lean angle widens with throttle
+    _beamSpin += dt*(3 + (charge>=0?charge*10:charge*2));                   // empty oscillates a bit under the auto rate
+    const wob=0.05 + c*0.16;                                                // lean angle widens only with supercharge
     Beam.cone.rotation.set(Math.sin(_beamSpin)*wob, _beamSpin, Math.cos(_beamSpin)*wob);
     Beam.core.rotation.set(Math.sin(-_beamSpin*1.3)*wob*0.7, -_beamSpin, Math.cos(-_beamSpin*1.3)*wob*0.7);
     _beamDbgT-=dt; if(_beamDbgT<=0){ _beamDbgT=0.6; DBG.log('BEAMFX throttle='+charge.toFixed(2)+' width='+w.toFixed(2)+'x lean='+(wob*57.3).toFixed(1)+'° len='+coneLen.toFixed(1)); }
@@ -4070,10 +4072,13 @@ function updateMenu(dt){ hoverShip(dt,0); updateAliens(dt); }
 /* ---- core gameplay ---- */
 function updatePlay(dt){
   Audio.resume();   // mobile: keep audio context alive every frame
+  // saucer mode only runs here → never let the FBI badges/crosshair leak in (e.g. after a mode swap + resume)
+  if($('#fbiHud').style.display!=='none'){ $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#hud').style.display='block'; }
   const inp=Input.read();
   // touch overlay → saucer controls
   if(_isTouchDevice){
-    inp.mx=_touchMoveX||inp.mx; inp.my=_touchMoveY||inp.my;  // touch: push-up = forward
+    const _mx=(_touchMoveX||0)+_touchSideStrafe;             // joystick X + the 3rd-zone hard strafe
+    inp.mx=_mx!==0?clamp(_mx,-1,1):inp.mx; inp.my=_touchMoveY||inp.my;  // touch: push-up = forward
     if(_touchRise) inp.alt=1; else if(_touchDive) inp.alt=-1;
     if(_touchShoot) inp.beam=true;
     if(_touchBeam) inp.boost=true;
@@ -4183,7 +4188,6 @@ function updatePlay(dt){
   const LOCK_R=13;                          // beam radius (horizontal)
   const lowEnough = alt <= BEAM_MAX;        // low enough to reach the ground; above this the beam only KEEPS
   const supercharge=inp.beam?1:0;           //   already-started abductions going (so they can complete)
-  Audio.beamCharge(supercharge);
   const under=s.position.clone(); under.y-=1.2;
   let beaming=false, maxE=0;
   const nm=FaceTex.make('normal');
@@ -4252,20 +4256,24 @@ function updatePlay(dt){
       if(u.face.material.map!==nm){ u.face.material.map=nm; u.face.material.needsUpdate=true; }
     }
   }
-  _playerBeaming=beaming;            // crows read this to bolt from a beam fired at them from afar
-  $('#beamHint').style.opacity=(state===ST.PLAY && beaming && !inp.beam)?'1':'0';   // only during active play; hide once supercharging
+  // the beam can fire over NOTHING (weakest), auto-engages a target (stable), and ramps to turbo when held over one.
+  const pressed=!!inp.beam, on=beaming||pressed;      // pressing fires the beam even with nothing under it (no pull, just the cone)
+  _playerBeaming=on;                                  // crows bolt from any active beam, target or not
+  $('#beamHint').style.opacity=(state===ST.PLAY && beaming && !pressed)?'1':'0';
+  // throttle: -0.45 weak empty press · 0 auto/stable on a target · +1 turbo (held over a target) — smooth + responsive
+  const _bT=(beaming&&pressed)?1.0 : beaming?0.0 : pressed?-0.45 : 0.0;
+  _beamThrottle=lerp(_beamThrottle, on?_bT:0, 1-Math.pow(0.0009,dt));
+  const _pos=Math.max(0,_beamThrottle);
   // underside emitter throbs with the heaviest thing being pulled in
-  if(beaming){ const k=1-maxE*0.4*(0.5+supercharge); Saucer.emitter.scale.set(k,1+Math.sin(T*40)*0.1,k); }
+  if(on){ const k=1-maxE*0.4*(0.5+_pos); Saucer.emitter.scale.set(k,1+Math.sin(T*40)*0.1,k); }
   else Saucer.emitter.scale.lerp(new THREE.Vector3(1,1,1),0.2);
-
-  // beam visuals — expand / intensify / precess with the supercharge throttle (pressure-washer oscillation)
-  _beamThrottle=lerp(_beamThrottle, beaming?supercharge:0, 1-Math.pow(0.02,dt));
-  beamFx(dt, beaming, _beamThrottle, alt);
-  Beam.mat.opacity=lerp(Beam.mat.opacity,beaming?(0.22+_beamThrottle*0.3):0,0.2);
-  Beam.core.material.opacity=lerp(Beam.core.material.opacity,beaming?(0.18+_beamThrottle*0.42):0,0.2);
-  Saucer.beamLight.intensity=lerp(Saucer.beamLight.intensity,beaming?(2.5+_beamThrottle*5):0,0.2);
-  Saucer.lens.material.opacity=lerp(Saucer.lens.material.opacity,beaming?0.55+Math.sin(T*4)*0.15:0,0.2);
-  Audio.beamOn(beaming && state===ST.PLAY, inp.beam?'turbo':'slow');
+  // beam visuals — weakest (empty) → stable (auto) → turbo; expand/intensify/precess with the throttle
+  beamFx(dt, on, _beamThrottle, alt);
+  Beam.mat.opacity=lerp(Beam.mat.opacity, on?(0.22+_beamThrottle*0.11+_pos*0.19):0, 0.2);
+  Beam.core.material.opacity=lerp(Beam.core.material.opacity, on?(0.18+_beamThrottle*0.18+_pos*0.14):0, 0.2);
+  Saucer.beamLight.intensity=lerp(Saucer.beamLight.intensity, on?(2.5+_beamThrottle*2.2+_pos*2.8):0, 0.2);
+  Saucer.lens.material.opacity=lerp(Saucer.lens.material.opacity, on?(0.5+_pos*0.15+Math.sin(T*4)*0.12):0, 0.2);
+  Audio.beamOn(on && state===ST.PLAY); if(on && state===ST.PLAY) Audio.beamCharge(_beamThrottle);
 
   updateAliens(dt);
   // transition camera into thirdperson at launch: descend into map center, slow 180 pan from aliens to rear
@@ -5833,11 +5841,13 @@ $('#resumeGameBtn').onclick=()=>{ Audio.sfx.ui();
   if(_wasDefense){
     // resume to FBI defense mode — fade to black 1200ms → wait 800ms → fade in 1000ms to humvee view
     Saucer.cockpitShell.visible=false; Saucer.holo.visible=false;
+    $('#hud').style.display='none';                                              // no saucer HUD in defense
     $('#fbiHud').style.display='block'; $('#crosshair').style.display='block';
     state=ST.DEFENSE; _wasDefense=false; _boostCharge=0; Audio.setAmbientActive(false); last=performance.now()/1000;
     fade(1,1200); setTimeout(()=>{ fade(0,1000); setCamTarget(1); }, 2000);
     try{ const pl=renderer.domElement.requestPointerLock&&renderer.domElement.requestPointerLock(); if(pl&&pl.catch)pl.catch(()=>{}); }catch(e){}
   } else {
+    $('#fbiHud').style.display='none'; $('#crosshair').style.display='none';   // never carry FBI badges into saucer mode
     $('#hud').style.display='block'; $('#vignette').style.display='block';
     state=ST.PLAY; setCamTarget(1); Audio.setAmbientActive(true); last=performance.now()/1000;
   }
@@ -6180,6 +6190,7 @@ let _touchStrafe=0,_touchBrake=false,_touchFireR=false,_touchReload=false;
 let _touchStrafeLHeld=false,_touchStrafeRHeld=false;
 let _touchAutoFireT=0;
 let _tMoveId=null,_tAimId=null,_tMoveCX=0,_tMoveCY=0,_tAimLX=0,_tAimLY=0;
+let _tStrafeId=null, _touchSideStrafe=0;   // 3rd L-thumb zone: a 2nd left-side finger = a hard left/right while the joystick is held
 let _tPinchId1=null,_tPinchId2=null,_tPinchDist=0, _tPinchBase=0;
 let _tModeShown=null;
 const _tEl={};
@@ -6260,7 +6271,7 @@ function initTouch(){
       _tPinchId1=a.identifier;_tPinchId2=b.identifier;
       _tPinchBase=state===ST.DEFENSE?_humveeCamDist:camDistTarget;
       _tPinchDist=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
-      _tMoveId=null;_tAimId=null; // release single-finger
+      _tMoveId=null;_tAimId=null;_tStrafeId=null;_touchSideStrafe=0; // release single-finger
       return;
     }
     if(_tPinchId1!==null) return; // pinch active — skip single-finger
@@ -6272,6 +6283,8 @@ function initTouch(){
         _tMoveId=t.identifier;_tMoveCX=t.clientX;_tMoveCY=t.clientY;
         _tEl.move.style.left=(t.clientX-90)+'px';_tEl.move.style.top=(t.clientY-90)+'px';_tEl.move.style.bottom='auto';
         _tEl.move.classList.add('grabbing');
+      }else if(left&&_tStrafeId===null&&(state===ST.PLAY||state===ST.TRANSITION)){
+        _tStrafeId=t.identifier; _touchSideStrafe=t.clientX<_tMoveCX?-1:1;   // 2nd left finger while joysticking → hard strafe L/R
       }else if(!left&&_tAimId===null){
         _tAimId=t.identifier;_tAimLX=t.clientX;_tAimLY=t.clientY;
       }
@@ -6302,6 +6315,8 @@ function initTouch(){
       }else if(t.identifier===_tAimId){
         ours=true; _touchAimDx+=t.clientX-_tAimLX;_touchAimDy+=t.clientY-_tAimLY;
         _tAimLX=t.clientX;_tAimLY=t.clientY;
+      }else if(t.identifier===_tStrafeId){
+        ours=true; _touchSideStrafe=t.clientX<_tMoveCX?-1:1;   // slide the 2nd finger across the joystick to flip strafe dir
       }
     }
     if(ours&&e.cancelable)e.preventDefault();  // only block moves we own — let sliders/scrolls pass through
@@ -6321,12 +6336,14 @@ function initTouch(){
         _tEl.move.style.left='';_tEl.move.style.top='';_tEl.move.style.bottom='';   // return to CSS home (bottom-left)
       }else if(t.identifier===_tAimId){
         _tAimId=null;
+      }else if(t.identifier===_tStrafeId){
+        _tStrafeId=null; _touchSideStrafe=0;
       }
     }
   },{passive:false});
   window.addEventListener('touchcancel',e=>{
     _tPinchId1=_tPinchId2=null;_tPinchDist=0;
-    _tMoveId=null;_tAimId=null;_touchMoveX=0;_touchMoveY=0;
+    _tMoveId=null;_tAimId=null;_tStrafeId=null;_touchSideStrafe=0;_touchMoveX=0;_touchMoveY=0;
     _touchAimDx=0;_touchAimDy=0;_setNub(0,0);
     _tEl.move.classList.remove('grabbing');
     _tEl.move.style.left='';_tEl.move.style.top='';_tEl.move.style.bottom='';   // return to CSS home (bottom-left)
