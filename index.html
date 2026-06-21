@@ -5228,7 +5228,7 @@ function updateDefense(dt,T){
       _touchAutoFireT-=dt;
       if(_touchAutoFireT<=0){
         if(fbiReload<=0&&fbiCooldown<=0&&fbiAmmo>0){ fireRocket(); _touchAutoFireT=0.35; }
-        else if(fbiAmmo<=0&&fbiReload<=0){ fbiReload=FBI_RELOAD_TIME; _touchAutoFireT=0.3; }
+        else if(fbiAmmo<=0&&fbiReload<=0){ fbiReload=FBI_RELOAD_TIME; _touchAutoFireT=FBI_RELOAD_TIME; }
         else{ _touchAutoFireT=0.15; }
       }
     }
@@ -5751,9 +5751,6 @@ function initTouch(){
         _tEl.move.classList.add('grabbing');
       }else if(!left&&_tAimId===null){
         _tAimId=t.identifier;_tAimLX=t.clientX;_tAimLY=t.clientY;
-        // tap on aim zone = fire/beam (as if tapping the fire/beam button)
-        if(state===ST.PLAY){_touchShoot=true;setTimeout(()=>{if(_touchShoot)_touchShoot=false;},120);}
-        else if(state===ST.DEFENSE){_touchFireR=true;_touchAutoFireT=0;}
       }
     }
     if(e.cancelable)e.preventDefault();
