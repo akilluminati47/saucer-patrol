@@ -334,7 +334,7 @@
     body.touch .btn{font-size:11px!important;padding:6px 10px!important}
     body.touch .btn.alt{font-size:10px!important}
     body.touch #clear .btn{padding:10px 20px!important;font-size:14px!important}
-    body.touch #clear{padding-top:6vh!important;gap:6px!important;background:var(--bg)}
+    body.touch #clear{padding-top:6vh!important;gap:6px!important}
     body.touch #clear .big-emoji{font-size:40px!important;margin-bottom:0!important}
     body.touch #clear .title{font-size:28px!important;margin:0!important}
     body.touch #clearStats{padding:10px 20px!important;font-size:13px!important;max-width:92vw!important}
@@ -3192,7 +3192,10 @@ function levelCleared(){
      <div>Score: <b style="color:var(--warn)">${Math.floor(score)}</b></div>
      <div style="opacity:.7;margin-top:6px">Max combo ×${combo}</div>`;
   $('#nextBtn').textContent = enabledModes.fbi ? '🚀 FBI COUNTER-STRIKE ▶' : 'FLY TO NEXT BIOME ▶';
-  setTimeout(()=>{ $('#clear').classList.remove('hidden'); showProgressSaved(); }, 900);
+  setTimeout(()=>{ $('#clear').classList.remove('hidden'); showProgressSaved();
+    // hide topbar badges on landscape touch so clear screen has clean cockpit view
+    if(_isTouchDevice && window.matchMedia('(orientation:landscape)').matches) $('#topbar').style.display='none';
+  }, 900);
 }
 
 $('#nextBtn').onclick=()=>{
@@ -3511,6 +3514,9 @@ function frame(){
   // ship idle bob/sway always
   const s=Saucer.group;
   s.children; // noop
+
+  // restore topbar if hidden (landscape touch clear screen)
+  if(state!==ST.CLEAR && $('#topbar').style.display==='none') $('#topbar').style.display='';
 
   if(state===ST.PLAY || state===ST.TRANSITION){ updatePlay(dt); }
   else if(state===ST.MENU){ updateMenu(dt); }
