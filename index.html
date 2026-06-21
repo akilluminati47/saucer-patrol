@@ -39,7 +39,7 @@
   html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);
     font-family:"Segoe UI",system-ui,sans-serif;color:#eaf6ff;cursor:none;
     -webkit-text-size-adjust:none;-ms-text-size-adjust:none;text-size-adjust:none;
-    position:fixed;inset:0;overscroll-behavior:none;
+    position:fixed;inset:0;overscroll-behavior:none;touch-action:none;
     -webkit-touch-callout:none}
   #app{position:fixed;inset:0}
   canvas{display:block}
@@ -240,8 +240,8 @@
   body.touch .ctrlGrid{gap:2px 8px!important;margin-top:2px!important}
   body.touch .kc{min-width:18px!important;height:18px!important;font-size:9px!important;padding:0 3px!important}
   body.touch .settingRow{width:auto!important;max-width:92vw!important;font-size:11px!important;gap:12px!important;touch-action:manipulation!important}
-  body.touch input[type=range]{touch-action:pan-x!important;pointer-events:auto!important}
-  body.touch input[type=checkbox]{touch-action:manipulation!important;pointer-events:auto!important}
+  body.touch input[type=range]{touch-action:pan-x!important;pointer-events:auto!important;user-select:auto!important;-webkit-user-select:auto!important}
+  body.touch input[type=checkbox]{touch-action:manipulation!important;pointer-events:auto!important;user-select:auto!important;-webkit-user-select:auto!important}
   body.touch .row{gap:6px!important;margin-top:10px!important}
   body.touch .termhead{font-size:10px!important}
   body.touch .padStatus{font-size:10px!important;margin-top:6px!important}
@@ -5673,6 +5673,11 @@ function initTouch(){
   bindHold(_tEl.brake,v=>_touchBrake=v);
   bindHold(_tEl.firer,v=>{_touchFireR=v;if(v)_touchAutoFireT=0;});   // fire immediately on press so a quick tap shoots
   _tEl.reload.addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();_touchReload=true;});
+  // let all sliders & checkboxes work on touch: stop propagation so the window handler never sees them
+  document.querySelectorAll('input[type=range], input[type=checkbox]').forEach(inp=>{
+    inp.addEventListener('touchstart',e=>{e.stopPropagation();},{passive:true});
+    inp.addEventListener('touchmove',e=>{e.stopPropagation();},{passive:true});
+  });
   function _joyRadius(){return 62;}
   function _setNub(dx,dy){const n=_tEl.move.firstElementChild;n.style.left=`calc(50% + ${dx}px)`;n.style.top=`calc(50% + ${dy}px)`;}
   window.addEventListener('touchstart',e=>{
