@@ -333,7 +333,7 @@
     body.touch .chip{font-size:11px!important;padding:6px 10px!important}
     body.touch .ctrlGrid{gap:2px 6px!important;margin-top:2px!important}
     body.touch .ctrlRow{font-size:9px!important;padding:2px 0!important}
-    body.touch #levels .card{min-width:auto!important;max-width:96vw!important;padding:8px 12px!important;margin-top:2px!important}
+    body.touch #levels .card{min-width:auto!important;max-width:96vw!important;padding:8px 12px calc(12px + env(safe-area-inset-bottom, 24px)) 12px!important;margin-top:2px!important}
     body.touch #levels .card>div{margin:6px 0 2px!important;font-size:10px!important}
     body.touch .biomeChips{gap:5px!important;max-width:96vw!important;grid-template-columns:repeat(3,1fr)!important}
     body.touch .levelSel{gap:8px!important}
@@ -5669,13 +5669,23 @@ function initTouch(){
   // show saucer buttons by default
   _showTouchMode('saucer');
   // wire up all menu buttons for touch: tap-down highlight + release click
-  const _allBtns=document.querySelectorAll('.btn, .chip');
-  _allBtns.forEach(b=>{
-    b.addEventListener('pointerdown',e=>{ e.preventDefault(); b.classList.add('tapped'); });
-    b.addEventListener('pointerup',e=>{ b.classList.remove('tapped'); b.click(); });
-    b.addEventListener('pointerleave',()=>{ b.classList.remove('tapped'); });
-    b.addEventListener('pointercancel',()=>{ b.classList.remove('tapped'); });
+  // wire up all menu buttons + chips for touch: tap-down highlight + release click (event delegation for dynamic chips)
+  document.addEventListener('pointerdown',e=>{
+    const b=e.target.closest('.btn, .chip'); if(!b) return;
+    e.preventDefault(); b.classList.add('tapped');
   });
+  document.addEventListener('pointerup',e=>{
+    const b=e.target.closest('.btn, .chip'); if(!b) return;
+    b.classList.remove('tapped'); b.click();
+  });
+  document.addEventListener('pointerleave',e=>{
+    const b=e.target.closest('.btn, .chip'); if(!b) return;
+    b.classList.remove('tapped');
+  },true);
+  document.addEventListener('pointercancel',e=>{
+    const b=e.target.closest('.btn, .chip'); if(!b) return;
+    b.classList.remove('tapped');
+  },true);
   // hide keyboard focus highlight on touch
   const _style=document.createElement('style');
   _style.textContent='body.touch .btn.focused{outline:none!important;box-shadow:none!important}';
