@@ -3166,7 +3166,7 @@ function genBiome(idx){
   // build ring-blocker cache: buildings + decor (trees, poles, lights, etc.) so the beam ring climbs over everything
   _ringBlockers = _buildingFootprints.filter(f=>f.kind!=='pyramid').map(f=>({x:f.x,z:f.z,r:f.r,top:f.top,isBldg:true}));   // isBldg: hit-tested as a true box elsewhere; circle here is only for the beam-ring climb
   decor.forEach(d=>{ const bp=d.position; if(!bp) return;
-    if(d.userData?.structKind==='pyramid') return; // diamond collision only
+    if(d.userData?.struct) return;                 // structures already added above as tight boxes (isBldg) — don't re-add a bbox CIRCLE (the invisible barrier)
     if(d.userData?.noBlock) return;                // crows / corn etc. don't block
     const bb=new THREE.Box3().setFromObject(d);
     const rx=Math.max(Math.abs(bb.max.x-bp.x),Math.abs(bb.min.x-bp.x));
@@ -4853,10 +4853,10 @@ function humveeRamCheck(){   // returns impact speed if the rig is about to ram 
 }
 function startHumveeTumble(impact){
   const h=Humvee.group, fw=_hdir.lengthSq()>1e-4?_hdir.clone().normalize():new THREE.Vector3(1,0,0);
-  const k=clamp((impact-RAM_MIN)/24, 0.25, 1.5);             // collision scale → bigger hit, bigger throw + spin
-  _tumble.active=true; _tumble.t=0.7+k*0.7;
-  _tumble.vel.set(-fw.x*impact*0.22, 7+k*9, -fw.z*impact*0.22);        // launched up + back off the wall
-  _tumble.spin.set(rand(-1,1)*7*k, rand(-0.6,0.6)*4, rand(-1,1)*7*k);  // tumbling
+  const k=clamp((impact-RAM_MIN)/26, 0.06, 1.5);             // collision scale: ~0 at the threshold → ramps with speed
+  _tumble.active=true; _tumble.t=0.45+k*0.95;                          // small taps settle almost instantly
+  _tumble.vel.set(-fw.x*impact*0.2*k*1.3, 3+k*15, -fw.z*impact*0.2*k*1.3);   // hop height + back-shove both scale with impact
+  _tumble.spin.set(rand(-1,1)*8*k, rand(-0.6,0.6)*4*k, rand(-1,1)*8*k);      // little impacts barely rotate
   _hspeed=0; _manualDriveT=0;
   addShake(0.7*k); fbiVibrate(1,1,240); Audio.sfx.pop(2);
   // front-end impact: sparks + embers + smoke + debris at the brush guard
@@ -5647,6 +5647,34 @@ function enterFromGate(){
   $('#audioGate').classList.add('hidden');
   $('#menu').classList.remove('hidden');
   placeCursor();   // keep the alien cursor hidden until the mouse actually moves (buttons/sliders are tap+pad usable)
+  setTimeout(preloadAssets, 60);   // warm every shader/texture variant while the menu sits, so flight + mode swaps never hitch
+}
+// procedural game → "assets" = shader programs + canvas textures. Warm one of EVERY material variant
+// (and the lazy textures) up front so nothing compiles/uploads mid-play. renderer.compile links the
+// programs regardless of culling; textures are tiny canvas uploads.
+let _preloaded=false;
+function preloadAssets(){
+  if(_preloaded || !renderer) return; _preloaded=true;
+  const t0=performance.now();
+  try{
+    asphaltTex();                                    // lazy road texture (faces + sun/moon/glow already pre-built)
+    const warm=new THREE.Group(), g=new THREE.BoxGeometry(1,1,1);
+    const vcg=g.clone(); { const n=vcg.attributes.position.count, a=new Float32Array(n*3); a.fill(0.5); vcg.setAttribute('color',new THREE.Float32BufferAttribute(a,3)); }
+    const add=(geo,m)=>warm.add(new THREE.Mesh(geo,m));
+    add(g, mat('#888'));                                                                                   // standard flat (workhorse)
+    add(g, mat('#888',{e:0xffe066,ei:1}));                                                                 // + emissive (windows/lamps/strobes)
+    add(g, new THREE.MeshStandardMaterial({map:asphaltTex(),flatShading:true}));                           // + map (road / fbi livery)
+    add(vcg, new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true}));                        // vertex colours (ground / corn)
+    add(g, new THREE.MeshStandardMaterial({transparent:true,opacity:0.5,roughness:0.6,metalness:0,polygonOffset:true}));  // water
+    add(g, new THREE.MeshBasicMaterial({transparent:true,opacity:0.2,blending:THREE.AdditiveBlending,depthWrite:false})); // additive glow (beam/halos/shield)
+    add(g, new THREE.MeshBasicMaterial({transparent:true,opacity:0.2,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false})); // lamp ground glow
+    const im=new THREE.InstancedMesh(vcg,new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true}),1); im.setMatrixAt(0,new THREE.Matrix4()); im.setColorAt(0,_shadeC.set(0xffffff)); warm.add(im);  // instanced + per-instance colour (corn)
+    warm.add(new THREE.Sprite(new THREE.SpriteMaterial({map:FaceTex.make('normal'),transparent:true,depthWrite:false})));  // face sprite
+    scene.add(warm);
+    renderer.compile(scene,camera);                  // link every program now (in-scene Saucer/Humvee/sky/particles cover the rest)
+    scene.remove(warm); disposeObj(warm);
+    DBG.log('PRELOAD warmed shader/texture variants in '+(performance.now()-t0).toFixed(0)+'ms');
+  }catch(e){ DBG.err('preloadAssets',e); }
 }
 $('#gateBtn').onclick=enterFromGate;
 $('#audioGate').onclick=enterFromGate;
