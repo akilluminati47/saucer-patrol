@@ -355,7 +355,7 @@
     </div>
   </div>
   <div id="comboTag"></div>
-  <div id="beamHint">⚡ HOLD <b>SPACE / RT</b> TO SUPERCHARGE BEAM</div>
+  <div id="beamHint"><span id="beamHintText">⚡ HOLD <b>SPACE / RT</b> TO SUPERCHARGE BEAM</span></div>
 </div>
 <div id="toast"></div>
 
@@ -5621,6 +5621,8 @@ function initTouch(){
   if(!('ontouchstart' in window) && !(navigator.maxTouchPoints>0) && !(window.matchMedia&&matchMedia('(pointer:coarse)').matches)) return;
   _isTouchDevice=true;
   document.body.classList.add('touch');
+  // swap beam hint for touch players
+  const bhText=$('#beamHintText'); if(bhText) bhText.innerHTML='⚡ PRESS <b>BEAM</b> TO SUPERCHARGE';
   ['Move','Beam','Fire','Rise','Dive','StrafeL','StrafeR','Brake','FireR','Reload'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
   _tEl.overlay=$('#touchOverlay');   // element id is #touchOverlay, NOT #tOverlay — query it explicitly (this was the bug that kept the overlay hidden)
   // tap the quest/ABDUCT box (saucer) or the FBI center badge to pause — use pointerdown for instant touch response
