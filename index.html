@@ -1229,6 +1229,24 @@ const Beam=(()=>{
   core.geometry.translate(0,-8,0); core.position.y=-1.2; Saucer.group.add(core);
   return {cone,core,mat};
 })();
+// tractor-beam FX: stretch to the ground, and as you throttle (supercharge) widen + intensify with a
+// pressure-washer-nozzle precession (the cone leans and that lean circles around)
+let _beamSpin=0, _beamThrottle=0, _beamDbgT=0;
+function beamFx(dt,on,charge,alt){
+  const coneLen=Math.max(1,(alt+1.5)/16);
+  if(on){
+    const w=1 + charge*0.6 + Math.sin(T*9)*0.05*(0.4+charge);              // expansion + breathing, grows with throttle
+    Beam.cone.scale.set(w,coneLen,w); Beam.core.scale.set(w*0.85,coneLen,w*0.85);
+    _beamSpin += dt*(3 + charge*10);                                        // oscillation speeds up with throttle
+    const wob=0.05 + charge*0.16;                                           // lean angle widens with throttle
+    Beam.cone.rotation.set(Math.sin(_beamSpin)*wob, _beamSpin, Math.cos(_beamSpin)*wob);
+    Beam.core.rotation.set(Math.sin(-_beamSpin*1.3)*wob*0.7, -_beamSpin, Math.cos(-_beamSpin*1.3)*wob*0.7);
+    _beamDbgT-=dt; if(_beamDbgT<=0){ _beamDbgT=0.6; DBG.log('BEAMFX throttle='+charge.toFixed(2)+' width='+w.toFixed(2)+'x lean='+(wob*57.3).toFixed(1)+'° len='+coneLen.toFixed(1)); }
+  } else {
+    Beam.cone.scale.set(1,coneLen,1); Beam.core.scale.set(1,coneLen,1);
+    Beam.cone.rotation.set(0,0,0); Beam.core.rotation.set(0,0,0);
+  }
+}
 
 // saucer uses a cheap blob shadow instead of casting into the shadow map
 Saucer.group.traverse(o=>{ if(o.isMesh) o.castShadow=false; });
@@ -1613,7 +1631,7 @@ function randomGroundPos(minH=0.5,maxH=12,roadClear=8, riverClear=0){
   for(let i=0;i<100;i++){
     const x=rand(-half,half), z=rand(-half,half);
     const h=heightAt(x,z);
-    if(h>minH&&h<maxH && (roadClear<=0 || !nearRoad(x,z,roadClear))){
+    if(h>minH&&h<maxH && (roadClear<=0 || !nearRoad(x,z,roadClear)) && !inCornField(x,z,1.5)){
       if(riverClear>0 && _riverPts.length>1){
         let md=Infinity;
         for(let ri=1;ri<_riverPts.length;ri++){
@@ -1769,6 +1787,7 @@ function buildFoliage(kind,rc=8,pos){
     const h=heightAt(pos.x,pos.z);
     if(h<0.3||h>9) return null;
     if(nearRoad(pos.x,pos.z,14)) return null;
+    if(inCornField(pos.x,pos.z,1.5)) return null;
     sp=new THREE.Vector3(pos.x,h,pos.z);
   } else {
     sp=randomGroundPos(0.3,isIsles?8:9,rc);
@@ -1890,55 +1909,76 @@ function cornTuftGeo(){   // one merged tuft: green stalk/leaves + a golden corn
   const tassel=paintGeo(new THREE.ConeGeometry(0.13,0.55,5).translate(0,1.78,0),0xd9c24a);
   return mergeGeometries([stalk,tassel],false);
 }
+function cornDividerGeo(){ return paintGeo(new THREE.ConeGeometry(0.26,0.72,5).translate(0,0.36,0),0xe6c63e); }  // short golden furrow-row tuft
 function cornOK(x,z){ return onLand(x,z) && !onRoadDeck(x,z) && footprintFree(x,z,0.8); }
+// is (x,z) inside the corn plot's oriented rectangle (+pad)? — keeps structures/foliage off the crop
+function inCornField(x,z,pad=0){ const f=_cornField; if(!f) return false;
+  const u=(x-f.x)*f.nx+(z-f.z)*f.nz, v=(x-f.x)*f.dx+(z-f.z)*f.dz;
+  return Math.abs(u)<=f.halfWid+pad && Math.abs(v)<=f.halfLen+pad; }
+// score a candidate plot: Infinity if ANY of its footprint (+margin) is over water/road/building; else the terrain height spread (flatness, lower = flatter)
+function cornPlotFlatness(cx,cz,dx,dz,nx,nz,hl,hw){
+  let lo=Infinity,hi=-Infinity; const NU=7,NV=11, mw=hw+3, ml=hl+3;
+  for(let i=0;i<=NU;i++) for(let j=0;j<=NV;j++){
+    const u=(i/NU*2-1)*mw, v=(j/NV*2-1)*ml, x=cx+nx*u+dx*v, z=cz+nz*u+dz*v;
+    if(!cornOK(x,z)) return Infinity;
+    const h=heightAt(x,z); if(h<lo)lo=h; if(h>hi)hi=h;
+  }
+  return hi-lo;
+}
 function buildCornField(){
   if(!lakes.length || !_roadPaths.length) return;
   const lake=lakes[0];
   let road=_roadPaths[0]; for(const rp of _roadPaths) if(rp.len>road.len) road=rp;   // run the rows along the longest road
   const pts=road.pts; if(!pts || pts.length<6) return;
-  const ci=Math.floor(pts.length*0.5);
-  const a=pts[Math.max(0,ci-2)], b=pts[Math.min(pts.length-1,ci+2)];
-  let dx=b.x-a.x, dz=b.z-a.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;   // along-road (rows)
-  const nx=-dz, nz=dx;                                                          // across-road (stand-off)
-  const halfLen=clamp(lake.r*0.85, 28, WORLD*0.5);     // ~lake-sized footprint
-  const halfWid=clamp(lake.r*0.55, 18, WORLD*0.35);
-  const base=pts[ci];
-  // try both sides + a few stand-offs; keep the plot that sits mostly on dry, road-free ground
-  let best=null, bestScore=0;
-  for(const side of [1,-1]) for(const off of [0,18,38]){
-    const cx=base.x+nx*side*(ROAD_HALF+8+halfWid+off), cz=base.z+nz*side*(ROAD_HALF+8+halfWid+off);
-    let ok=0,tot=0;
-    for(let u=-1;u<=1;u++) for(let v=-2;v<=2;v++){
-      const px=cx+nx*(u*halfWid*0.8)+dx*(v*halfLen*0.45), pz=cz+nz*(u*halfWid*0.8)+dz*(v*halfLen*0.45);
-      tot++; if(cornOK(px,pz)) ok++; }
-    const sc=ok/tot; if(sc>bestScore){ bestScore=sc; best={cx,cz}; }
+  // search points along the road × both sides × stand-offs × two size tiers; keep the FLATTEST plot
+  // whose WHOLE footprint is clear — so the crop is a deliberate, flattened plot, never clipping a road/obstruction
+  let bestFlat=Infinity, best=null;
+  for(const sz of [1.0,0.72]){
+    const halfLen=clamp(lake.r*0.85*sz, 22, WORLD*0.5), halfWid=clamp(lake.r*0.55*sz, 15, WORLD*0.35);
+    for(const frac of [0.5,0.32,0.68,0.22,0.78]){
+      const ci=clamp(Math.floor(pts.length*frac),2,pts.length-3);
+      const a=pts[ci-2], b=pts[ci+2]; let dx=b.x-a.x, dz=b.z-a.z; const dl=Math.hypot(dx,dz)||1; dx/=dl; dz/=dl;
+      const nx=-dz, nz=dx, basePt=pts[ci];
+      for(const side of [1,-1]) for(const off of [0,14,30,48]){
+        const cx=basePt.x+nx*side*(ROAD_HALF+9+halfWid+off), cz=basePt.z+nz*side*(ROAD_HALF+9+halfWid+off);
+        const flat=cornPlotFlatness(cx,cz,dx,dz,nx,nz,halfLen,halfWid);
+        if(flat<bestFlat){ bestFlat=flat; best={cx,cz,dx,dz,nx,nz,halfLen,halfWid}; }
+      }
+    }
+    if(best) break;   // a fully-clear plot exists at this size — prefer it over shrinking
   }
-  if(!best || bestScore<0.55) return;   // nowhere flat/dry enough beside this road — skip the field this biome
-  const cx=best.cx, cz=best.cz;
-  // tufts: tight along the road, wider between rows so the rows read from the air
-  const along=1.8, across=2.8, m=new THREE.Matrix4(), q=new THREE.Quaternion(), p=new THREE.Vector3(), s=new THREE.Vector3();
-  const place=[];
-  for(let r=-halfWid; r<=halfWid; r+=across) for(let l=-halfLen; l<=halfLen; l+=along){
-    const jx=rand(-0.4,0.4), jl=rand(-0.4,0.4);
-    const x=cx+nx*r+dx*l+nx*jx+dx*jl, z=cz+nz*r+dz*l+nz*jx+dz*jl;
-    if(!cornOK(x,z)) continue;
-    s.set(rand(0.8,1.25), rand(0.9,1.4), rand(0.8,1.25));
-    q.setFromEuler(new THREE.Euler(rand(-0.06,0.06), rand(0,TAU), rand(-0.06,0.06)));
-    p.set(x,heightAt(x,z),z); place.push(m.compose(p,q,s).clone());
-    if(place.length>=2600) break;
+  if(!best) return;   // no clear, flat, road-free spot beside any road — skip the field this biome
+  const {cx,cz,dx,dz,nx,nz,halfLen,halfWid}=best;
+  // grid of tufts: green crop split into man-made blocks by yellow ground-divider rows
+  const along=1.8, across=2.8, ROWBLK=5, COLBLK=24;        // yellow lane every 5th row (runs lengthwise) + a cross strip every 24th
+  const m=new THREE.Matrix4(), q=new THREE.Quaternion(), p=new THREE.Vector3(), s=new THREE.Vector3();
+  const greenMats=[], yellowMats=[];
+  let ri=0;
+  for(let r=-halfWid; r<=halfWid; r+=across, ri++){ let coli=0;
+    for(let l=-halfLen; l<=halfLen; l+=along, coli++){
+      const divider=(ri%ROWBLK===0)||(coli%COLBLK===0);
+      const jx=rand(-0.35,0.35), jl=rand(-0.35,0.35);
+      const x=cx+nx*r+dx*l+nx*jx+dx*jl, z=cz+nz*r+dz*l+nz*jx+dz*jl;
+      if(!cornOK(x,z)) continue;
+      if(divider){ s.set(rand(0.8,1.2),rand(0.7,1.0),rand(0.8,1.2)); q.setFromEuler(new THREE.Euler(0,rand(0,TAU),0));
+        p.set(x,heightAt(x,z),z); yellowMats.push(m.compose(p,q,s).clone()); }
+      else{ s.set(rand(0.8,1.25),rand(0.9,1.4),rand(0.8,1.25)); q.setFromEuler(new THREE.Euler(rand(-0.05,0.05),rand(0,TAU),rand(-0.05,0.05)));
+        p.set(x,heightAt(x,z),z); greenMats.push(m.compose(p,q,s).clone()); }
+      if(greenMats.length+yellowMats.length>=3000) break;
+    }
   }
-  if(!place.length) return;
-  const im=new THREE.InstancedMesh(cornTuftGeo(),
-    new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.92,metalness:0,flatShading:true}), place.length);
-  const col=new THREE.Color();
-  for(let i=0;i<place.length;i++){ im.setMatrixAt(i,place[i]);
-    col.setHSL(0.2+rand(-0.05,0.07), 0.25, rand(0.8,1.0)); im.setColorAt(i,col); }   // subtle per-stalk tint over the baked greens/golds
-  im.instanceMatrix.needsUpdate=true; if(im.instanceColor) im.instanceColor.needsUpdate=true;
-  im.castShadow=false; im.receiveShadow=true; im.frustumCulled=false;
-  scene.add(im); decor.push(im);
+  if(!greenMats.length && !yellowMats.length) return;
+  const cropMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.92,metalness:0,flatShading:true});
+  const mkIM=(geo,mats,hsl)=>{ if(!mats.length){ geo.dispose(); return; }
+    const im=new THREE.InstancedMesh(geo,cropMat,mats.length), col=new THREE.Color();
+    for(let i=0;i<mats.length;i++){ im.setMatrixAt(i,mats[i]); col.setHSL(...hsl()); im.setColorAt(i,col); }
+    im.instanceMatrix.needsUpdate=true; if(im.instanceColor) im.instanceColor.needsUpdate=true;
+    im.castShadow=false; im.receiveShadow=true; im.frustumCulled=false; scene.add(im); decor.push(im); };
+  mkIM(cornTuftGeo(),    greenMats,  ()=>[0.2+rand(-0.05,0.07),0.25,rand(0.8,1.0)]);     // green crop, subtle tint
+  mkIM(cornDividerGeo(), yellowMats, ()=>[0.13+rand(-0.02,0.03),0.5,rand(0.85,1.05)]);   // golden divider rows
   _cornField={x:cx,z:cz,dx,dz,nx,nz,halfLen,halfWid,y:heightAt(cx,cz)};
   spawnCrows();
-  DBG.log('CORN tufts='+place.length+' @('+cx.toFixed(0)+','+cz.toFixed(0)+') lakeR='+lake.r.toFixed(0)+' crows='+_crows.length);
+  DBG.log('CORN green='+greenMats.length+' div='+yellowMats.length+' flat='+bestFlat.toFixed(2)+' @('+cx.toFixed(0)+','+cz.toFixed(0)+') crows='+_crows.length);
 }
 function buildCrow(x,z){
   const g=new THREE.Group(); const blk=mat('#15151a',{r:0.6,m:0.1});
@@ -2341,27 +2381,47 @@ function footprintDist(px,pz,f){ // effective centre distance for circular hull 
 function collideBuildings(pos,vel,radius){
   for(const f of _buildingFootprints){
     if(pos.y > f.top+1.0) continue;
+    const dx=pos.x-f.x, dz=pos.z-f.z;
+    if(f.isBox){
+      // true rotated-box vs circle — push out along the axis of least penetration (tight to the walls, no fling)
+      const c=Math.cos(f.rotY), s=Math.sin(f.rotY);
+      const lx=dx*c+dz*s, lz=-dx*s+dz*c;                       // world → box-local
+      const ex=f.w/2+radius, ez=f.d/2+radius;
+      if(Math.abs(lx)<ex && Math.abs(lz)<ez){
+        const ox=ex-Math.abs(lx), oz=ez-Math.abs(lz);
+        let plx=0, plz=0;
+        if(ox<oz) plx=ox*(lx<0?-1:1); else plz=oz*(lz<0?-1:1);
+        const pwx=plx*c-plz*s, pwz=plx*s+plz*c;                // box-local → world
+        pos.x+=pwx; pos.z+=pwz;
+        if(vel){ const nl=Math.hypot(pwx,pwz)||1; const nx=pwx/nl, nz=pwz/nl, vn=vel.x*nx+vel.z*nz; if(vn<0){ vel.x-=vn*nx; vel.z-=vn*nz; } }
+      }
+      continue;
+    }
     const taper=(f.kind==='pyramid'||f.kind==='obelisk')?1.0-clamp((pos.y-(f.base??0))/Math.max(1,f.top-(f.base??0)),0,0.95):1;
-    const effR=(f.isBox?f.r:f.r*taper);
-    const d=footprintDist(pos.x,pos.z,f);
-    const minD=effR+radius;
-    if(d<minD && (f.isBox||d>1e-4)){
-      const dx=pos.x-f.x, dz=pos.z-f.z;
-      const k=(minD-d)/((d||1e-4)); pos.x+=dx*k; pos.z+=dz*k;
+    const d=footprintDist(pos.x,pos.z,f);                      // pyramid: diamond from centre; circle: radial
+    const minD=f.r*taper+radius;
+    if(d<minD && d>1e-4){
+      const k=(minD-d)/d; pos.x+=dx*k; pos.z+=dz*k;
       if(vel){ const nd=Math.hypot(dx,dz)||1; const nx=dx/nd, nz=dz/nd, vn=vel.x*nx+vel.z*nz; if(vn<0){ vel.x-=vn*nx; vel.z-=vn*nz; } }
     }
   }
 }
 function structRadius(kind){ return ({barn:6,silo:3,tower:6,tower2:5,pyramid:11,obelisk:1,
   house:4,shop:4,hut:3,well:1.6,palmhut:3,dock:4})[kind]||4; }
-function structDims(kind){ // {r,w,d} — box buildings use w/d for tight footprint, else circle of r
+function structDims(kind){ // {r,w,d} — w/d ⇒ tight rotated box matching the built body; else circle of r. r also = placement spacing.
   switch(kind){
-    case 'barn': return {r:5, w:6, d:8};
-    case 'silo': return {r:2.2};
-    case 'house': case 'shop': return {r:2.5, w:3, d:3};
-    case 'hut': return {r:2, w:2, d:2};
-    case 'palmhut': return {r:2.5, w:3, d:3};
-    default: return {r:structRadius(kind)};
+    case 'barn':    return {r:5,   w:6,   d:8};    // box(6,4,8) body
+    case 'house':   return {r:3.6, w:5,   d:5};    // box(5,4,5) body
+    case 'shop':    return {r:3.8, w:5.5, d:5};    // box(5.5,3.4,5) body
+    case 'palmhut': return {r:3.0, w:3.5, d:3.5};  // stilt span ~±1.6
+    case 'tower':   return {r:5,   w:7,   d:7};    // box(7,3,7) stack
+    case 'tower2':  return {r:4.5, w:6,   d:6};    // box(6,26,6)
+    case 'dock':    return {r:4,   w:3,   d:7};    // 3×7 plank deck
+    case 'silo':    return {r:2.0};                // cylinder r2 (round)
+    case 'hut':     return {r:2.4};                // round cob body r2.2/2.4
+    case 'well':    return {r:1.3};                // stone ring r1.1 + posts ±1.0
+    case 'obelisk': return {r:1.1};                // box(1.6) thin pillar
+    default:        return {r:structRadius(kind)};  // pyramid → diamond via footprintDist
   }
 }
 // pick a flat spot hugging a road but never on it and never overlapping another building
@@ -2373,6 +2433,7 @@ function placeBuildingNearRoad(r,tries=40){
     const h=heightAt(x,z);
     if(h<0.4||h>9) continue;                           // buildable, above water, not up a mountain
     if(nearRoad(x,z, ROAD_HALF+0.6)) continue;          // keep off the tarmac
+    if(inCornField(x,z,r)) continue;                    // keep off the crop plot
     if(!footprintFree(x,z,r)) continue;                 // no overlap with another building
     return {x,z,h};
   }
@@ -2590,9 +2651,17 @@ function buildRoadsAndPower(){
         halo.position.set(tipX-lx, postH-0.5, tipZ-lz);
         lampPost.add(halo); _lampHalos.push(halo);
         // ground glow disc under lamp — breathes in sync with halo
+        // ground glow disc — tilt it to its OWN road's slope + lift a hair so it never z-fights that segment,
+        // but keep depthTest ON so buildings / the humvee / other road segments correctly occlude it (no shining through)
+        const _aS=2.0;
+        const _slA=(heightAt(tipX+dir.x*_aS,tipZ+dir.z*_aS)-heightAt(tipX-dir.x*_aS,tipZ-dir.z*_aS))/(2*_aS);
+        const _slC=(heightAt(tipX+nx*_aS,tipZ+nz*_aS)-heightAt(tipX-nx*_aS,tipZ-nz*_aS))/(2*_aS);
+        const _gnrm=new THREE.Vector3(-_slA*dir.x-_slC*nx, 1, -_slA*dir.z-_slC*nz).normalize();
         const gGlow=new THREE.Mesh(new THREE.CircleGeometry(1.2,12),
-          new THREE.MeshBasicMaterial({color:0xffe6a0,transparent:true,opacity:0.10,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:true,fog:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));
-        gGlow.rotation.x=-Math.PI/2; gGlow.position.set(tipX-lx, 0.04, tipZ-lz); gGlow.renderOrder=1;
+          new THREE.MeshBasicMaterial({color:0xffe6a0,transparent:true,opacity:0.10,blending:THREE.AdditiveBlending,depthWrite:false,fog:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
+        gGlow.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), _gnrm);   // lie parallel to the road surface
+        const _gly=heightAt(tipX,tipZ)-lh;
+        gGlow.position.set(tipX-lx+_gnrm.x*0.05, _gly+_gnrm.y*0.05, tipZ-lz+_gnrm.z*0.05); gGlow.renderOrder=1;
         lampPost.add(gGlow); _lampGroundGlows.push(gGlow);
       }
     }
@@ -2713,10 +2782,13 @@ const Humvee=(()=>{
   box(0.3,0.7,1.85,'#0a0a0e',0.8,1.75);                                   // brush guard
   box(0.12,0.12,0.4,'#fff',0.85,1.95,0.55,{e:0xffffee,ei:1.2}).userData.noEm=true;  // headlights
   box(0.12,0.12,0.4,'#fff',0.85,1.95,-0.55,{e:0xffffee,ei:1.2}).userData.noEm=true;
-  // big wheels
-  const wheel=(x,z)=>{const w=new THREE.Mesh(new THREE.CylinderGeometry(0.55,0.55,0.5,16),mat('#0c0c10'));w.rotation.x=Math.PI/2;w.position.set(x,0.5,z);w.castShadow=true;group.add(w);
-    const hub=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.2,0.52,8),mat('#5a5f6a',{m:0.6}));hub.rotation.x=Math.PI/2;hub.position.set(x,0.5,z);hub.userData.noEm=true;group.add(hub);};
-  [[1.0,0.95],[1.0,-0.95],[-1.0,0.95],[-1.0,-0.95]].forEach(p=>wheel(p[0],p[1]));
+  // big wheels — each in its own group so the suspension can drop it onto the ground per corner
+  const wheels=[];
+  const wheel=(x,z)=>{ const wg=new THREE.Group(); wg.position.set(x,0.5,z);
+    const w=new THREE.Mesh(new THREE.CylinderGeometry(0.55,0.55,0.5,16),mat('#0c0c10'));w.rotation.x=Math.PI/2;w.castShadow=true;wg.add(w);
+    const hub=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.2,0.52,8),mat('#5a5f6a',{m:0.6}));hub.rotation.x=Math.PI/2;hub.userData.noEm=true;wg.add(hub);
+    group.add(wg); wheels.push({g:wg,bx:x,bz:z,baseY:0.5}); };
+  [[1.0,0.95],[1.0,-0.95],[-1.0,0.95],[-1.0,-0.95]].forEach(p=>wheel(p[0],p[1]));   // FL, FR, RL, RR
   // FBI livery on both doors
   const fbiTex=(()=>{const c=document.createElement('canvas');c.width=256;c.height=96;const x=c.getContext('2d');
     x.fillStyle='#0c0c10';x.fillRect(0,0,256,96);x.fillStyle='#ffe066';x.font='bold 62px Arial';x.textAlign='center';x.textBaseline='middle';x.fillText('FBI',128,52);
@@ -2739,7 +2811,7 @@ const Humvee=(()=>{
   flash.position.set(0,0,1.5);barrel.add(flash);
   group.visible=false; scene.add(group);
   group.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
-  return {group, turret, barrel, muzzle, flash, lr, lb, rev};
+  return {group, turret, barrel, muzzle, flash, lr, lb, rev, wheels};
 })();
 
 /* ---- progression + persistence (high-score level, enabled biomes, per-biome scaling) ---- */
@@ -3088,7 +3160,7 @@ function genBiome(idx){
   updateQuota();
   noteHighScore();
   // build ring-blocker cache: buildings + decor (trees, poles, lights, etc.) so the beam ring climbs over everything
-  _ringBlockers = _buildingFootprints.filter(f=>f.kind!=='pyramid').map(f=>({x:f.x,z:f.z,r:f.r,top:f.top}));
+  _ringBlockers = _buildingFootprints.filter(f=>f.kind!=='pyramid').map(f=>({x:f.x,z:f.z,r:f.r,top:f.top,isBldg:true}));   // isBldg: hit-tested as a true box elsewhere; circle here is only for the beam-ring climb
   decor.forEach(d=>{ const bp=d.position; if(!bp) return;
     if(d.userData?.structKind==='pyramid') return; // diamond collision only
     const bb=new THREE.Box3().setFromObject(d);
@@ -3383,6 +3455,7 @@ addEventListener('wheel',e=>{
   const dbgOpen = document.getElementById('dbgPanel')?.style.display !== 'none';
   if(dbgOpen && e.target?.closest && e.target.closest('#dbgPanel')) return;  // let debug panel scroll natively
   e.preventDefault();
+  if(state===ST.DEFENSE){ _humveeCamDist=clamp(_humveeCamDist+e.deltaY*0.015, HUMVEE_ZOOM[0], HUMVEE_ZOOM[HUMVEE_ZOOM.length-1]); return; }  // humvee: small range, never closer than 12
   camDistTarget=clamp(camDistTarget+e.deltaY*0.04,6,40);
   // snap preset index to nearest so Select button stays in sync
   let nearest=0, nd=Infinity;
@@ -3798,7 +3871,7 @@ function frame(){
         u.chaseTimer=(u.chaseTimer||0)+dt;
         const step=u.speed*dt;
         let wdx=dx/dist, wdz=dz/dist;
-        for(const f of _buildingFootprints){ const bx=t.position.x-f.x, bz=t.position.z-f.z, bd=footprintDist(t.position.x,t.position.z,f), safe=f.r+1.5;
+        for(const f of _buildingFootprints){ const bx=t.position.x-f.x, bz=t.position.z-f.z, bd=footprintDist(t.position.x,t.position.z,f), safe=(f.isBox?2.0:f.r+1.5);
           if(bd<safe && (f.isBox||bd>1e-3)){ const wgt=(safe-bd)/safe; wdx+=bx/(bd||1e-4)*wgt*1.8; wdz+=bz/(bd||1e-4)*wgt*1.8; } }
         const wl=Math.hypot(wdx,wdz)||1; wdx/=wl; wdz/=wl;
         const nx=t.position.x+wdx*step, nz=t.position.z+wdz*step;
@@ -3824,7 +3897,7 @@ function frame(){
         const step=u.speed*dt;
         // steer toward the saucer but push around any building footprints so they don't ghost through walls
         let wdx=dx/dist, wdz=dz/dist;
-        for(const f of _buildingFootprints){ const bx=t.position.x-f.x, bz=t.position.z-f.z, bd=footprintDist(t.position.x,t.position.z,f), safe=f.r+1.5;
+        for(const f of _buildingFootprints){ const bx=t.position.x-f.x, bz=t.position.z-f.z, bd=footprintDist(t.position.x,t.position.z,f), safe=(f.isBox?2.0:f.r+1.5);
           if(bd<safe && (f.isBox||bd>1e-3)){ const wgt=(safe-bd)/safe; wdx+=bx/(bd||1e-4)*wgt*1.8; wdz+=bz/(bd||1e-4)*wgt*1.8; } }
         const wl=Math.hypot(wdx,wdz)||1; wdx/=wl; wdz/=wl;
         const nx=t.position.x+wdx*step, nz=t.position.z+wdz*step;
@@ -4071,11 +4144,12 @@ function updatePlay(dt){
   if(beaming){ const k=1-maxE*0.4*(0.5+supercharge); Saucer.emitter.scale.set(k,1+Math.sin(T*40)*0.1,k); }
   else Saucer.emitter.scale.lerp(new THREE.Vector3(1,1,1),0.2);
 
-  // beam visuals — stretch the 16-tall column so it reaches the ground from the (now taller) hover height
-  const coneLen=Math.max(1,(alt+1.5)/16); Beam.cone.scale.y=coneLen; Beam.core.scale.y=coneLen;
-  Beam.mat.opacity=lerp(Beam.mat.opacity,beaming?(0.22+(inp.beam?0.25:0)):0,0.2);
-  Beam.core.material.opacity=lerp(Beam.core.material.opacity,beaming?(inp.beam?0.5:0.18):0,0.2);
-  Saucer.beamLight.intensity=lerp(Saucer.beamLight.intensity,beaming?(inp.beam?6:2.5):0,0.2);
+  // beam visuals — expand / intensify / precess with the supercharge throttle (pressure-washer oscillation)
+  _beamThrottle=lerp(_beamThrottle, beaming?supercharge:0, 1-Math.pow(0.02,dt));
+  beamFx(dt, beaming, _beamThrottle, alt);
+  Beam.mat.opacity=lerp(Beam.mat.opacity,beaming?(0.22+_beamThrottle*0.3):0,0.2);
+  Beam.core.material.opacity=lerp(Beam.core.material.opacity,beaming?(0.18+_beamThrottle*0.42):0,0.2);
+  Saucer.beamLight.intensity=lerp(Saucer.beamLight.intensity,beaming?(2.5+_beamThrottle*5):0,0.2);
   Saucer.lens.material.opacity=lerp(Saucer.lens.material.opacity,beaming?0.55+Math.sin(T*4)*0.15:0,0.2);
   Audio.beamOn(beaming && state===ST.PLAY, inp.beam?'turbo':'slow');
 
@@ -4145,7 +4219,7 @@ function updateChasers(dt){
     }
     for(const f of _buildingFootprints){ const bx=cx-f.x, bz=cz-f.z;
       const taper=(f.kind==='pyramid'||f.kind==='obelisk')?1.0-clamp((c.position.y-(f.base??0))/Math.max(1,f.top-(f.base??0)),0,0.95):1;
-      const effR=(f.isBox?f.r:f.r*taper);
+      const effR=(f.isBox?0:f.r*taper);   // box dist is already from the wall — don't add the circle radius
       const bd=footprintDist(cx,cz,f);
       const safe=effR+(f.kind==='pyramid'||f.kind==='obelisk'?3:4);
       if(bd<safe && (f.isBox||bd>1e-3)){ const w=(safe-bd)/safe; desx+=bx/(bd||1e-4)*w*2.4; desz+=bz/(bd||1e-4)*w*2.4; } }
@@ -4465,6 +4539,8 @@ let _hspeed=0;        // smoothed humvee ground speed (ramps, never hard-stops �
 let _humveeIntro=0;   // seconds left of the straight launch run before full pathing kicks in
 let _humveeBrake=false;  // player brake (RMB / LT / X) — stop the rig for steady aim
 let _brakeZoom=12;           // camera zoom: 12=normal, 5=scoped when braking — stop the rig for steady aim
+// humvee chase-cam distance: small close→far range (12 is the CLOSEST; only builds outward), scroll/pinch/Select
+const HUMVEE_ZOOM=[12,16,20]; let _humveeZoomIdx=0; let _humveeCamDist=12;
 let _humveeStuckT=0;     // how long it's been boxed-in/jittering
 let _humveeGliding=false; // smooth height transition in progress
 let _rockT=0, _rockMag=0, _rockVel=0;  // suspension rocking oscillation
@@ -4557,10 +4633,10 @@ function updateRockets(dt,T){
     let bHit=false;
     for(const f of _buildingFootprints){ if(r.g.position.y>f.top) continue;
       const taper=(f.kind==='pyramid'||f.kind==='obelisk')?1.0-clamp((r.g.position.y-(f.base??0))/Math.max(1,f.top-(f.base??0)),0,0.95):1;
-      const effR=(f.isBox?f.r:f.r*taper);
+      const reach=(f.isBox?0.4:f.r*taper);   // box: hit at the wall; circle: inside the radius
       const bd=footprintDist(r.g.position.x,r.g.position.z,f);
-      if(bd<effR){ bHit=true; break; } }
-    if(!bHit) for(const b of _ringBlockers){ if(b.isRail||r.g.position.y>b.top+0.5) continue;
+      if(bd<reach){ bHit=true; break; } }
+    if(!bHit) for(const b of _ringBlockers){ if(b.isRail||b.isBldg||r.g.position.y>b.top+0.5) continue;   // buildings already box-tested above
       const bx=r.g.position.x-b.x, bz=r.g.position.z-b.z; if(bx*bx+bz*bz<b.r*b.r){ bHit=true; break; } }
     if(bHit){ explode(r.g.position.clone()); rumbleAt(r.g.position); kill(i,r); continue; }
     // water is passable — keep flying until it strikes the (submerged) lakebed ground
@@ -4645,6 +4721,7 @@ function saucerAI(dt,T){
     } else if(u.beamed){ u.beamed=false; u.returning=true; u._sp=null;   // released → ride back down to the surface
       u.relY=t.position.y; u.relScale=t.scale.x; u.relAbsorb=Math.max(u.absorb,0.001); u.groundY=heightAt(t.position.x,t.position.z); }
   }
+  beamFx(dt, beaming, turbo, s.position.y-gy);
   Beam.mat.opacity=lerp(Beam.mat.opacity,beaming?(0.26+turbo*0.22):0,0.2);
   Beam.core.material.opacity=lerp(Beam.core.material.opacity,beaming?(0.3+turbo*0.22):0,0.2);
   Saucer.beamLight.intensity=lerp(Saucer.beamLight.intensity,beaming?(3+turbo*4):0,0.2);
@@ -4746,8 +4823,102 @@ function nearestRoadPoint(x,z){ let best=null,bd=1e9;                           
   for(const rp of _roadPaths){ const pts=rp.pts;
     for(let j=0;j<pts.length;j++){ const d=(pts[j].x-x)**2+(pts[j].z-z)**2; if(d<bd){ bd=d; best={pts,j,p:pts[j]}; } } }
   return best; }
+// rest the rig on the ground: tilt the chassis to the four-wheel contact plane, sit it at the mean ground
+// (never below → no clipping/sinking through the map), drop each wheel onto its exact ground point so all
+// four touch on any angle, and kick biome-tinted dust off the rear tyres while rolling.
+const HUMVEE_WHEEL_R=0.55;
+let _humSF=0,_humSS=0,_humveeRideY=null,_dustT=0;
+const _shadeC=new THREE.Color();
+function shade(hex,amt){ _shadeC.set(hex); const hsl={}; _shadeC.getHSL(hsl); _shadeC.setHSL(hsl.h,hsl.s,clamp(hsl.l+amt,0,1)); return _shadeC.getHex(); }  // lighten/darken a colour
+const _yAxis=new THREE.Vector3(0,1,0), _qYaw=new THREE.Quaternion(), _qTilt=new THREE.Quaternion(), _sitTmp=new THREE.Vector3();
+// ram physics: a hard hit kicks/throws the rig into a tumble scaled by impact, then it always rights onto its tyres
+const RAM_MIN=20;   // minimum ramming speed that tips the rig
+const _tumble={active:false,t:0,vel:new THREE.Vector3(),spin:new THREE.Vector3()};
+const _tStep=new THREE.Quaternion(), _tUpright=new THREE.Quaternion();
+function humveeRamCheck(){   // returns impact speed if the rig is about to ram a solid head-on, else 0
+  const h=Humvee.group, fw=_hdir.lengthSq()>1e-4?_hdir.clone().normalize():new THREE.Vector3(1,0,0);
+  const ax=h.position.x+fw.x*2.8, az=h.position.z+fw.z*2.8;   // a touch past the brush guard
+  for(const f of _buildingFootprints){ if(h.position.y>f.top+1) continue;
+    if(footprintDist(ax,az,f)<1.2) return _hspeed; }
+  for(const b of _ringBlockers){ if(b.isRail||b.isBldg||b.top<h.position.y-0.5) continue;   // buildings handled by the box loop above
+    const dx=ax-b.x, dz=az-b.z; if(dx*dx+dz*dz<(b.r+1.0)*(b.r+1.0)) return _hspeed*0.85; }   // poles/trees/rocks
+  return 0;
+}
+function startHumveeTumble(impact){
+  const h=Humvee.group, fw=_hdir.lengthSq()>1e-4?_hdir.clone().normalize():new THREE.Vector3(1,0,0);
+  const k=clamp((impact-RAM_MIN)/24, 0.25, 1.5);             // collision scale → bigger hit, bigger throw + spin
+  _tumble.active=true; _tumble.t=0.9+k*0.9;
+  _tumble.vel.set(-fw.x*impact*0.22, 7+k*9, -fw.z*impact*0.22);        // launched up + back off the wall
+  _tumble.spin.set(rand(-1,1)*7*k, rand(-0.6,0.6)*4, rand(-1,1)*7*k);  // tumbling
+  _hspeed=0; _manualDriveT=0;
+  addShake(0.7*k); fbiVibrate(1,1,240); Audio.sfx.pop(2);
+  Particles.burst(h.position.clone().setY(h.position.y+0.6),0xd8d8d8,16,4,4);
+  DBG.log('HUMRAM impact='+impact.toFixed(0)+' scale='+k.toFixed(2)+' throwY='+_tumble.vel.y.toFixed(1));
+}
+function updateHumveeTumble(dt,T){
+  const h=Humvee.group, t=_tumble; t.t-=dt;
+  t.vel.y-=32*dt;                                            // gravity
+  h.position.x=clamp(h.position.x+t.vel.x*dt,-WORLD,WORLD); h.position.z=clamp(h.position.z+t.vel.z*dt,-WORLD,WORLD);
+  h.position.y+=t.vel.y*dt;
+  _tStep.setFromEuler(new THREE.Euler(t.spin.x*dt,t.spin.y*dt,t.spin.z*dt)); h.quaternion.premultiply(_tStep);   // tumble in world space
+  const gy=heightAt(h.position.x,h.position.z), floorY=gy+0.4; let grounded=false;
+  if(h.position.y<=floorY){ h.position.y=floorY; grounded=true;
+    if(t.vel.y<0) t.vel.y=-t.vel.y*0.32;                    // bounce, shed energy
+    t.vel.x*=0.55; t.vel.z*=0.55; t.spin.multiplyScalar(0.55); if(Math.abs(t.vel.y)<2.2) t.vel.y=0; }
+  t.spin.multiplyScalar(Math.pow(0.45,dt));
+  const calm=grounded && t.vel.lengthSq()<6 && t.spin.lengthSq()<3;
+  if(t.t<0.6 || calm){                                       // settle → always hop back onto its tyres
+    const ry=_hdir.lengthSq()>1e-4?Math.atan2(-_hdir.z,_hdir.x):h.rotation.y;
+    _tUpright.setFromAxisAngle(_yAxis,ry); h.quaternion.slerp(_tUpright,1-Math.pow(0.0008,dt));
+    h.position.y=lerp(h.position.y, gy+0.05, 1-Math.pow(0.01,dt));
+    if(t.t<=0 && h.quaternion.angleTo(_tUpright)<0.05){ t.active=false; _humveeRideY=null; if(Humvee.wheels) Humvee.wheels.forEach(w=>w.g.position.y=w.baseY); }
+  }
+  if(t.t<=0 && t.active && !calm) t.t=0.05;                  // stay alive until upright + settled
+}
+function humveeSit(dt){
+  if(_tumble.active) return;   // the tumble owns the transform while airborne
+  const h=Humvee.group, W=Humvee.wheels; if(!W||!W.length) return;
+  const ry=_hdir.lengthSq()>1e-4?Math.atan2(-_hdir.z,_hdir.x):h.rotation.y;   // clean heading (avoids euler feedback)
+  const cy=Math.cos(ry), sy=Math.sin(ry);
+  // ground under each wheel — heightAt already returns the road deck on roads, so the rig hugs the tar too
+  for(const w of W){ const wx=h.position.x+w.bx*cy+w.bz*sy, wz=h.position.z-w.bx*sy+w.bz*cy; w._gy=heightAt(wx,wz); w._wx=wx; w._wz=wz; }
+  const fl=W[0]._gy, fr=W[1]._gy, rl=W[2]._gy, rr=W[3]._gy;
+  const sF=clamp(((fl+fr)-(rl+rr))/4.0,-0.6,0.6), sS=clamp(((fl+rl)-(fr+rr))/3.8,-0.6,0.6);  // front-rear + left-right grade
+  _humSF=lerp(_humSF,sF,1-Math.pow(0.0015,dt)); _humSS=lerp(_humSS,sS,1-Math.pow(0.0015,dt));
+  _qYaw.setFromAxisAngle(_yAxis,ry); _qTilt.setFromUnitVectors(_yAxis,_sitTmp.set(-_humSF,1,-_humSS).normalize());
+  h.quaternion.copy(_qYaw.multiply(_qTilt));   // chassis parallel to the ground plane (heading kept), never crooked
+  const meanG=(fl+fr+rl+rr)/4;
+  _humveeRideY=_humveeRideY==null?meanG:lerp(_humveeRideY,meanG,1-Math.pow(0.0009,dt));
+  h.position.y=Math.max(_humveeRideY,meanG-0.1);   // sit at the ground; never sink the chassis through it
+  for(const w of W){   // per-wheel suspension → every tyre meets its exact ground point
+    _sitTmp.set(w.bx,w.g.position.y,w.bz).applyQuaternion(h.quaternion);
+    const dY=(w._gy+HUMVEE_WHEEL_R)-(h.position.y+_sitTmp.y);
+    w.g.position.y=lerp(w.g.position.y, clamp(w.g.position.y+dY, w.baseY-0.5, w.baseY+0.5), 1-Math.pow(0.0009,dt));
+  }
+  if(_hspeed>7){   // kicked-up ground dust off the rear tyres — biome-shaded; seabeds throw their bed colour; turbo off-road erupts
+    const B=BIOMES[curBiomeIdx], off=!onRoadDeck(h.position.x,h.position.z), boosting=(_boostCharge||0)>0.4 && off;
+    _dustT-=dt; if(_dustT<=0){ _dustT=boosting?0.025:0.05;
+      for(const w of [W[2],W[3]]){ if(!off && Math.random()>0.5) continue;
+        const seabed=w._gy<WATER_LEVEL+0.5, base=seabed?(B.waterbed||B.ground):B.ground;
+        const col=shade(base, rand(-0.18,0.12));                                 // per-puff shade variation
+        const n=boosting?6:(off?3:2), up=boosting?1.9:0.7, spread=boosting?1.2:0.5, life=boosting?1.3:0.7;
+        Particles.burst(new THREE.Vector3(w._wx,w._gy+0.18,w._wz), col, n, spread, up, 0.3, life, 0.5);
+        if(boosting) Particles.burst(new THREE.Vector3(w._wx,w._gy+0.3,w._wz), shade(base,rand(-0.1,0.18)), 4, 1.4, 2.4, 0.4, 1.6, 0.35);  // big rooster-tail
+      } } }
+  // suspension diagnostic: wheelErr = each tyre's gap from its ground (want ≈0 = touching); max>0.15 means a wheel floats/digs
+  _debugTireT+=dt;
+  if(_debugTireT>0.75){ _debugTireT=0;
+    let maxErr=0; const errs=W.map(w=>{ _sitTmp.set(w.bx,w.g.position.y,w.bz).applyQuaternion(h.quaternion);
+      const e=(h.position.y+_sitTmp.y-HUMVEE_WHEEL_R)-w._gy; maxErr=Math.max(maxErr,Math.abs(e)); return e.toFixed(2); });
+    DBG.log('HUMSIT '+(onRoadDeck(h.position.x,h.position.z)?'road':'land')+' bodyY='+h.position.y.toFixed(2)+' meanG='+meanG.toFixed(2)
+      +' tilt(x,z)°=('+(h.rotation.x*57.3).toFixed(1)+','+(h.rotation.z*57.3).toFixed(1)+') wheelErr=['+errs.join(',')+'] max='+maxErr.toFixed(2)
+      +' susp=['+W.map(w=>w.g.position.y.toFixed(2)).join(',')+'] camDist='+_humveeCamDist.toFixed(1)+' spd='+_hspeed.toFixed(0));
+  }
+}
 function humveeDrive(dt,T){
   const h=Humvee.group, s=Saucer.group.position;
+  if(_tumble.active){ updateHumveeTumble(dt,T); return; }                 // mid-tumble: physics owns the rig
+  if(_hspeed>RAM_MIN){ const ram=humveeRamCheck(); if(ram>0){ startHumveeTumble(ram); return; } }   // hard ram → kick + tumble
   const hx=h.position.x, hz=h.position.z;
   const dx=s.x-hx, dz=s.z-hz; const dist=Math.hypot(dx,dz)||1;
   const standoff=28;
@@ -4873,7 +5044,7 @@ function humveeDrive(dt,T){
       desx+=(-hd.z)*turn*2.2; desz+=(hd.x)*turn*2.2; } }
     for(const f of _buildingFootprints){ const bx=hx-f.x, bz=hz-f.z;
       const taper=(f.kind==='pyramid'||f.kind==='obelisk')?1.0-clamp((h.position.y-(f.base??0))/Math.max(1,f.top-(f.base??0)),0,0.95):1;
-      const effR=(f.isBox?f.r:f.r*taper);
+      const effR=(f.isBox?0:f.r*taper);   // box dist is already from the wall — don't add the circle radius
       const bd=footprintDist(hx,hz,f);
       const safe=effR+(f.kind==='pyramid'||f.kind==='obelisk'?3:5);
       if(bd<safe && (f.isBox||bd>1e-3)){ const w=(safe-bd)/safe; desx+=bx/(bd||1e-4)*w*2.6; desz+=bz/(bd||1e-4)*w*2.6; } }
@@ -5016,17 +5187,7 @@ function humveeDrive(dt,T){
     h.position.x-=nDir6.z*strafeMag; h.position.z+=nDir6.x*strafeMag;
     if(Math.random()<0.4) Particles.burst(new THREE.Vector3(h.position.x,h.position.y+0.4,h.position.z),0xcccccc,2,0.3,0.6,0.2,0.5);
   }
-  // HUMVEE TIRE DEBUG — log tire terrain values every 1s
-  _debugTireT+=dt;
-  if(_debugTireT>1.0){ _debugTireT=0;
-    const B=BIOMES[curBiomeIdx];
-    DBG.log('HUMMVEE-TIRE | seed:'+B.key+' W:'+WORLD.toFixed(0)+' onRoad:'+onRoadDeck(h.position.x,h.position.z)+' fwdSlope:'+fwdS5.toFixed(3)+' sideSlope:'+sideS5.toFixed(3)+' rotX:'+h.rotation.x.toFixed(3)+' rotZ:'+h.rotation.z.toFixed(3));
-    DBG.log('  center: x='+h.position.x.toFixed(1)+' y='+h.position.y.toFixed(2)+' z='+h.position.z.toFixed(1)+' heading='+(Math.atan2(-nDir6.z,-nDir6.x)*57.3).toFixed(0)+'°');
-    DBG.log('  FL: xy=('+(h.position.x+nDir6.x*2.0+rx6*1.5).toFixed(1)+','+(h.position.z+nDir6.z*2.0+rz6*1.5).toFixed(1)+') h='+fl6.toFixed(2));
-    DBG.log('  FR: xy=('+(h.position.x+nDir6.x*2.0-rx6*1.5).toFixed(1)+','+(h.position.z+nDir6.z*2.0-rz6*1.5).toFixed(1)+') h='+fr6.toFixed(2));
-    DBG.log('  RL: xy=('+(h.position.x-nDir6.x*2.0+rx6*1.5).toFixed(1)+','+(h.position.z-nDir6.z*2.0+rz6*1.5).toFixed(1)+') h='+rl6.toFixed(2));
-    DBG.log('  RR: xy=('+(h.position.x-nDir6.x*2.0-rx6*1.5).toFixed(1)+','+(h.position.z-nDir6.z*2.0-rz6*1.5).toFixed(1)+') h='+rr6.toFixed(2));
-  }
+  // (tire/ground diagnostics now live in humveeSit, which owns the rig's final orientation + wheel contact)
   const f=Math.sin(T*16)>0; Humvee.lr.material.emissiveIntensity=f?3:0.2; Humvee.lb.material.emissiveIntensity=f?0.2:3;
   Humvee.rev.material.emissiveIntensity=(reversing||_humveeBrake||_hspeed<2)?2.4:0;
   if(!_humveeBrake && dist>standoff+10 && _hspeed<3){ _humveeStuckT+=dt; if(_humveeStuckT>1.0) _humveeReverseT=1.6; }
@@ -5038,7 +5199,7 @@ function defenseCamera(dt,T){
   Humvee.turret.rotation.y=camYaw-h.rotation.y; Humvee.barrel.rotation.x=-camPitch;
   // manual brake: smooth zoom in for precision aiming — reload pushes zoom out
   const reloadZoom=fbiReload>0?16:0;
-  _brakeZoom=lerp(_brakeZoom, _humveeBrake?5:(reloadZoom||12), 1-Math.pow(0.02,dt));
+  _brakeZoom=lerp(_brakeZoom, _humveeBrake?5:(reloadZoom||_humveeCamDist), 1-Math.pow(0.02,dt));
   const tpos=new THREE.Vector3(); Humvee.turret.getWorldPosition(tpos);
   const camPos=tpos.clone().addScaledVector(aim,-_brakeZoom); camPos.y+=4.5-(12-_brakeZoom)*0.35;
   const minY=heightAt(camPos.x,camPos.z)+2.5; if(camPos.y<minY) camPos.y=minY;
@@ -5087,6 +5248,7 @@ function stageHumvee(){
       const tx=clamp(s.x+Math.cos(a)*FAR,-WORLD,WORLD), tz=clamp(s.z+Math.sin(a)*FAR,-WORLD,WORLD);
       if(onLand(tx,tz)){ hx=tx; hz=tz; break; } } }
   Humvee.group.scale.setScalar(1); Humvee.group.rotation.set(0,Humvee.group.rotation.y,0);
+  _humveeRideY=null; _tumble.active=false; if(Humvee.wheels) Humvee.wheels.forEach(w=>w.g.position.y=w.baseY);   // fresh rig snaps onto the ground
   const sy = onLand(hx,hz) ? heightAt(hx,hz) : (roadDeckY(hx,hz) ?? heightAt(hx,hz));
   Humvee.group.position.set(hx, sy, hz); Humvee.group.visible=true;
   ensureHeat(hx,hz,rp||null,true);
@@ -5218,7 +5380,8 @@ function updateHumveeAbduct(dt,T){
   h.position.x=lerp(h.position.x,s.position.x,0.05); h.position.z=lerp(h.position.z,s.position.z,0.05);
   h.position.y=lerp(Humvee._abY, s.position.y-1.5, e*e);               // sucked up
   h.scale.setScalar(lerp(1,0.05,e)); h.rotation.y+=dt*(3+e*7); h.rotation.x=Math.sin(T*30)*0.05*e;
-  Beam.cone.scale.y=Math.max(1,(s.position.y-h.position.y)/16); Beam.core.scale.y=Beam.cone.scale.y;
+  const _bl=Math.max(1,(s.position.y-h.position.y)/16);
+  Beam.cone.scale.set(1,_bl,1); Beam.core.scale.set(1,_bl,1); Beam.cone.rotation.set(0,0,0); Beam.core.rotation.set(0,0,0);
   Beam.mat.opacity=0.5; Beam.core.material.opacity=0.4;
   Saucer.beamLight.intensity=5;
   const camP=tmpV.set(h.position.x+18, s.position.y+5, h.position.z+18);   // side cinematic shot
@@ -5445,7 +5608,7 @@ function updateDefense(dt,T){
   saucerAI(dt,T);
   if(saucerHitT>0){ const k=saucerHitT*0.7; const s=Saucer.group;
     s.position.x+=rand(-k,k); s.position.y+=rand(-k,k); s.position.z+=rand(-k,k); s.rotation.z+=rand(-k,k)*0.35; }
-  humveeDrive(dt,T); Audio.setHumveeEngine(_hspeed/36); updateChasers(dt); defenseSpawns(dt); updateRockets(dt,T);
+  humveeDrive(dt,T); humveeSit(dt); Audio.setHumveeEngine(_hspeed/36); updateChasers(dt); defenseSpawns(dt); updateRockets(dt,T);
   Shield.update(dt,T); updateAliens(dt); defenseCamera(dt,T);
 }
 // mouse aim + fire for the defense mode
@@ -5784,7 +5947,10 @@ function navPoll(){
   nav.b=bNow;
   // Select (b[8]) — cycle camera zoom presets
   const selNow=!!(b[8]&&b[8].pressed);
-  if(selNow&&!nav.sel){ zoomPresetIdx=(zoomPresetIdx+1)%ZOOM_PRESETS.length; camDistTarget=ZOOM_PRESETS[zoomPresetIdx]; }
+  if(selNow&&!nav.sel){
+    if(state===ST.DEFENSE){ _humveeZoomIdx=(_humveeZoomIdx+1)%HUMVEE_ZOOM.length; _humveeCamDist=HUMVEE_ZOOM[_humveeZoomIdx]; DBG.log('HUMZOOM '+['close','med','far'][_humveeZoomIdx]+' dist='+_humveeCamDist); }   // humvee: cycle close/med/far
+    else { zoomPresetIdx=(zoomPresetIdx+1)%ZOOM_PRESETS.length; camDistTarget=ZOOM_PRESETS[zoomPresetIdx]; }
+  }
   nav.sel=selNow;
   // LB / RB on the levels screen: tick the level number arrows
   if(ov===$('#levels')){
@@ -5930,7 +6096,7 @@ function initTouch(){
       const eb=document.elementFromPoint(b.clientX,b.clientY);
       if((ea&&ea.closest&&ea.closest('.tBtn'))||(eb&&eb.closest&&eb.closest('.tBtn'))) return; // skip if on a button
       _tPinchId1=a.identifier;_tPinchId2=b.identifier;
-      _tPinchBase=camDistTarget;
+      _tPinchBase=state===ST.DEFENSE?_humveeCamDist:camDistTarget;
       _tPinchDist=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
       _tMoveId=null;_tAimId=null; // release single-finger
       return;
@@ -5958,7 +6124,8 @@ function initTouch(){
       if(a&&b){
         const d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
         const scale=d/Math.max(1,_tPinchDist);
-        camDistTarget=clamp(_tPinchBase/scale,6,40);
+        if(state===ST.DEFENSE) _humveeCamDist=clamp(_tPinchBase/scale, HUMVEE_ZOOM[0], HUMVEE_ZOOM[HUMVEE_ZOOM.length-1]);
+        else camDistTarget=clamp(_tPinchBase/scale,6,40);
       }
       if(e.cancelable)e.preventDefault();
       return;
@@ -6013,6 +6180,7 @@ if(DEBUG){
   updateFade    = DBG.guard('updateFade',    updateFade);
   saucerAI      = DBG.guard('saucerAI',      saucerAI);
   humveeDrive   = DBG.guard('humveeDrive',   humveeDrive);
+  humveeSit     = DBG.guard('humveeSit',     humveeSit);
   updateChasers = DBG.guard('updateChasers', updateChasers);
   updateRockets = DBG.guard('updateRockets', updateRockets);
   updateBirds   = DBG.guard('updateBirds',   updateBirds);
