@@ -595,7 +595,7 @@ const Audio = (()=> {
       o.connect(g); g.connect(ambientGain); o.start(); lfo.start();
     });
   }
-  function resume(){ if(ctx&&ctx.state==='suspended') ctx.resume().catch(()=>{}); }
+  function resume(){ if(!ctx) return; if(ctx.state==='suspended'){ ctx.resume().then(()=>{ if(engineOsc)engineOsc.start(); }).catch(()=>{}); } }
   function tone(freq,dur,type='sine',vol=0.3,glideTo=null,delay=0){
     if(!ctx) return;
     const t=ctx.currentTime+delay;
@@ -3449,6 +3449,7 @@ function updateLampHalos(T){
   }
 }
 function frame(){
+  Audio.resume();   // mobile: keep audio context alive every frame
   const now=performance.now()/1000; let dt=Math.min(now-last,0.05); last=now; T+=dt;
   adaptResolution(dt);   // perf: auto-tune render resolution to the hardware
   if(state!==ST.PLAY){ updateSaucerTubes(dt,T,0,0,false); }    // default idle glow; play drives it from speed/altitude
@@ -3662,6 +3663,7 @@ function updateMenu(dt){ hoverShip(dt,0); updateAliens(dt); }
 
 /* ---- core gameplay ---- */
 function updatePlay(dt){
+  Audio.resume();   // mobile: keep audio context alive every frame
   const inp=Input.read();
   // touch overlay → saucer controls
   if(_isTouchDevice){
@@ -5069,6 +5071,7 @@ function updateDeparture(dt,T){
   if(t>7.5){ _departT=-1; _finalAbduct=false; flyToNextBiome(false); }
 }
 function updateDefense(dt,T){
+  Audio.resume();   // mobile: keep audio context alive every frame
   if(_departT>=0){ updateDeparture(dt,T); updateFbiHud(); return; }
   if(_defenseLocked) return;
   // FBI intro cinematic: cops ride in, camera pans 180 from headlights to behind humvee
