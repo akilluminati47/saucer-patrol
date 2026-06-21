@@ -239,13 +239,16 @@
   body.touch .ctrlRow{font-size:10px!important;padding:4px 0!important}
   body.touch .ctrlGrid{gap:2px 8px!important;margin-top:2px!important}
   body.touch .kc{min-width:18px!important;height:18px!important;font-size:9px!important;padding:0 3px!important}
-  body.touch .settingRow{width:auto!important;max-width:92vw!important;font-size:11px!important;gap:12px!important}
+  body.touch .settingRow{width:auto!important;max-width:92vw!important;font-size:11px!important;gap:12px!important;touch-action:manipulation!important}
+  body.touch input[type=range]{touch-action:manipulation!important}
   body.touch .row{gap:6px!important;margin-top:10px!important}
   body.touch .termhead{font-size:10px!important}
   body.touch .padStatus{font-size:10px!important;margin-top:6px!important}
   body.touch #settingsBtn2{font-size:11px!important;padding:8px 12px!important}
   /* touch: highlight buttons on tap-down, unhighlight on release */
   body.touch .btn.tapped{transform:scale(0.93);box-shadow:0 0 30px rgba(255,255,255,.8)!important;transition:transform .06s,box-shadow .06s}
+  /* re-enable touch gestures on settings/pause overlays so sliders and checkboxes work */
+  body.touch #pause,body.touch #levels,body.touch #menu,body.touch #audioGate{touch-action:manipulation!important}
   /* touch control grid — shown instead of keyboard WASD */
   #touchCtrls{display:none}
   body.touch #touchCtrls{display:grid}
