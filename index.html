@@ -270,13 +270,12 @@
     body.touch #tMove{left:65px;bottom:55px}
     body.touch #topbar{padding:0 6px!important;gap:2px!important}
     body.touch .stat{font-size:9px!important;letter-spacing:0.5px!important}
-    body.touch .stat .big{font-size:20px!important}
+    body.touch .stat .big{font-size:18px!important}
     body.touch .stat .sub{font-size:8px!important}
     body.touch #questBox{min-width:auto!important;padding:6px 8px!important}
     body.touch #quotaBarWrap{height:8px;margin-top:4px}
     /* fbi badges match saucer sizing — clamp center badge so it doesn't overflow on narrow portrait phones */
-    body.touch #fbiHud #fbiHits{transform:scale(1)!important}
-    body.touch #fbiHud #fbiTimer{transform:scale(1)!important}
+    body.touch #fbiHitsVal,body.touch #fbiTimerVal,body.touch #fbiTimeVal{font-size:inherit!important}
     body.touch #fbiCenter{transform:translate(-50%,0) scale(1)!important;min-width:auto!important;padding:6px 8px!important;font-size:10px!important}
     body.touch #fbiCenter .big{font-size:18px!important}
     body.touch #fbiCenter .sub{font-size:8px!important}
@@ -301,6 +300,7 @@
     body.touch .stat .sub{font-size:10px!important}
     /* fbi badges match saucer sizing in landscape */
     body.touch #fbiHitsVal,body.touch #fbiTimerVal,body.touch #fbiTimeVal{font-size:inherit!important}
+    body.touch #fbiCenter{transform:translate(-50%,0) scale(1)!important}
   }
 </style>
 </head>
