@@ -1054,6 +1054,7 @@ function setTimeOfDay(mode, B){
 }
 // draw-distance control: clamps the far plane (cheaper — distant decor/targets are culled) and thickens the fog
 // to hide the nearer cutoff; the sky dome (direction-gradient) is scaled to stay inside the far plane so it never clips.
+const settings={shake:0.75,sway:0.75,invertY:false,mblur:1,drawDist:1};   // defaults = slider midpoints (re-applied on every load); declared here (not in GAME STATE) so the initial setTimeOfDay→applyDrawDist can read drawDist
 let _baseFogDen=0.0065;
 function applyDrawDist(){
   const d=clamp((settings&&settings.drawDist!=null)?settings.drawDist:1,0,1);
@@ -3409,7 +3410,7 @@ const ST={MENU:'menu',TRANSITION:'transition',PLAY:'play',PAUSE:'pause',CLEAR:'c
 let state=ST.MENU;
 let camMode=0;       // 0 cockpit ... 1 thirdperson
 let camTarget=0;
-const settings={shake:0.75,sway:0.75,invertY:false,mblur:1,drawDist:1};   // defaults = slider midpoints (re-applied on every load)
+// settings{} is declared earlier (near applyDrawDist) so the initial setTimeOfDay() can read drawDist without a TDZ error
 
 // velocities
 const vel=new THREE.Vector3();
