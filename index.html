@@ -5673,6 +5673,7 @@ let _touchStrafe=0,_touchBrake=false,_touchFireR=false,_touchReload=false;
 let _touchStrafeLHeld=false,_touchStrafeRHeld=false;
 let _touchAutoFireT=0;
 let _tMoveId=null,_tAimId=null,_tMoveCX=0,_tMoveCY=0,_tAimLX=0,_tAimLY=0;
+let _tPinchId1=null,_tPinchId2=null,_tPinchDist=0, _tPinchBase=0;
 let _tModeShown=null;
 const _tEl={};
 function initTouch(){
@@ -5741,6 +5742,19 @@ function initTouch(){
   function _setNub(dx,dy){const n=_tEl.move.firstElementChild;n.style.left=`calc(50% + ${dx}px)`;n.style.top=`calc(50% + ${dy}px)`;}
   window.addEventListener('touchstart',e=>{
     if(!_isTouchDevice)return;
+    // pinch-to-zoom: if two fingers on screen, cancel single-finger tracking and start pinch
+    if(e.touches.length===2 && _tPinchId1===null){
+      const a=e.touches[0],b=e.touches[1];
+      const ea=document.elementFromPoint(a.clientX,a.clientY);
+      const eb=document.elementFromPoint(b.clientX,b.clientY);
+      if((ea&&ea.closest&&ea.closest('.tBtn'))||(eb&&eb.closest&&eb.closest('.tBtn'))) return; // skip if on a button
+      _tPinchId1=a.identifier;_tPinchId2=b.identifier;
+      _tPinchBase=camDistTarget;
+      _tPinchDist=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+      _tMoveId=null;_tAimId=null; // release single-finger
+      return;
+    }
+    if(_tPinchId1!==null) return; // pinch active — skip single-finger
     for(const t of e.changedTouches){
       const el=document.elementFromPoint(t.clientX,t.clientY);
       if(el&&el.closest&&el.closest('.tBtn, input, .settingRow, .segbtn, .selarrow, #pause, #menu, #levels, #audioGate, #questBox, #fbiCenter, #timer, #fbiTimer')) continue;
@@ -5756,6 +5770,18 @@ function initTouch(){
     if(e.cancelable)e.preventDefault();
   },{passive:false});
   window.addEventListener('touchmove',e=>{
+    // pinch-to-zoom: smooth camera zoom
+    if(_tPinchId1!==null && e.touches.length===2){
+      const a=Array.from(e.touches).find(t=>t.identifier===_tPinchId1);
+      const b=Array.from(e.touches).find(t=>t.identifier===_tPinchId2);
+      if(a&&b){
+        const d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+        const scale=d/Math.max(1,_tPinchDist);
+        camDistTarget=clamp(_tPinchBase/scale,6,40);
+      }
+      if(e.cancelable)e.preventDefault();
+      return;
+    }
     let ours=false;
     for(const t of e.changedTouches){
       if(t.identifier===_tMoveId){
@@ -5771,6 +5797,12 @@ function initTouch(){
     if(ours&&e.cancelable)e.preventDefault();  // only block moves we own — let sliders/scrolls pass through
   },{passive:false});
   window.addEventListener('touchend',e=>{
+    // clear pinch if either finger lifts
+    if(_tPinchId1!==null){
+      for(const t of e.changedTouches){
+        if(t.identifier===_tPinchId1||t.identifier===_tPinchId2){ _tPinchId1=_tPinchId2=null; _tPinchDist=0; return; }
+      }
+    }
     for(const t of e.changedTouches){
       if(t.identifier===_tMoveId){
         _tMoveId=null;
@@ -5783,6 +5815,7 @@ function initTouch(){
     }
   },{passive:false});
   window.addEventListener('touchcancel',e=>{
+    _tPinchId1=_tPinchId2=null;_tPinchDist=0;
     _tMoveId=null;_tAimId=null;_touchMoveX=0;_touchMoveY=0;
     _touchAimDx=0;_touchAimDy=0;_setNub(0,0);
     _tEl.move.classList.remove('grabbing');
