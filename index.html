@@ -82,9 +82,9 @@
     font-weight:800;font-size:18px;letter-spacing:1px;padding:8px 18px;border-radius:30px;
     background:rgba(255,224,102,.12);border:1px solid var(--warn);color:var(--warn);
     box-shadow:0 0 22px rgba(255,224,102,.4);opacity:0;transition:opacity .15s}
-  #toast{position:absolute;bottom:120px;left:50%;transform:translateX(-50%);
+  #toast{position:absolute;top:54%;left:50%;transform:translate(-50%,-50%);
     font-weight:800;font-size:20px;opacity:0;transition:opacity .3s;color:var(--neon);
-    z-index:40;pointer-events:none}
+    z-index:40;pointer-events:none;white-space:nowrap}
 
   /* ---------- overlays ---------- */
   .overlay{position:absolute;inset:0;z-index:20;display:flex;align-items:center;
@@ -408,7 +408,7 @@
       <div class="ctrlRow"><b>Boost Speed</b><span class="key"><span class="kc pad">BOOST</span></span></div>
       <div class="ctrlRow"><b>Pause Game</b><span class="key"><span class="kc pad">TAP ABDUCT</span></span></div>
     </div>
-    <p style="margin-top:14px;font-size:13px;opacity:.75;line-height:1.6">🛸</p>
+    <p id="saucerEmoji" style="margin-top:14px;font-size:13px;opacity:.75;line-height:1.6">🛸</p>
   </div>
   <div class="row">
     <button class="btn" id="startBtn">▶  LAUNCH</button>
@@ -5163,7 +5163,7 @@ function updateDefense(dt,T){
   if(g){ if(g.buttons[4]&&g.buttons[4].pressed) sd-=1; if(g.buttons[5]&&g.buttons[5].pressed) sd+=1; }
   // touch controls: drive, strafe, brake, rocket fire, boost (must run before _strafeInput assignment)
   if(_isTouchDevice){
-    if(_touchMoveY||_touchMoveX){ mx+=_touchMoveX; my+=_touchMoveY; }
+    if(_touchMoveY||_touchMoveX){ mx+=_touchMoveX; my-=_touchMoveY; }
     if(_touchStrafe!==0) sd+=_touchStrafe;
     if(_touchReload){ _touchReload=false; if(fbiAmmo<fbiAmmoMax&&fbiReload<=0){ fbiAmmo++; _manualReloadCooldown=0.3; updateFbiHud(); Audio.tone(330*Math.pow(2,randInt(0,15)/16),0.07,'square',0.14); } }
     if(_touchFireR){
@@ -5310,9 +5310,10 @@ $('#restartBtn').onclick=()=>{ Audio.sfx.ui(); Audio.sfx.launch();
   }, 40);
 };
 
-function swapControls(fbi){ const s=$('#saucerCtrls'),f=$('#fbiCtrls'),t=$('#ctrlTitle');
+function swapControls(fbi){ const s=$('#saucerCtrls'),f=$('#fbiCtrls'),t=$('#ctrlTitle'),e=$('#saucerEmoji');
   if(!s||!f) return; s.style.display=fbi?'none':''; f.style.display=fbi?'':'none';
-  if(t) t.textContent=fbi?'▣ GROUND PATROL':'▣ FLIGHT CONTROLS'; }
+  if(t) t.textContent=fbi?'▣ GROUND PATROL':'▣ FLIGHT CONTROLS';
+  if(e) e.style.display=fbi?'none':''; }
 function togglePause(){
   if(!$('#levels').classList.contains('hidden')){ closeLevels(); return; }
   if(state===ST.PLAY){ state=ST.PAUSE; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED';
