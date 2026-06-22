@@ -2191,7 +2191,12 @@ function buildRoadRibbon(parent,a,b,width,others){
     for(let i=0;i<=N;i++){
       for(const it of _intersections){ if(it.iy==null) continue;
         const d=Math.hypot(pts[i].x-it.x, pts[i].z-it.z), R=ROAD_HALF+width*1.5;
-        if(d<R){ const s=1-d/R, w=s*s*(3-2*s); rys[i]=Math.max(lerp(rys[i], it.iy, w), heightAt(pts[i].x,pts[i].z)+0.22); }
+        if(d<R){
+          // CORE of the '+': force BOTH roads to the exact same level → one clean flat grade, no shoulder of one road
+          // riding above the other (the floor is skipped here so inclines can't lift one side into a ridge)
+          if(d < ROAD_HALF*1.15) rys[i]=it.iy;
+          else { const s=1-d/R, w=s*s*(3-2*s); rys[i]=Math.max(lerp(rys[i], it.iy, w), heightAt(pts[i].x,pts[i].z)+0.22); }
+        }
       }
     }
   }
@@ -2650,10 +2655,11 @@ function buildRoadsAndPower(){
       if(li===0 && i%20===0 && !nearIntersection(p.x,p.z, roadW*2.4)){
         const px=p.x+nx*EDGE_OFF, pz=p.z+nz*EDGE_OFF;
         const ph = pts.rys?pts.rys[i]:Math.max(heightAt(px,pz),WATER_LEVEL+0.05);
-        const top=ph+5.7;
+        const POLE_H=7.6;                                   // telephone/power poles ~33% taller (5.7→7.6); lampposts unchanged
+        const top=ph+POLE_H;
         const armY=top-0.3, armHalf=1.2;
-        const post=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.17,5.7,6),mat('#5a4632'));post.position.set(px,ph+2.85,pz);        post.castShadow=true;roadG.add(post);
-        _ringBlockers.push({x:px,z:pz,r:0.35,top:ph+5.7,isDecor:true});
+        const post=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.17,POLE_H,6),mat('#5a4632'));post.position.set(px,ph+POLE_H/2,pz);        post.castShadow=true;roadG.add(post);
+        _ringBlockers.push({x:px,z:pz,r:0.35,top:ph+POLE_H,isDecor:true});
         {const tabGeo=new THREE.BoxGeometry(0.8,0.3,0.8); tabGeo.rotateY(-Math.atan2(-nz,-nx));
           const tab=new THREE.Mesh(tabGeo, mat('#9a958c',{r:0.9})); tab.position.set(px+nx*0.15, ph-0.05, pz+nz*0.15); tab.castShadow=true; roadG.add(tab);}
         // crossarm twisted 90° so it spans the wire-offset direction and the wires terminate on its tips
@@ -3067,24 +3073,36 @@ function buildWornPaths(routes){
         pts[i].x=lerp(cp[i].x, cp[i].x+nx*nudge, 0.5); pts[i].z=lerp(cp[i].z, cp[i].z+nz*nudge, 0.5); } }
     return pts; }
   const TRAILW=2.0;        // walking-trail width ≈ the stop-blob width (no longer skinny)
-  const segs=[];           // straight waypoint segments — for trampled blobs where trails cross
-  for(const wps of routes){ if(!wps||wps.length<2) continue;
-    // STOPS: each waypoint gets a pad; the two ENDPOINTS are 50% larger; all enlarge near buildings/roads/intersections
-    for(let i=0;i<wps.length;i++){ const p=wps[i]; if(!onLand(p.x,p.z)) continue;
-      const end=(i===0||i===wps.length-1), hp=hotspot(p.x,p.z);
-      stamp(p.x,p.z,(end?4.2:2.4)+hp*4.2,0.5); }                                // endpoint 2.8 → 4.2 (×1.5)
-    // curved walking trail (hugs the low ground) between consecutive stops, at the blob width
-    for(let i=0;i<wps.length-1;i++){ const A=wps[i],B=wps[i+1]; if(Math.hypot(B.x-A.x,B.z-A.z)<0.4) continue;
-      segs.push({a:A,b:B});
-      const cps=lowPath(A,B);
-      for(let s=0;s<cps.length-1;s++){ const a=cps[s],b=cps[s+1], dx=b.x-a.x,dz=b.z-a.z,L=Math.hypot(dx,dz)||1, nx=-dz/L,nz=dx/L, steps=Math.max(1,Math.round(L/0.7));
-        for(let k=0;k<=steps;k++){ const t=k/steps, wob=rand(-0.25,0.25);
-          const x=a.x+dx*t+nx*wob, z=a.z+dz*t+nz*wob; if(!onLand(x,z)) continue;
-          stamp(x,z,(TRAILW+rand(-0.15,0.3))+hotspot(x,z)*2.6, 0.5+rand(0,0.2)); } } }
+  // --- COMBINE routes into a shared graph (real foot traffic / desire lines): snap nearby waypoints to common NODES and
+  //     dedupe EDGES, so trails merge into trunks at shared start/end points instead of a chaotic web of independent lines ---
+  const MERGE=7, nodes=[];
+  const nodeAt=(x,z)=>{ for(let i=0;i<nodes.length;i++){ const n=nodes[i]; if((n.x-x)**2+(n.z-z)**2<MERGE*MERGE) return i; } nodes.push({x,z,deg:0}); return nodes.length-1; };
+  const eKey=new Set(), edges=[];
+  for(const wps of routes){ if(!wps||wps.length<1) continue; let prev=-1;
+    for(const pt of wps){ if(!onLand(pt.x,pt.z)) continue; const ni=nodeAt(pt.x,pt.z);
+      if(prev!==-1&&prev!==ni){ const k=prev<ni?prev+'_'+ni:ni+'_'+prev; if(!eKey.has(k)){ eKey.add(k); edges.push([prev,ni]); } } prev=ni; } }
+  for(const e of edges){ nodes[e[0]].deg++; nodes[e[1]].deg++; }
+  // STOPS/HUBS: a pad at each node — lone endpoints (deg≤1) get the +50% bulb; busy junctions (deg≥3) get a larger trampled hub
+  for(const n of nodes){ if(!onLand(n.x,n.z)) continue; const hp=hotspot(n.x,n.z);
+    const base = n.deg<=1 ? 4.2 : (n.deg>=3 ? 2.8+(n.deg-2)*0.5 : 2.4);
+    stamp(n.x,n.z, Math.min(base,5.5)+hp*4.2, 0.5); }
+  // TRAILS: each unique edge drawn ONCE as a curved, low-ground-hugging band at the blob width
+  for(const e of edges){ const A=nodes[e[0]], B=nodes[e[1]]; if(Math.hypot(B.x-A.x,B.z-A.z)<0.4) continue;
+    const cps=lowPath(A,B);
+    for(let s=0;s<cps.length-1;s++){ const a=cps[s],b=cps[s+1], dx=b.x-a.x,dz=b.z-a.z,L=Math.hypot(dx,dz)||1, nx=-dz/L,nz=dx/L, steps=Math.max(1,Math.round(L/0.7));
+      for(let k=0;k<=steps;k++){ const t=k/steps, wob=rand(-0.25,0.25);
+        const x=a.x+dx*t+nx*wob, z=a.z+dz*t+nz*wob; if(!onLand(x,z)) continue;
+        stamp(x,z,(TRAILW+rand(-0.15,0.3))+hotspot(x,z)*2.6, 0.5+rand(0,0.2)); } } }
+  // trampled blob where two trunks cross WITHOUT sharing a node
+  if(typeof segIntersect==='function') for(let i=0;i<edges.length;i++) for(let j=i+1;j<edges.length;j++){
+    if(edges[i][0]===edges[j][0]||edges[i][0]===edges[j][1]||edges[i][1]===edges[j][0]||edges[i][1]===edges[j][1]) continue;
+    const ix=segIntersect(nodes[edges[i][0]],nodes[edges[i][1]],nodes[edges[j][0]],nodes[edges[j][1]]); if(ix&&onLand(ix.x,ix.z)) stamp(ix.x,ix.z,2.7+hotspot(ix.x,ix.z)*2.0,0.5); }
+  // CUT the worn cover off the TAR: erase coverage within the road ribbon so trails only run up against the road sides, never on top
+  if(typeof _roadPaths!=='undefined' && _roadPaths.length){
+    mg.globalCompositeOperation='source-over'; mg.strokeStyle='#000'; mg.lineCap='round'; mg.lineJoin='round'; mg.lineWidth=2*(ROAD_HALF+0.4)*uPP;
+    for(const rp of _roadPaths){ const ps=rp.pts; if(!ps||ps.length<2) continue;
+      mg.beginPath(); mg.moveTo(toX(ps[0].x),toZ(ps[0].z)); for(let s=1;s<ps.length;s++) mg.lineTo(toX(ps[s].x),toZ(ps[s].z)); mg.stroke(); }
   }
-  // trampled blob where two walking trails cross
-  if(typeof segIntersect==='function') for(let i=0;i<segs.length;i++) for(let j=i+1;j<segs.length;j++){
-    const ix=segIntersect(segs[i].a,segs[i].b,segs[j].a,segs[j].b); if(ix&&onLand(ix.x,ix.z)) stamp(ix.x,ix.z,2.7+hotspot(ix.x,ix.z)*2.0,0.5); }
   mg.globalCompositeOperation='source-over';
   // remap the coverage → sandy tan with per-pixel grain; alpha = coverage·MAXA, so even where paths overlap the opacity is capped (no self-stacking)
   const md=mg.getImageData(0,0,cw,ch).data, out=g.createImageData(cw,ch), a=out.data, MAXA=0.6*255;
