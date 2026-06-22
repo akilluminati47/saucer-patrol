@@ -29,6 +29,10 @@
 <link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png?v=16">
 <link rel="icon" type="image/x-icon" sizes="512x512" href="/favicon-512.ico?v=16">
 <title>SAUCER ABDUCTION PATROL!</title>
+<!-- bundled webfont so button text renders identically on every device (was "Segoe UI", which only exists on Windows) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
   :root{
     --neon:#7CFFB2; --neon2:#48E0FF; --hot:#FF5BD8; --warn:#FFE066;
@@ -55,7 +59,7 @@
   }
   .glow{text-shadow:0 0 8px var(--neon),0 0 22px rgba(124,255,178,.6)}
   .btn{
-    font:600 15px/1 "Segoe UI";letter-spacing:.5px;color:#06121a;
+    font:700 15px/1 "JetBrains Mono","Courier New",monospace;font-variant-emoji:text;letter-spacing:.5px;color:#06121a;
     background:linear-gradient(180deg,var(--neon),#36c98a);
     border:none;border-radius:10px;padding:12px 20px;cursor:pointer;
     box-shadow:0 0 18px rgba(124,255,178,.5);transition:transform .1s, box-shadow .2s}
@@ -122,7 +126,7 @@
   .levelSel #lvlNum{font-size:42px;font-weight:900;min-width:80px;color:#fff;line-height:1}
   .levelSel .btn{padding:8px 16px;font-size:18px}
   .biomeChips{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px auto 4px;max-width:390px}
-  .chip{padding:10px 8px;border-radius:10px;font-size:12px;font-weight:800;letter-spacing:1px;cursor:pointer;
+  .chip{padding:10px 8px;border-radius:10px;font-family:"JetBrains Mono","Courier New",monospace;font-variant-emoji:text;font-size:12px;font-weight:800;letter-spacing:1px;cursor:pointer;
     border:1px solid rgba(124,255,178,.6);color:#06121a;text-align:center;
     background:linear-gradient(180deg,var(--neon),#36c98a);box-shadow:0 0 16px rgba(124,255,178,.55);transition:all .15s}
   .chip.off{background:rgba(255,255,255,.05);color:#7e8a98;border-color:rgba(120,140,160,.4);box-shadow:none;opacity:.55}
@@ -214,7 +218,7 @@
   .tJoy .tNub{position:absolute;left:50%;top:50%;width:72px;height:72px;border-radius:50%;background:rgba(124,255,178,.7);border:2px solid rgba(10,15,18,.5);transform:translate(-50%,-50%);box-shadow:0 3px 10px rgba(0,0,0,.5)}
   #tMove{left:20px;bottom:20px;opacity:.55;transition:opacity .25s}
   #tMove.grabbing{opacity:1;transition:opacity .12s}
-  .tBtn{position:absolute;pointer-events:auto;width:72px;height:72px;border-radius:50%;border:3px solid rgba(10,15,18,.6);color:var(--neon);font-family:"JetBrains Mono","Courier New",monospace;font-size:11px;font-weight:700;letter-spacing:0.5px;box-shadow:0 5px 0 rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;user-select:none;-webkit-user-select:none}
+  .tBtn{position:absolute;pointer-events:auto;width:72px;height:72px;border-radius:50%;border:3px solid rgba(10,15,18,.6);color:var(--neon);font-family:"JetBrains Mono","Courier New",monospace;font-variant-emoji:text;font-size:11px;font-weight:700;letter-spacing:0.5px;box-shadow:0 5px 0 rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;user-select:none;-webkit-user-select:none}
   .tBtn:active,.tBtn.held{transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.45),0 0 16px 4px rgba(255,255,255,.9);border-color:#fff;color:#fff}
   /* per-shot white burst flashed on the ROCKET button on each auto/manual fire */
   .tBtn.flash{background:rgba(255,255,255,.6)!important;border-color:#fff!important;box-shadow:0 0 24px 7px rgba(255,255,255,.95)!important;color:#0a0f14!important}
@@ -415,7 +419,7 @@
     <div class="title glow">SAUCER</div>
     <div class="subtitle">Abduction Patrol</div>
   </div>
-  <div class="row"><button class="btn" id="gateBtn">▶  START GAME</button></div>
+  <div class="row"><button class="btn" id="gateBtn">START GAME</button></div>
   <div id="gateHint" style="margin-top:12px;font-size:12px;letter-spacing:2px;opacity:.6">click &nbsp;·&nbsp; press SPACE &nbsp;·&nbsp; ENTER &nbsp;·&nbsp; or any controller button</div>
   <div style="position:absolute;bottom:16px;right:20px;color:#ffffff;font-family:'JetBrains Mono','Courier New',monospace;font-size:13px;letter-spacing:1px;opacity:0.7">&copy; 2026 &bull; AK &amp; Co.</div>
 </div>
@@ -464,9 +468,9 @@
     </div>
   </div>
   <div class="row">
-    <button class="btn" id="startBtn">▶  LAUNCH</button>
-    <button class="btn" id="resumeGameBtn" style="display:none">▶  RESUME</button>
-    <button class="btn" id="restartBtn" style="display:none;background:linear-gradient(180deg,var(--hot),#c0309a);box-shadow:0 0 18px rgba(255,91,216,.5);color:#fff">↺  RESTART</button>
+    <button class="btn" id="startBtn">LAUNCH</button>
+    <button class="btn" id="resumeGameBtn" style="display:none">RESUME</button>
+    <button class="btn" id="restartBtn" style="display:none;background:linear-gradient(180deg,var(--hot),#c0309a);box-shadow:0 0 18px rgba(255,91,216,.5);color:#fff">RESTART</button>
     <button class="btn alt" id="settingsBtn2">SETTINGS</button>
   </div>
   </div>
@@ -494,7 +498,7 @@
       <div class="settingRow"><span>Screen Shake</span><input id="shakeAmt" type="range" min="0" max="1.5" step="0.01" value="0.75"></div>
       <div class="settingRow"><span>Camera Sway</span><input id="swayAmt" type="range" min="0" max="1.5" step="0.01" value="0.75"></div>
       <div class="settingRow"><span>Motion Blur</span><input id="mblurAmt" type="range" min="0" max="2" step="0.05" value="1"></div>
-      <div class="settingRow"><span>Draw Distance</span><input id="drawDist" type="range" min="0" max="1" step="0.01" value="1"></div>
+      <div class="settingRow"><span>Fog</span><input id="fog" type="range" min="0" max="1" step="0.01" value="0.5"></div>
       <div class="settingRow"><span>Invert Steer Y</span><input id="invertY" type="checkbox"></div>
       <div class="settingRow"><span>Toggle Fullscreen</span><input id="fullscreenChk" type="checkbox"></div>
     </div>
@@ -524,7 +528,7 @@
     <div style="margin:16px 0 6px;font-size:13px;opacity:.75">ENABLED BIOMES — tap to toggle</div>
     <div id="biomeChips" class="biomeChips"></div>
     <div class="row">
-      <button class="btn" id="levelsPlayBtn">▶ PLAY</button>
+      <button class="btn" id="levelsPlayBtn">PLAY</button>
       <button class="btn alt" id="levelsBackBtn">BACK</button>
     </div>
   </div>
@@ -535,7 +539,7 @@
   <div class="big-emoji" id="clearEmoji">🛸✋👽</div>
   <div class="title glow" style="font-size:46px">BIOME CLEARED!</div>
   <div id="clearStats" class="panel holo" style="padding:18px 30px"></div>
-  <div class="row"><button class="btn" id="nextBtn">FLY TO NEXT BIOME ▶</button></div>
+  <div class="row"><button class="btn" id="nextBtn">FLY TO NEXT BIOME</button></div>
 </div>
 
 <script type="importmap">
@@ -1050,18 +1054,21 @@ function setTimeOfDay(mode, B){
   scene.fog.color.copy(fogCol); _baseFogDen=fogDen; scene.fog.density=fogDen;
   scene.background=horizon.clone(); renderer.setClearColor(fogCol);
   renderer.toneMappingExposure=exposure;
-  applyDrawDist();   // layer the draw-distance setting on top of this weather's fog/far
+  applyFog();   // layer the fog/draw-distance setting on top of this weather's fog/far
 }
-// draw-distance control: clamps the far plane (cheaper — distant decor/targets are culled) and thickens the fog
-// to hide the nearer cutoff; the sky dome (direction-gradient) is scaled to stay inside the far plane so it never clips.
-const settings={shake:0.75,sway:0.75,invertY:false,mblur:1,drawDist:1};   // defaults = slider midpoints (re-applied on every load); declared here (not in GAME STATE) so the initial setTimeOfDay→applyDrawDist can read drawDist
+// FOG control (slider 0..1). Fog is the inverse of draw distance: more fog = denser haze + a nearer far plane
+// (cheaper — distant decor/targets are culled), which also hides the closer cutoff. The sky dome is scaled to
+// stay inside the far plane so it never clips. fog=1 → densest fog at the old "lowest draw distance" far (440);
+// fog=0 → the blue haze tapers completely off the biome (density 0) at the old "max draw distance" far (2200);
+// fog=0.5 (default) → the old "50% draw distance" look.
+const settings={shake:0.75,sway:0.75,invertY:false,mblur:1,fog:0.5};   // defaults = slider midpoints (re-applied on every load); declared here (not in GAME STATE) so the initial setTimeOfDay→applyFog can read fog
 let _baseFogDen=0.0065;
-function applyDrawDist(){
-  const d=clamp((settings&&settings.drawDist!=null)?settings.drawDist:1,0,1);
-  const far=lerp(440,2200,d);                       // min 440 still shows the nearby playable area + its objects
+function applyFog(){
+  const f=clamp((settings&&settings.fog!=null)?settings.fog:0.5,0,1);
+  const far=lerp(2200,440,f);                       // fog=0 → 2200 (max view); fog=1 → 440 (old lowest draw distance)
   camera.far=far; camera.updateProjectionMatrix();
   skyDome.scale.setScalar(Math.min(1, far*0.9/1000));
-  if(scene.fog) scene.fog.density=_baseFogDen*(1+(1-d)*0.9);
+  if(scene.fog) scene.fog.density=_baseFogDen*1.9*f; // taper to 0 (fully off) at the empty slider; peak = old max-fog density
 }
 setTimeOfDay('night');
 
@@ -2907,7 +2914,7 @@ const SAVE_KEY='saucer.save.v1';
 let _savedSettings=null;   // dirty-saved sliders/checkboxes restored on load (fullscreen excluded → always windowed)
 function saveGame(){ try{ localStorage.setItem(SAVE_KEY, JSON.stringify(
   {highScoreLevel, enabledBiomes, enabledModes, enabledTimes, biomeSeen, weatherCycleIdx, weatherVisited, sizeRound, sizeVisited, mblur:settings.mblur,
-   settings:{ volMaster:+($('#volMaster')?.value??0.3), volMusic:+($('#volMusic')?.value??0.3), shake:settings.shake, sway:settings.sway, mblur:settings.mblur, drawDist:settings.drawDist, invertY:!!settings.invertY }})); return true; }catch(e){ return false; } }
+   settings:{ volMaster:+($('#volMaster')?.value??0.3), volMusic:+($('#volMusic')?.value??0.3), shake:settings.shake, sway:settings.sway, mblur:settings.mblur, fog:settings.fog, invertY:!!settings.invertY }})); return true; }catch(e){ return false; } }
 function loadGame(){ try{ const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null'); if(!s) return;
   if(s.settings && typeof s.settings==='object') _savedSettings=s.settings;   // applied by centerSettings()
   if(typeof s.highScoreLevel==='number') highScoreLevel=Math.max(1,s.highScoreLevel|0);
@@ -2923,11 +2930,13 @@ function loadGame(){ try{ const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'nu
 // apply the dirty-saved sliders/checkboxes (or midpoint defaults). Fullscreen is NEVER restored → always windowed.
 function centerSettings(){
   const sv=_savedSettings||{}, num=(v,def)=>typeof v==='number'?v:def;
-  const vM=num(sv.volMaster,0.3), vU=num(sv.volMusic,0.3), sh=num(sv.shake,0.75), sw=num(sv.sway,0.75), mb=num(sv.mblur,1), dd=num(sv.drawDist,1), iy=!!sv.invertY;
+  const vM=num(sv.volMaster,0.3), vU=num(sv.volMusic,0.3), sh=num(sv.shake,0.75), sw=num(sv.sway,0.75), mb=num(sv.mblur,1), iy=!!sv.invertY;
+  // fog defaults to the middle; convert an old "drawDist" save (inverse axis) so existing players keep their look
+  const fg=typeof sv.fog==='number'?sv.fog:(typeof sv.drawDist==='number'?clamp(1-sv.drawDist,0,1):0.5);
   const set=(id,v)=>{ const el=$('#'+id); if(el) el.value=v; };
-  set('volMaster',vM); set('volMusic',vU); set('shakeAmt',sh); set('swayAmt',sw); set('mblurAmt',mb); set('drawDist',dd);
-  settings.shake=sh; settings.sway=sw; settings.mblur=mb; settings.drawDist=dd; settings.invertY=iy;
-  applyDrawDist();
+  set('volMaster',vM); set('volMusic',vU); set('shakeAmt',sh); set('swayAmt',sw); set('mblurAmt',mb); set('fog',fg);
+  settings.shake=sh; settings.sway=sw; settings.mblur=mb; settings.fog=fg; settings.invertY=iy;
+  applyFog();
   const iyEl=$('#invertY'); if(iyEl) iyEl.checked=iy;
   const fc=$('#fullscreenChk'); if(fc) fc.checked=false;   // always boot windowed
   try{ Audio.setVol(vM,vU); }catch(_){}
@@ -3410,7 +3419,7 @@ const ST={MENU:'menu',TRANSITION:'transition',PLAY:'play',PAUSE:'pause',CLEAR:'c
 let state=ST.MENU;
 let camMode=0;       // 0 cockpit ... 1 thirdperson
 let camTarget=0;
-// settings{} is declared earlier (near applyDrawDist) so the initial setTimeOfDay() can read drawDist without a TDZ error
+// settings{} is declared earlier (near applyFog) so the initial setTimeOfDay() can read fog without a TDZ error
 
 // velocities
 const vel=new THREE.Vector3();
@@ -3498,7 +3507,7 @@ function levelCleared(){
      <div style="margin-top:10px">Beings abducted: <b>${abducted}</b></div>
      <div>Score: <b style="color:var(--warn)">${Math.floor(score)}</b></div>
      <div style="opacity:.7;margin-top:6px">Max combo ×${combo}</div>`;
-  $('#nextBtn').textContent = enabledModes.fbi ? '🚀 FBI COUNTER-STRIKE ▶' : 'FLY TO NEXT BIOME ▶';
+  $('#nextBtn').textContent = enabledModes.fbi ? 'FBI COUNTER-STRIKE' : 'FLY TO NEXT BIOME';
   setTimeout(()=>{ $('#clear').classList.remove('hidden'); markSaveDirty(); }, 900);
 }
 
@@ -5971,7 +5980,7 @@ $('#toMenuBtn').onclick=()=>{ Audio.sfx.ui();
 
 // settings sliders — each blips a SINE note from the hologram pad's A-major chord (A C# E A C#),
 // so the controls ring in tune with the engine-purr idle; pitch sweeps ±¼-octave across the slider's travel
-const _sliderNote={volMaster:220, volMusic:277, shakeAmt:329, swayAmt:440, mblurAmt:554, drawDist:659};
+const _sliderNote={volMaster:220, volMusic:277, shakeAmt:329, swayAmt:440, mblurAmt:554, fog:659};
 function sliderBlip(id,v){ const el=$('#'+id); if(!el) return;
   const min=+el.min||0, max=(el.max!==''?+el.max:1), n=clamp((v-min)/((max-min)||1),0,1);
   const f=_sliderNote[id]*Math.pow(2,(n-0.5)*0.5);          // value sweeps the note within ±¼ octave
@@ -5981,7 +5990,7 @@ $('#volMusic').oninput=e=>{Audio.setVol(+$('#volMaster').value, +e.target.value)
 $('#shakeAmt').oninput=e=>{settings.shake=+e.target.value;sliderBlip('shakeAmt',+e.target.value);markSaveDirty();};
 $('#swayAmt').oninput=e=>{settings.sway=+e.target.value;sliderBlip('swayAmt',+e.target.value);markSaveDirty();};
 $('#mblurAmt').oninput=e=>{ settings.mblur=+e.target.value; saveGame(); sliderBlip('mblurAmt',+e.target.value); };
-$('#drawDist').oninput=e=>{ settings.drawDist=+e.target.value; applyDrawDist(); sliderBlip('drawDist',+e.target.value); markSaveDirty(); };
+$('#fog').oninput=e=>{ settings.fog=+e.target.value; applyFog(); sliderBlip('fog',+e.target.value); markSaveDirty(); };
 $('#invertY').onchange=e=>{settings.invertY=e.target.checked;Audio.sfx.ui();markSaveDirty();};
 $('#fullscreenChk').onchange=e=>{ if(e.target.checked){ document.documentElement.requestFullscreen?.().catch(()=>{}); }else{ document.exitFullscreen?.().catch(()=>{}); } };
 addEventListener('fullscreenchange',()=>{ const el=$('#fullscreenChk'); if(el) el.checked=!!document.fullscreenElement; });
@@ -6008,7 +6017,7 @@ function buildBiomeChips(){
 }
 function buildModeChips(){
   const wrap=$('#modeChips'); wrap.innerHTML='';
-  [['saucer','🛸 SAUCER'],['fbi','🚀 FBI']].forEach(([key,label])=>{
+  [['saucer','SAUCER'],['fbi','FBI']].forEach(([key,label])=>{
     const c=document.createElement('div'); c.className='chip'+(enabledModes[key]?'':' off'); c.textContent=label;
     c.onclick=()=>{ Audio.sfx.ui();
       if(enabledModes[key]){
@@ -6314,54 +6323,56 @@ function initTouch(){
   });
   function _joyRadius(){return 90;}
   function _setNub(dx,dy){const n=_tEl.move.firstElementChild;n.style.left=`calc(50% + ${dx}px)`;n.style.top=`calc(50% + ${dy}px)`;}
+  // ---- finger roles ----
+  // The L-thumb joystick (_tMoveId) is FULLY INDEPENDENT: it never becomes a pinch/aim finger, and pinch/aim never
+  // touch it. Camera fingers live on the rest of the screen: 1 finger = swipe-to-look (aim), 2 = pinch-to-zoom.
+  // Lift one pinch finger and the survivor falls back to swipe-look so the camera keeps going without a hitch.
+  function _findT(e,id){ for(const t of e.touches) if(t.identifier===id) return t; return null; }
+  function _addCamFinger(t){
+    if(_tPinchId1!==null) return;                  // already pinching with two fingers — ignore extra touches
+    if(_tAimId===null){                            // 1st camera finger → swipe to rotate the camera
+      _tAimId=t.identifier;_tAimLX=t.clientX;_tAimLY=t.clientY;
+    }else{                                         // 2nd camera finger → promote the pair to a pinch-zoom
+      _tPinchId1=_tAimId;_tPinchId2=t.identifier;
+      _tPinchBase=state===ST.DEFENSE?_humveeCamDist:camDistTarget;
+      _tPinchDist=Math.max(1,Math.hypot(_tAimLX-t.clientX,_tAimLY-t.clientY));
+      _tAimId=null;
+    }
+  }
   window.addEventListener('touchstart',e=>{
     if(!_isTouchDevice)return;
-    // pinch-to-zoom: if two fingers on screen, cancel single-finger tracking and start pinch
-    if(e.touches.length===2 && _tPinchId1===null){
-      const a=e.touches[0],b=e.touches[1];
-      const ea=document.elementFromPoint(a.clientX,a.clientY);
-      const eb=document.elementFromPoint(b.clientX,b.clientY);
-      if((ea&&ea.closest&&ea.closest('.tBtn'))||(eb&&eb.closest&&eb.closest('.tBtn'))) return; // skip if on a button
-      _tPinchId1=a.identifier;_tPinchId2=b.identifier;
-      _tPinchBase=state===ST.DEFENSE?_humveeCamDist:camDistTarget;
-      _tPinchDist=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
-      _tMoveId=null;_tAimId=null;_tStrafeId=null;_touchSideStrafe=0; // release single-finger
-      _touchMoveX=0;_touchMoveY=0;_setNub(0,0);                       // pinch must not drag the joystick → snap it back to its home
-      _tEl.move.classList.remove('grabbing'); _tEl.move.style.left='';_tEl.move.style.top='';_tEl.move.style.bottom='';
-      return;
-    }
-    if(_tPinchId1!==null) return; // pinch active — skip single-finger
     for(const t of e.changedTouches){
       const el=document.elementFromPoint(t.clientX,t.clientY);
       if(el&&el.closest&&el.closest('.tBtn, input, .settingRow, .segbtn, .selarrow, #pause, #menu, #levels, #audioGate, #questBox, #fbiCenter, #timer, #fbiTimer')) continue;
-      const left=t.clientX<window.innerWidth*0.4 && t.clientY>window.innerHeight*0.5;  // left 40% + bottom 50% = L-thumb; rest = aim
-      if(left&&_tMoveId===null){
-        _tMoveId=t.identifier;_tMoveCX=t.clientX;_tMoveCY=t.clientY;
-        _tEl.move.style.left=(t.clientX-90)+'px';_tEl.move.style.top=(t.clientY-90)+'px';_tEl.move.style.bottom='auto';
-        _tEl.move.classList.add('grabbing');
-      }else if(left&&_tStrafeId===null&&(state===ST.PLAY||state===ST.TRANSITION)){
-        _tStrafeId=t.identifier; _touchSideStrafe=t.clientX<_tMoveCX?-1:1;   // 2nd left finger while joysticking → hard strafe L/R
-      }else if(!left&&_tAimId===null){
-        _tAimId=t.identifier;_tAimLX=t.clientX;_tAimLY=t.clientY;
+      const left=t.clientX<window.innerWidth*0.4 && t.clientY>window.innerHeight*0.5;  // bottom-left 40%×50% = L-thumb zone; rest = camera
+      if(left){
+        if(_tMoveId===null){                       // L-thumb joystick (movement)
+          _tMoveId=t.identifier;_tMoveCX=t.clientX;_tMoveCY=t.clientY;
+          _tEl.move.style.left=(t.clientX-90)+'px';_tEl.move.style.top=(t.clientY-90)+'px';_tEl.move.style.bottom='auto';
+          _tEl.move.classList.add('grabbing');
+        }else if(_tStrafeId===null&&(state===ST.PLAY||state===ST.TRANSITION)){
+          _tStrafeId=t.identifier; _touchSideStrafe=t.clientX<_tMoveCX?-1:1;   // 2nd left finger while joysticking → hard strafe L/R
+        }
+        // any further left-zone fingers are ignored — they never hijack the camera or start a pinch
+      }else{
+        _addCamFinger(t);                          // right of screen → camera (look / pinch-zoom), independent of the L-thumb
       }
     }
     if(e.cancelable)e.preventDefault();
   },{passive:false});
   window.addEventListener('touchmove',e=>{
-    // pinch-to-zoom: smooth camera zoom
-    if(_tPinchId1!==null && e.touches.length===2){
-      const a=Array.from(e.touches).find(t=>t.identifier===_tPinchId1);
-      const b=Array.from(e.touches).find(t=>t.identifier===_tPinchId2);
+    let ours=false;
+    // pinch-to-zoom: driven only by the two camera fingers — the L-thumb joystick keeps tracking in the loop below
+    if(_tPinchId1!==null && _tPinchId2!==null){
+      const a=_findT(e,_tPinchId1), b=_findT(e,_tPinchId2);
       if(a&&b){
         const d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
         const scale=d/Math.max(1,_tPinchDist);
         if(state===ST.DEFENSE) _humveeCamDist=clamp(_tPinchBase/scale, HUMVEE_ZOOM[0], HUMVEE_ZOOM[HUMVEE_ZOOM.length-1]);
         else camDistTarget=clamp(_tPinchBase/scale,6,40);
+        ours=true;
       }
-      if(e.cancelable)e.preventDefault();
-      return;
     }
-    let ours=false;
     for(const t of e.changedTouches){
       if(t.identifier===_tMoveId){
         ours=true; let dx=t.clientX-_tMoveCX,dy=t.clientY-_tMoveCY;
@@ -6378,22 +6389,22 @@ function initTouch(){
     if(ours&&e.cancelable)e.preventDefault();  // only block moves we own — let sliders/scrolls pass through
   },{passive:false});
   window.addEventListener('touchend',e=>{
-    // clear pinch if either finger lifts
-    if(_tPinchId1!==null){
-      for(const t of e.changedTouches){
-        if(t.identifier===_tPinchId1||t.identifier===_tPinchId2){ _tPinchId1=_tPinchId2=null; _tPinchDist=0; return; }
-      }
-    }
     for(const t of e.changedTouches){
       if(t.identifier===_tMoveId){
         _tMoveId=null; _tStrafeId=null; _touchSideStrafe=0;   // joystick released → drop the side-strafe (its dir is judged vs the joystick centre)
         _touchMoveX=0;_touchMoveY=0;_setNub(0,0);
         _tEl.move.classList.remove('grabbing');
         _tEl.move.style.left='';_tEl.move.style.top='';_tEl.move.style.bottom='';   // return to CSS home (bottom-left)
-      }else if(t.identifier===_tAimId){
-        _tAimId=null;
       }else if(t.identifier===_tStrafeId){
         _tStrafeId=null; _touchSideStrafe=0;
+      }else if(t.identifier===_tAimId){
+        _tAimId=null;
+      }else if(t.identifier===_tPinchId1||t.identifier===_tPinchId2){
+        // one pinch finger lifted → hand the survivor to swipe-look so the camera keeps going smoothly; re-touch = pinch again
+        const remain=(t.identifier===_tPinchId1)?_tPinchId2:_tPinchId1;
+        _tPinchId1=_tPinchId2=null; _tPinchDist=0;
+        const r=_findT(e,remain);
+        if(r){ _tAimId=remain; _tAimLX=r.clientX; _tAimLY=r.clientY; }
       }
     }
   },{passive:false});
