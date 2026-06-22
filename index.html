@@ -234,6 +234,7 @@
   .tBtn.brake{background:rgba(255,94,184,.3);border-color:rgba(255,94,184,.7);right:105px;bottom:105px;font-size:10px}
   .tBtn.reloadR{background:rgba(72,224,255,.3);border-color:rgba(72,224,255,.7);right:25px;bottom:105px;font-size:10px}
   .tBtn.fireR{background:rgba(255,224,102,.35);border-color:rgba(255,224,102,.7);right:25px;bottom:185px;font-size:10px}
+  .tBtn.boostR{background:rgba(124,255,178,.38);border-color:rgba(124,255,178,.8);right:105px;bottom:185px;font-size:10px}  /* BOOST (green): above BRAKE, beside ROCKET → dual-LB/RB boost + camera centering */
   /* responsive HUD scale: top groups scale by --uiScale so they hold their 1440p proportions on any screen (1 on desktop, smaller on phones) */
   #topbar{transform:scale(var(--uiScale,1));transform-origin:top center}
   #fbiHud #fbiHits{transform:scale(var(--uiScale,1));transform-origin:top left}
@@ -3027,18 +3028,37 @@ function findEmptySpot(minR=15){
 
 // worn dirt paths: one instanced mesh of tan ground patches laid along NPC routes so the ground looks travelled
 function buildWornPaths(routes){
-  const mats=[], m=new THREE.Matrix4(), q=new THREE.Quaternion(), p=new THREE.Vector3(), s=new THREE.Vector3();
+  const mats=[], cols=[], m=new THREE.Matrix4(), q=new THREE.Quaternion(), p=new THREE.Vector3(), s=new THREE.Vector3();
+  const base=new THREE.Color(0x9a875c), tmp=new THREE.Color(), CAP=3000;
+  // wear hotspot 0..1: paths fan out + darken where they meet buildings / roads (trampled junctions)
+  function hotspot(x,z){ let h=0;
+    for(const f of _buildingFootprints){ const d=footprintDist(x,z,f); if(d<7){ h=Math.max(h,1-d/7); if(h>=1) break; } }
+    if(h<0.85){ for(let a=0;a<6;a++){ const rx=x+Math.cos(a*1.047)*4, rz=z+Math.sin(a*1.047)*4; if(onRoadDeck(rx,rz)){ h=Math.max(h,0.85); break; } } }
+    return h; }
   for(const wps of routes){ if(!wps||wps.length<2) continue;
     for(let i=0;i<wps.length-1;i++){ const a=wps[i], b=wps[i+1], dx=b.x-a.x, dz=b.z-a.z, L=Math.hypot(dx,dz); if(L<1.5) continue;
-      const ang=Math.atan2(dx,dz), steps=Math.max(1,Math.round(L/1.7));
-      for(let k=0;k<=steps;k++){ const t=k/steps, x=a.x+dx*t+rand(-0.5,0.5), z=a.z+dz*t+rand(-0.5,0.5);
-        if(!onLand(x,z)||onRoadDeck(x,z)) continue;     // worn dirt only off the tar, on land
-        s.set(rand(0.8,1.4),1,rand(0.9,1.6)); q.setFromEuler(new THREE.Euler(0,ang+rand(-0.25,0.25),0)); p.set(x,heightAt(x,z)+0.04,z);
-        mats.push(m.compose(p,q,s).clone()); if(mats.length>=1000) break; } } }
+      const ang=Math.atan2(dx,dz), nx=-dz/L, nz=dx/L;            // unit lateral normal of the segment
+      const steps=Math.max(2,Math.round(L/0.6)), segLen=L/steps; // small step → overlapping quads read as ONE continuous line
+      for(let k=0;k<=steps;k++){ const t=k/steps, cx=a.x+dx*t, cz=a.z+dz*t;
+        if(!onLand(cx,cz)) continue;
+        const hp=hotspot(cx,cz);
+        const width=lerp(1.0,2.6,hp), lat=rand(-0.4,0.4)*(1+hp*2.4);   // fans wider near buildings/roads
+        const x=cx+nx*lat, z=cz+nz*lat;
+        if(onRoadDeck(x,z)) continue;                            // worn dirt only off the tar
+        s.set(width*rand(0.85,1.18),1,(segLen+0.5)*rand(0.92,1.12));   // length spans the step (+overlap) → no gaps
+        q.setFromEuler(new THREE.Euler(0,ang+rand(-0.16,0.16),0)); p.set(x,heightAt(x,z)+0.04,z);
+        mats.push(m.compose(p,q,s).clone());
+        tmp.copy(base).offsetHSL(0,hp*0.04,rand(-0.1,0.08)-hp*0.13);   // varied tone (opacity feel) + darker at hotspots
+        cols.push(tmp.clone());
+        if(mats.length>=CAP) break; }
+      if(mats.length>=CAP) break; }
+    if(mats.length>=CAP) break; }
   if(!mats.length) return;
-  const g=new THREE.PlaneGeometry(1.15,1.15); g.rotateX(-Math.PI/2);
-  const im=new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({color:0x9a875c,transparent:true,opacity:0.26,depthWrite:false,fog:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}), mats.length);
-  for(let i=0;i<mats.length;i++) im.setMatrixAt(i,mats[i]); im.instanceMatrix.needsUpdate=true;
+  const g=new THREE.PlaneGeometry(1.0,1.0); g.rotateX(-Math.PI/2);
+  // material colour = white so the per-instance tan (set below) reads directly; low base opacity, overlaps build it up
+  const im=new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.16,depthWrite:false,fog:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}), mats.length);
+  for(let i=0;i<mats.length;i++){ im.setMatrixAt(i,mats[i]); im.setColorAt(i,cols[i]); }
+  im.instanceMatrix.needsUpdate=true; if(im.instanceColor) im.instanceColor.needsUpdate=true;
   im.renderOrder=1; im.userData.noBlock=true; scene.add(im); decor.push(im);
 }
 function genBiome(idx){
@@ -4637,6 +4657,9 @@ function updateFade(dt,T){
   updateAliens(dt);
   if(_cruising){   // saucer→saucer cockpit cruise: hold the cockpit view, nose-down warp dash; keeps animating through the fade-to-black
     flyT+=dt;
+    // updateCamera is skipped during FADE, so the camera is close in the cockpit but the shell would keep its flight value (off)
+    // → the old/finished biome shows behind the aliens. Force the opaque shell on for the whole close-up cruise.
+    Saucer.cockpitShell.visible=true; Saucer.holo.visible=true;
     Saucer.aliens.forEach((a,i)=>{ a.position.x=i?0.66:-0.66; a.rotation.z=0; a.userData.arm.rotation.z=i?0.6:-0.6; a.userData.head.rotation.set(0,0,0); });
     hoverShip(dt,0);
     Saucer.group.rotation.x=lerp(Saucer.group.rotation.x,-0.16,0.05);
@@ -4646,6 +4669,7 @@ function updateFade(dt,T){
     return;
   }
   if(_escaping){ _escapeT+=dt; const s=Saucer.group;
+    Saucer.cockpitShell.visible=false;                          // external chase view → never show the cockpit shell
     if(!_escapeCamSet){                                          // first frame: pick the long heading + a fixed vantage
       const x=s.position.x, z=s.position.z;
       if(Math.abs(x)>=Math.abs(z)) _escDir.set(x>=0?-1:1,0,0); else _escDir.set(0,0,z>=0?-1:1);   // head to the far edge
@@ -5004,17 +5028,28 @@ const _shadeC=new THREE.Color();
 function shade(hex,amt){ _shadeC.set(hex); const hsl={}; _shadeC.getHSL(hsl); _shadeC.setHSL(hsl.h,hsl.s,clamp(hsl.l+amt,0,1)); return _shadeC.getHex(); }  // lighten/darken a colour
 // fading tyre streaks: a recycled pool of flat ground quads dropped behind each wheel off-road, fading out over ~2.5s
 const TireStreaks=(()=>{
-  const MAX=180, pool=[]; const geo=new THREE.PlaneGeometry(0.34,1.0); geo.rotateX(-Math.PI/2);   // flat on the ground, long axis = travel
+  const MAX=300, pool=[]; const geo=new THREE.PlaneGeometry(0.32,1.0); geo.rotateX(-Math.PI/2);   // flat on the ground, long axis (z) spans travel
   for(let i=0;i<MAX;i++){ const m=new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color:0x2a1d10,transparent:true,opacity:0,depthWrite:false,fog:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
-    m.visible=false; m.renderOrder=1; scene.add(m); pool.push({m,life:0,max:1}); }
+    m.visible=false; m.renderOrder=1; scene.add(m); pool.push({m,life:0,max:1,op:0}); }
   let head=0;
-  function drop(x,z,ang,hex){ const e=pool[head]; head=(head+1)%MAX;
-    e.m.position.set(x, heightAt(x,z)+0.05, z); e.m.rotation.y=ang; e.m.material.color.setHex(hex);
-    e.life=2.5; e.max=2.5; e.m.material.opacity=0.42; e.m.visible=true; }
+  // per-wheel "pen" so each streak SEGMENT connects the wheel's previous ground point to the new one → continuous lines
+  const last=[{x:0,z:0,on:false},{x:0,z:0,on:false},{x:0,z:0,on:false},{x:0,z:0,on:false}];
+  function drop(i,x,z,hex){ const L=last[i]; const px=L.x, pz=L.z, was=L.on; L.x=x; L.z=z; L.on=true;
+    if(!was) return;                                           // first sample after a pen-up just seeds the start point
+    const dx=x-px, dz=z-pz, len=Math.hypot(dx,dz);
+    if(len<0.04 || len>5) return;                             // too small to draw / a big jump (resumed) → reseed only
+    const e=pool[head]; head=(head+1)%MAX;
+    const cx=(x+px)/2, cz=(z+pz)/2;
+    e.m.position.set(cx, heightAt(cx,cz)+0.05, cz);
+    e.m.rotation.y=Math.atan2(dx,dz);                         // align the long axis with actual travel (handles strafes/turns)
+    e.m.scale.set(rand(0.9,1.12), 1, len+0.28);              // length spans the gap (+overlap) so consecutive quads butt together
+    e.m.material.color.setHex(hex);
+    e.op=rand(0.32,0.5); e.life=2.6; e.max=2.6; e.m.material.opacity=e.op; e.m.visible=true; }
+  function penUp(){ for(const L of last) L.on=false; }        // call when not laying marks so the next run doesn't draw a long jump
   function update(dt){ for(const e of pool){ if(e.life<=0) continue; e.life-=dt;
-    if(e.life<=0){ e.m.visible=false; e.m.material.opacity=0; continue; } e.m.material.opacity=0.42*(e.life/e.max); } }
-  function clear(){ for(const e of pool){ e.life=0; e.m.visible=false; e.m.material.opacity=0; } }
-  return {drop,update,clear};
+    if(e.life<=0){ e.m.visible=false; e.m.material.opacity=0; continue; } e.m.material.opacity=e.op*(e.life/e.max); } }
+  function clear(){ for(const e of pool){ e.life=0; e.m.visible=false; e.m.material.opacity=0; } penUp(); }
+  return {drop,penUp,update,clear};
 })();
 const _yAxis=new THREE.Vector3(0,1,0), _qYaw=new THREE.Quaternion(), _qTilt=new THREE.Quaternion(), _sitTmp=new THREE.Vector3();
 // ram physics: a hard hit kicks/throws the rig into a tumble scaled by impact, then it always rights onto its tyres
@@ -5088,8 +5123,9 @@ function humveeSit(dt){
     w.g.position.y=lerp(w.g.position.y, clamp(w.g.position.y+dY, w.baseY-0.5, w.baseY+0.5), 1-Math.pow(0.0009,dt));
   }
   const B=BIOMES[curBiomeIdx], off=!onRoadDeck(h.position.x,h.position.z);
-  // fading tyre streaks from ALL four wheels while off-road (worn marks in the dirt)
-  if(off && _hspeed>5){ _streakT-=dt; if(_streakT<=0){ _streakT=0.06; const sc=shade(B.ground,-0.34); for(const w of W) TireStreaks.drop(w._wx,w._wz,ry,sc); } }
+  // fading tyre streaks from ALL four wheels while off-road (continuous worn marks in the dirt)
+  if(off && _hspeed>5){ _streakT-=dt; if(_streakT<=0){ _streakT=0.045; const sc=shade(B.ground,-0.34); for(let wi=0;wi<W.length;wi++) TireStreaks.drop(wi,W[wi]._wx,W[wi]._wz,sc); } }
+  else TireStreaks.penUp();   // on the tar or stopped → lift the pen so the next off-road run starts a fresh line
   // dust puffs off the rear tyres ONLY when boosting or strafing (not from plain cruising)
   const boosting=(_boostCharge||0)>0.4, strafing=Math.abs(_strafeInput||0)>0.1;
   if(_hspeed>7 && (boosting||strafing)){ _dustT-=dt; if(_dustT<=0){ _dustT=boosting?0.025:0.05;
@@ -5125,14 +5161,14 @@ function humveeDrive(dt,T){
     // terrain physics for manual drive — slope drag / rejection
     const nDir=_hdir.lengthSq()>1e-4?_hdir.clone().normalize():new THREE.Vector3(1,0,0);
     const grade=terrainGrade(hx,hz,nDir.x,nDir.z,8);
-    if(grade>0.40) _hspeed=lerp(_hspeed,0,0.25);
-    else if(grade>0.10) _hspeed=lerp(_hspeed,_hspeed*0.92,0.2);
+    if(grade>0.70) _hspeed=lerp(_hspeed,0,0.25);                 // only the near-cliffs stop it now (was 0.40) → climbs hills
+    else if(grade>0.18) _hspeed=lerp(_hspeed,_hspeed*0.96,0.2);  // gentler struggle up moderate grades
     else if(grade<-0.10) _hspeed=lerp(_hspeed,_hspeed*1.06,0.2);
     let step=_hspeed*dt;
     if(step>0.01){
       const n=nDir;
       let nx=clamp(hx+n.x*step,-WORLD,WORLD), nz=clamp(hz+n.z*step,-WORLD,WORLD);
-      if(!drivable(nx,nz) || terrainGrade(hx,hz,n.x,n.z,6)>0.40){ nx=hx; nz=hz; }
+      if(!drivable(nx,nz) || terrainGrade(hx,hz,n.x,n.z,6)>0.70){ nx=hx; nz=hz; }
       h.position.x=nx; h.position.z=nz;
       collideBuildings(h.position,null,HUMVEE_R);
       humveeSolidPush(h.position,_hspeed); humveeTrample(h.position);
@@ -5278,7 +5314,7 @@ function humveeDrive(dt,T){
   _hdir.lerp(_steer.set(desx,0,desz),1-Math.pow(0.01,dt));
   const n=_hdir.lengthSq()>1e-4?_hdir.clone().normalize():new THREE.Vector3(desx,0,desz);
   const gradeAhead=terrainGrade(hx,hz,n.x,n.z,10);
-  const aheadOK=(drivable(hx+n.x*7,hz+n.z*7) && drivable(hx+n.x*12,hz+n.z*12) && drivable(hx+n.x*18,hz+n.z*18)) && gradeAhead<=0.40;
+  const aheadOK=(drivable(hx+n.x*7,hz+n.z*7) && drivable(hx+n.x*12,hz+n.z*12) && drivable(hx+n.x*18,hz+n.z*18)) && gradeAhead<=0.70;
   // when LOS is clear and in range: brake full so the player has a stable firing position
   const clearShot = !_losBlocked && dist<60 && dist>3.5;
   const speedTarget = _losBlocked ? 10 : (clearShot ? 0 : ((_humveeBrake||!aheadOK)?0:36));
@@ -5287,13 +5323,13 @@ function humveeDrive(dt,T){
   if(_hspeed>2){
     const n=_hdir.lengthSq()>1e-4?_hdir.clone().normalize():null;
     if(n){ const la=10; const grade=terrainGrade(hx,hz,n.x,n.z,la);
-      if(grade>0.40){                                           // too steep — reject the climb
+      if(grade>0.70){                                           // only a near-cliff is rejected now (was 0.40)
         _hspeed=lerp(_hspeed,0,0.3);
         // try to steer sideways instead
         const perpX=-n.z, perpZ=n.x;
         desx+=perpX*2.0; desz+=perpZ*2.0;
-      } else if(grade>0.15){
-        _hspeed=Math.max(2,_hspeed-grade*3.0*dt);              // struggle up moderate grades
+      } else if(grade>0.18){
+        _hspeed=Math.max(12,_hspeed-grade*2.2*dt);             // keep climbing moderate grades instead of crawling to a stop
       } else if(grade<-0.10){
         _hspeed=Math.min(48,_hspeed-grade*2.5*dt);             // faster downhill
       }
@@ -5389,7 +5425,15 @@ function humveeDrive(dt,T){
   else _humveeStuckT=0;
 }
 function defenseCamera(dt,T){
-  const h=Humvee.group, cy=Math.cos(camPitch);
+  const h=Humvee.group;
+  // dual-strafe boost recenters the chase-cam behind the rig (same behaviour as the saucer's boost cam)
+  if((_boostCharge||0)>0.5){
+    const yawT=Math.atan2(_hdir.x,_hdir.z);                      // yaw that puts the camera directly behind the heading
+    let d=yawT-camYaw; d=Math.atan2(Math.sin(d),Math.cos(d));   // shortest signed angle (handles ±π wrap)
+    const k=1-Math.pow(0.05,dt);
+    camYaw+=d*k; camPitch=lerp(camPitch,0.12,k);
+  }
+  const cy=Math.cos(camPitch);
   const aim=new THREE.Vector3(Math.sin(camYaw)*cy, Math.sin(camPitch), Math.cos(camYaw)*cy);
   Humvee.turret.rotation.y=camYaw-h.rotation.y; Humvee.barrel.rotation.x=-camPitch;
   // manual brake: smooth zoom in for precision aiming — reload pushes zoom out
@@ -5768,7 +5812,7 @@ function updateDefense(dt,T){
   _strafeInput=sd;
   // dual-strafe boost: hold both Q+E / LB+RB / BOTH touch strafe buttons + forward → ramps top speed to 2x over 2s
   const bothStrafe=(Input.keys['KeyQ']&&Input.keys['KeyE'])||(g&&g.buttons[4]&&g.buttons[4].pressed&&g.buttons[5]&&g.buttons[5].pressed)
-    ||(_isTouchDevice&&_touchStrafeLHeld&&_touchStrafeRHeld);   // touch: hold both strafe + push the L-thumb forward
+    ||(_isTouchDevice&&(_touchBoost||(_touchStrafeLHeld&&_touchStrafeRHeld)));   // touch: BOOST button (or hold both strafe) + push the L-thumb forward
   let boosting=bothStrafe&&my>0.05;
   _boostCharge=lerp(_boostCharge,boosting?1:0,1-Math.pow(0.001,dt));
   // manual single-rocket reload — R key or B button, plays random climbing tone
@@ -6249,7 +6293,7 @@ function genBiomePreview(){ // light preview behind menu (farm) without targets 
 /* ==================== TOUCH CONTROLS ==================== */
 let _isTouchDevice=false,_touchMoveX=0,_touchMoveY=0,_touchAimDx=0,_touchAimDy=0;
 let _touchBeam=false,_touchShoot=false,_touchRise=false,_touchDive=false;
-let _touchStrafe=0,_touchBrake=false,_touchFireR=false,_touchReload=false;
+let _touchStrafe=0,_touchBrake=false,_touchFireR=false,_touchReload=false,_touchBoost=false;
 let _touchStrafeLHeld=false,_touchStrafeRHeld=false;
 let _touchAutoFireT=0;
 let _tMoveId=null,_tAimId=null,_tMoveCX=0,_tMoveCY=0,_tAimLX=0,_tAimLY=0;
@@ -6263,7 +6307,7 @@ function initTouch(){
   document.body.classList.add('touch');
   // swap beam hint for touch players
   const bhText=$('#beamHintText'); if(bhText) bhText.innerHTML='⚡ PRESS <b>BEAM</b> TO SUPERCHARGE';
-  ['Move','Beam','Fire','Rise','Dive','StrafeL','StrafeR','Brake','FireR','Reload'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
+  ['Move','Beam','Fire','Rise','Dive','StrafeL','StrafeR','Brake','FireR','Boost','Reload'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
   _tEl.overlay=$('#touchOverlay');   // element id is #touchOverlay, NOT #tOverlay — query it explicitly (this was the bug that kept the overlay hidden)
   // tap the quest/ABDUCT box (saucer) or the FBI center badge to pause — use pointerdown for instant touch response
   const _tapPause=e=>{ e.preventDefault(); if(state===ST.PLAY||state===ST.DEFENSE) togglePause(); };
@@ -6298,7 +6342,7 @@ function initTouch(){
   function _showTouchMode(mode){
     const isFbi=mode==='fbi';
     ['beam','fire','rise','dive'].forEach(b=>_tEl[b].style.display=isFbi?'none':'');
-    ['strafel','strafer','brake','firer','reload'].forEach(b=>_tEl[b].style.display=isFbi?'':'none');
+    ['strafel','strafer','brake','firer','boost','reload'].forEach(b=>_tEl[b].style.display=isFbi?'':'none');
   }
   window._showTouchMode=_showTouchMode;
   // bind hold buttons
@@ -6314,6 +6358,7 @@ function initTouch(){
   bindHold(_tEl.strafel,v=>{_touchStrafeLHeld=v;_touchStrafe=v?-1:(_touchStrafeRHeld?1:0);});
   bindHold(_tEl.strafer,v=>{_touchStrafeRHeld=v;_touchStrafe=v?1:(_touchStrafeLHeld?-1:0);});
   bindHold(_tEl.brake,v=>_touchBrake=v);
+  bindHold(_tEl.boost,v=>_touchBoost=v);   // dual-LB/RB boost + behind-rig camera centering (hold BOOST + push L-thumb forward)
   bindHold(_tEl.firer,v=>{_touchFireR=v;if(v)_touchAutoFireT=0;});   // fire immediately on press so a quick tap shoots
   _tEl.reload.addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();_touchReload=true;});
   // let all sliders & checkboxes work on touch: stop propagation so the window handler never sees them
@@ -6466,6 +6511,7 @@ frame();
   <div id="tStrafeR" class="tBtn strafeR fbi" style="display:none">▶</div>
    <div id="tBrake" class="tBtn brake fbi" style="display:none">BRAKE</div>
   <div id="tFireR" class="tBtn fireR fbi" style="display:none">ROCKET</div>
+  <div id="tBoost" class="tBtn boostR fbi" style="display:none">BOOST</div>
   <div id="tReload" class="tBtn reloadR fbi" style="display:none">RELOAD</div>
 </div>
 
