@@ -2077,11 +2077,11 @@ function asphaltTex(){
 }
 /* level road-top height: sits above the HIGHEST terrain across the road width (a graded roadbed) */
 function roadSurfaceY(cx,cz,nx,nz,w){
-  const m=Math.max(
-    heightAt(cx,cz),
-    heightAt(cx+nx*w,cz+nz*w),         heightAt(cx-nx*w,cz-nz*w),
-    heightAt(cx+nx*w*0.5,cz+nz*w*0.5), heightAt(cx-nx*w*0.5,cz-nz*w*0.5));
-  return Math.max(m,WATER_LEVEL+0.05)+0.22;
+  // sample the MAX terrain across the FULL ribbon width (centre → shoulder edge ±1.85·w), not just ±w — so the smooth
+  // road top always sits above everything beneath it and the ground/grade can't poke through the tar (incl. on slopes/edges).
+  let m=heightAt(cx,cz);
+  for(const f of [0.5,1.0,1.5,1.85]){ m=Math.max(m, heightAt(cx+nx*w*f,cz+nz*w*f), heightAt(cx-nx*w*f,cz-nz*w*f)); }
+  return Math.max(m,WATER_LEVEL+0.05)+0.32;   // a touch more clearance over the highest point under the deck
 }
 /* a streetlamp's ground glow pool: a disc whose vertices sit ON the road deck (+5cm) so it drapes over any
    camber/cup/bow and paints the surface; additive blending + radial vertex falloff = a soft light pool.
@@ -3026,40 +3026,83 @@ function findEmptySpot(minR=15){
   return {x,z,h:heightAt(x,z)};
 }
 
-// worn dirt paths: one instanced mesh of tan ground patches laid along NPC routes so the ground looks travelled
+// worn dirt paths: painted into ONE terrain-hugging textured decal along the NPC routes (same approach as the corn-soil
+// texture — NOT thousands of instanced quads). Routes are stroked into a CanvasTexture, then a single grid draped on the
+// terrain shows it where painted; transparent everywhere else.
+let _wornTex=null;
 function buildWornPaths(routes){
-  const mats=[], cols=[], m=new THREE.Matrix4(), q=new THREE.Quaternion(), p=new THREE.Vector3(), s=new THREE.Vector3();
-  const base=new THREE.Color(0x9a875c), tmp=new THREE.Color(), CAP=3000;
-  // wear hotspot 0..1: paths fan out + darken where they meet buildings / roads (trampled junctions)
-  function hotspot(x,z){ let h=0;
-    for(const f of _buildingFootprints){ const d=footprintDist(x,z,f); if(d<7){ h=Math.max(h,1-d/7); if(h>=1) break; } }
-    if(h<0.85){ for(let a=0;a<6;a++){ const rx=x+Math.cos(a*1.047)*4, rz=z+Math.sin(a*1.047)*4; if(onRoadDeck(rx,rz)){ h=Math.max(h,0.85); break; } } }
-    return h; }
+  if(_wornTex){ _wornTex.dispose(); _wornTex=null; }
+  if(!routes||!routes.length) return;
+  // bounding box of all on-land route points (+pad) — the decal only covers the travelled area, not the whole map
+  let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9,any=false;
   for(const wps of routes){ if(!wps||wps.length<2) continue;
-    for(let i=0;i<wps.length-1;i++){ const a=wps[i], b=wps[i+1], dx=b.x-a.x, dz=b.z-a.z, L=Math.hypot(dx,dz); if(L<1.5) continue;
-      const ang=Math.atan2(dx,dz), nx=-dz/L, nz=dx/L;            // unit lateral normal of the segment
-      const steps=Math.max(2,Math.round(L/0.6)), segLen=L/steps; // small step → overlapping quads read as ONE continuous line
-      for(let k=0;k<=steps;k++){ const t=k/steps, cx=a.x+dx*t, cz=a.z+dz*t;
-        if(!onLand(cx,cz)) continue;
-        const hp=hotspot(cx,cz);
-        const width=lerp(1.0,2.6,hp), lat=rand(-0.4,0.4)*(1+hp*2.4);   // fans wider near buildings/roads
-        const x=cx+nx*lat, z=cz+nz*lat;
-        if(onRoadDeck(x,z)) continue;                            // worn dirt only off the tar
-        s.set(width*rand(0.85,1.18),1,(segLen+0.5)*rand(0.92,1.12));   // length spans the step (+overlap) → no gaps
-        q.setFromEuler(new THREE.Euler(0,ang+rand(-0.16,0.16),0)); p.set(x,heightAt(x,z)+0.04,z);
-        mats.push(m.compose(p,q,s).clone());
-        tmp.copy(base).offsetHSL(0,hp*0.04,rand(-0.1,0.08)-hp*0.13);   // varied tone (opacity feel) + darker at hotspots
-        cols.push(tmp.clone());
-        if(mats.length>=CAP) break; }
-      if(mats.length>=CAP) break; }
-    if(mats.length>=CAP) break; }
-  if(!mats.length) return;
-  const g=new THREE.PlaneGeometry(1.0,1.0); g.rotateX(-Math.PI/2);
-  // material colour = white so the per-instance tan (set below) reads directly; low base opacity, overlaps build it up
-  const im=new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.16,depthWrite:false,fog:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}), mats.length);
-  for(let i=0;i<mats.length;i++){ im.setMatrixAt(i,mats[i]); im.setColorAt(i,cols[i]); }
-  im.instanceMatrix.needsUpdate=true; if(im.instanceColor) im.instanceColor.needsUpdate=true;
-  im.renderOrder=1; im.userData.noBlock=true; scene.add(im); decor.push(im);
+    for(const pt of wps){ if(!onLand(pt.x,pt.z)) continue; any=true;
+      if(pt.x<minX)minX=pt.x; if(pt.x>maxX)maxX=pt.x; if(pt.z<minZ)minZ=pt.z; if(pt.z>maxZ)maxZ=pt.z; } }
+  if(!any) return;
+  const PAD=8; minX-=PAD; maxX+=PAD; minZ-=PAD; maxZ+=PAD;
+  const spanX=Math.max(1,maxX-minX), spanZ=Math.max(1,maxZ-minZ);
+  // --- paint the routes into a canvas (world→px) ---
+  const PXU=3, cw=clamp(Math.round(spanX*PXU),256,2048), ch=clamp(Math.round(spanZ*PXU),256,2048);
+  const cv=document.createElement('canvas'); cv.width=cw; cv.height=ch; const g=cv.getContext('2d');
+  const toX=x=>(x-minX)/spanX*cw, toZ=z=>(z-minZ)/spanZ*ch, uPP=cw/spanX;   // px per world unit (x); ~uniform with z
+  // wear hotspot 0..1: the path gets WIDER coverage where it meets buildings, road sides, and road crossings (intersections)
+  function hotspot(x,z){ let h=0;
+    for(const f of _buildingFootprints){ const d=footprintDist(x,z,f); if(d<7){ h=Math.max(h,1-d/7); if(h>=1) break; } }   // building fronts
+    if(typeof _intersections!=='undefined') for(const it of _intersections){ const d=Math.hypot(x-it.x,z-it.z); if(d<8) h=Math.max(h,(1-d/8)*0.9); }   // crossings
+    if(h<0.85){ for(let a=0;a<6;a++){ if(onRoadDeck(x+Math.cos(a*1.047)*4,z+Math.sin(a*1.047)*4)){ h=Math.max(h,0.85); break; } } }   // road sides
+    return h; }
+  // COVERAGE MASK: stamp white blobs with 'lighten' (= per-pixel MAX) so overlapping stamps/routes NEVER stack into extra
+  // opacity. Varied radii + a gentle lateral wander give organic, curved sand edges instead of skinny ruler-straight lines.
+  const M=document.createElement('canvas'); M.width=cw; M.height=ch; const mg=M.getContext('2d');
+  mg.fillStyle='#000'; mg.fillRect(0,0,cw,ch); mg.globalCompositeOperation='lighten';
+  const stamp=(x,z,radU,soft)=>{ const X=toX(x),Z=toZ(z),R=Math.max(2,radU*uPP);
+    const grd=mg.createRadialGradient(X,Z,0,X,Z,R); grd.addColorStop(0,'#fff'); grd.addColorStop(clamp(soft,0.05,0.92),'#fff'); grd.addColorStop(1,'#000');   // solid core → feathered rim
+    mg.fillStyle=grd; mg.beginPath(); mg.arc(X,Z,R,0,Math.PI*2); mg.fill(); };
+  // a walking trail bends toward the LOWER ground between two stops (gentle terrain-following, like the roads do)
+  function lowPath(a,b){ const dx=b.x-a.x,dz=b.z-a.z,L=Math.hypot(dx,dz)||1, nx=-dz/L,nz=dx/L, N=Math.max(2,Math.round(L/4)), pts=[];
+    for(let i=0;i<=N;i++){ const t=i/N; pts.push({x:a.x+dx*t, z:a.z+dz*t}); }
+    for(let pass=0;pass<2;pass++){ const cp=pts.map(p=>({x:p.x,z:p.z}));
+      for(let i=1;i<N;i++){ const hL=heightAt(cp[i].x+nx*6,cp[i].z+nz*6), hR=heightAt(cp[i].x-nx*6,cp[i].z-nz*6);
+        const nudge=clamp((hR-hL)*0.6,-5,5);                                   // slide toward the lower side → curves with the terrain
+        pts[i].x=lerp(cp[i].x, cp[i].x+nx*nudge, 0.5); pts[i].z=lerp(cp[i].z, cp[i].z+nz*nudge, 0.5); } }
+    return pts; }
+  const TRAILW=2.0;        // walking-trail width ≈ the stop-blob width (no longer skinny)
+  const segs=[];           // straight waypoint segments — for trampled blobs where trails cross
+  for(const wps of routes){ if(!wps||wps.length<2) continue;
+    // STOPS: each waypoint gets a pad; the two ENDPOINTS are 50% larger; all enlarge near buildings/roads/intersections
+    for(let i=0;i<wps.length;i++){ const p=wps[i]; if(!onLand(p.x,p.z)) continue;
+      const end=(i===0||i===wps.length-1), hp=hotspot(p.x,p.z);
+      stamp(p.x,p.z,(end?4.2:2.4)+hp*4.2,0.5); }                                // endpoint 2.8 → 4.2 (×1.5)
+    // curved walking trail (hugs the low ground) between consecutive stops, at the blob width
+    for(let i=0;i<wps.length-1;i++){ const A=wps[i],B=wps[i+1]; if(Math.hypot(B.x-A.x,B.z-A.z)<0.4) continue;
+      segs.push({a:A,b:B});
+      const cps=lowPath(A,B);
+      for(let s=0;s<cps.length-1;s++){ const a=cps[s],b=cps[s+1], dx=b.x-a.x,dz=b.z-a.z,L=Math.hypot(dx,dz)||1, nx=-dz/L,nz=dx/L, steps=Math.max(1,Math.round(L/0.7));
+        for(let k=0;k<=steps;k++){ const t=k/steps, wob=rand(-0.25,0.25);
+          const x=a.x+dx*t+nx*wob, z=a.z+dz*t+nz*wob; if(!onLand(x,z)) continue;
+          stamp(x,z,(TRAILW+rand(-0.15,0.3))+hotspot(x,z)*2.6, 0.5+rand(0,0.2)); } } }
+  }
+  // trampled blob where two walking trails cross
+  if(typeof segIntersect==='function') for(let i=0;i<segs.length;i++) for(let j=i+1;j<segs.length;j++){
+    const ix=segIntersect(segs[i].a,segs[i].b,segs[j].a,segs[j].b); if(ix&&onLand(ix.x,ix.z)) stamp(ix.x,ix.z,2.7+hotspot(ix.x,ix.z)*2.0,0.5); }
+  mg.globalCompositeOperation='source-over';
+  // remap the coverage → sandy tan with per-pixel grain; alpha = coverage·MAXA, so even where paths overlap the opacity is capped (no self-stacking)
+  const md=mg.getImageData(0,0,cw,ch).data, out=g.createImageData(cw,ch), a=out.data, MAXA=0.6*255;
+  for(let i=0;i<a.length;i+=4){ const cov=md[i]/255; if(cov<0.03){ a[i+3]=0; continue; }
+    const j=Math.random()*0.14-0.05;                                  // dry-sand grain (varied tone)
+    a[i]=clamp(150*(1+j),0,255); a[i+1]=clamp(131*(1+j),0,255); a[i+2]=clamp(90*(1+j),0,255); a[i+3]=Math.round(cov*MAXA); }
+  g.putImageData(out,0,0);
+  const tex=new THREE.CanvasTexture(cv); tex.flipY=false; tex.anisotropy=4; _wornTex=tex;
+  // --- drape one grid over the travelled area, hugging the terrain (like the corn-soil decal) ---
+  const SEG=clamp(Math.round(Math.max(spanX,spanZ)/4),8,80), cX=(minX+maxX)/2, cZ=(minZ+maxZ)/2;
+  const geo=new THREE.PlaneGeometry(spanX,spanZ,SEG,SEG); const pos=geo.attributes.position, uv=geo.attributes.uv;
+  for(let i=0;i<pos.count;i++){ const gx=pos.getX(i), gy=pos.getY(i), wx=cX+gx, wz=cZ-gy;   // after rot −90°: worldX=cX+gx, worldZ=cZ−gy
+    pos.setZ(i, heightAt(wx,wz)+0.06);
+    uv.setXY(i, (wx-minX)/spanX, (wz-minZ)/spanZ); }
+  pos.needsUpdate=true; uv.needsUpdate=true; geo.computeVertexNormals();
+  const mat=new THREE.MeshStandardMaterial({map:tex,transparent:true,roughness:1,metalness:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+  const mesh=new THREE.Mesh(geo,mat); mesh.position.set(cX,0,cZ); mesh.rotation.x=-Math.PI/2;
+  mesh.receiveShadow=true; mesh.userData.noBlock=true; mesh.renderOrder=1; scene.add(mesh); decor.push(mesh);
 }
 function genBiome(idx){
   // clear old (remove AND dispose so the GPU memory is actually released)
@@ -3567,8 +3610,7 @@ function updateCamera(dt,t){
   const thirdL=s.position.clone().add(new THREE.Vector3(0,-1.5,0));
 
   if(state!==ST.TRANSITION) camMode=lerp(camMode,camTarget,1-Math.pow(0.02,dt));   // slow, smooth swoop (skip during manual transition cam)
-  const inGui = camMode < 0.12;                          // shell only in the GUI close-up
-  Saucer.cockpitShell.visible = inGui;
+  const inGui = camMode < 0.12;
   // holo visible during flight too, dimmed when camera pulls back
   Saucer.holo.visible = camMode < 0.95;
   Saucer.projDisc.material.opacity=lerp(Saucer.projDisc.material.opacity, camMode<0.5?0.9:0.15, 0.1);
@@ -3577,6 +3619,10 @@ function updateCamera(dt,t){
   camera.position.lerpVectors(cockP,thirdP,camMode);
   _look.lerpVectors(cockL,thirdL,camMode);
   camera.lookAt(_look);
+  // opaque blinder behind the aliens: keep it ONLY while the camera is still inside the enclosure sphere (centre ≈ shipLocal(0,0.95,0),
+  // r=4.2), and cut it the instant the camera clips out — a BackSide sphere seen from outside renders as a filled "cone" blob, so this
+  // guarantees we never catch it. Tied to the camera's real position (not camMode), so it vanishes exactly as the cam leaves the bubble.
+  Saucer.cockpitShell.visible = camera.position.distanceTo(shipLocal(0,0.95,0)) < 4.05;
 
   // sway
   const sway=settings.sway;
