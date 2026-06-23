@@ -387,7 +387,7 @@
     <div class="tapPause">TAP TO PAUSE</div>
   </div>
   <div class="stat panel" id="fbiTimer" style="padding:8px 16px;text-align:right"><span class="sub">Ammo</span><span class="big glow" id="fbiTimerVal">16/16</span><div id="fbiReloadWrap"><div id="fbiReloadBar"></div></div></div>
-  <div id="fbiMsg">🚀 FBI COUNTER-STRIKE — down the saucer! Land <b>10</b> rocket hits.</div>
+  <div id="fbiMsg">🚀 FBI COUNTER-STRIKE — down the saucer with rocket hits!</div>
 </div>
 
 <!-- HUD -->
@@ -499,7 +499,7 @@
       <div class="settingRow"><span>Screen Shake</span><input id="shakeAmt" type="range" min="0" max="1.5" step="0.01" value="0.75"></div>
       <div class="settingRow"><span>Camera Sway</span><input id="swayAmt" type="range" min="0" max="1.5" step="0.01" value="0.75"></div>
       <div class="settingRow"><span>Motion Blur</span><input id="mblurAmt" type="range" min="0" max="2" step="0.05" value="1"></div>
-      <div class="settingRow"><span>Fog</span><input id="fog" type="range" min="0" max="1" step="0.01" value="0.5"></div>
+      <div class="settingRow"><span>Fog</span><input id="fog" type="range" min="0" max="1" step="0.01" value="0.2"></div>
       <div class="settingRow"><span>Invert Steer Y</span><input id="invertY" type="checkbox"></div>
       <div class="settingRow"><span>Toggle Fullscreen</span><input id="fullscreenChk" type="checkbox"></div>
     </div>
@@ -1062,7 +1062,7 @@ function setTimeOfDay(mode, B){
 // stay inside the far plane so it never clips. fog=1 → densest fog at the old "lowest draw distance" far (440);
 // fog=0 → the blue haze tapers completely off the biome (density 0) at the old "max draw distance" far (2200);
 // fog=0.5 (default) → the old "50% draw distance" look.
-const settings={shake:0.75,sway:0.75,invertY:false,mblur:1,fog:0.5};   // defaults = slider midpoints (re-applied on every load); declared here (not in GAME STATE) so the initial setTimeOfDay→applyFog can read fog
+const settings={shake:0.75,sway:0.75,invertY:false,mblur:1,fog:0.2};   // fog default = 20% (lighter); declared here (not in GAME STATE) so the initial setTimeOfDay→applyFog can read fog
 let _baseFogDen=0.0065;
 function applyFog(){
   const f=clamp((settings&&settings.fog!=null)?settings.fog:0.5,0,1);
@@ -1246,11 +1246,11 @@ const Beam=(()=>{
   geo.translate(0,-8,0);
   const mat=new THREE.MeshBasicMaterial({color:0x9effd0,transparent:true,opacity:0.0,
     side:THREE.DoubleSide,depthWrite:false,blending:THREE.AdditiveBlending});
-  const cone=new THREE.Mesh(geo,mat); cone.position.y=-1.2; Saucer.group.add(cone);
+  const cone=new THREE.Mesh(geo,mat); cone.position.y=-1.2; cone.renderOrder=3; Saucer.group.add(cone);   // above the worn-path decal (1) + blob (2) so the additive beam washes the ground inside it (paths don't pop through)
   // inner core
   const core=new THREE.Mesh(new THREE.ConeGeometry(1.4,16,20,1,true),
     new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending}));
-  core.geometry.translate(0,-8,0); core.position.y=-1.2; Saucer.group.add(core);
+  core.geometry.translate(0,-8,0); core.position.y=-1.2; core.renderOrder=3; Saucer.group.add(core);
   return {cone,core,mat};
 })();
 // tractor-beam FX: stretch to the ground, and as you throttle (supercharge) widen + intensify with a
@@ -1460,7 +1460,7 @@ function makeFace(scale=1.4){
 /* ---- build a target (abductable) ---- */
 function buildTarget(kind, biome){
   const g=new THREE.Group();
-  let size=1, points=10, faceScale=1.4, faceY=1.6, faceX=0, color, label=kind;
+  let size=1, points=10, faceScale=1.4, faceY=1.6, faceX=0, color, label=kind, hasPassenger=false;
 
   const body=new THREE.Group(); g.add(body);
   const skin = ['#ffd9a8','#f0c088','#e8b878','#caa472','#8d5a3b'];
@@ -1566,6 +1566,9 @@ function buildTarget(kind, biome){
         const sign=box(0.34,0.18,0.22,'#111',1.12,-0.05,0);sign.material.emissive.set(0xffcf33);sign.material.emissiveIntensity=1;sign.userData.noEm=true;
         wheels([[-0.58,0.3,0.48],[0.58,0.3,0.48],[-0.58,0.3,-0.48],[0.58,0.3,-0.48]]);
         light('#fff',0.48,0.92,0.3,0xffffee);light('#fff',0.48,0.92,-0.3,0xffffee);
+        // ~45% of taxis carry a fare → a head visible in the cab; these count DOUBLE toward the quota
+        hasPassenger=Math.random()<0.45;
+        if(hasPassenger){ box(0.26,0.3,0.22,pick(['#ffd9a8','#e8b878','#caa472','#8d5a3b']),0.95,0.62,-0.02); }
         size=1.8;points=22;faceY=1.2;faceScale=0.95;break;
       case 'cart': box(1.0,0.4,0.7,'#8a5a2a',0.55); box(1.02,0.18,0.72,'#6a431f',0.78); cyl(0.06,0.06,0.7,'#6a431f',0.55,0.55,0).rotation.x=Math.PI/2;
         wheels([[-0.35,0.4,0.4],[-0.35,0.4,-0.4]],0.4,0.1,'#5a3a1a');
@@ -1591,7 +1594,7 @@ function buildTarget(kind, biome){
   face.userData.normal='normal';
   const category = isPerson?'person' : isVehicle?'vehicle'
      : (kind==='hut'||kind==='house'||kind==='palmhut')?'house':'animal';
-  g.userData={kind,size,points,face,beamed:false,absorb:0,baseScale:1,
+  g.userData={kind,size,points,face,beamed:false,absorb:0,baseScale:1, hasPassenger,
      wobble:rand(0,TAU), label, biome, alive:true, category,
      walker, isVehicle, speed:rand(7,11), faceY, groundY:0,
      legL:body.getObjectByName?body.getObjectByName('legL'):null,
@@ -2087,8 +2090,13 @@ function roadSurfaceY(cx,cz,nx,nz,w){
    camber/cup/bow and paints the surface; additive blending + radial vertex falloff = a soft light pool.
    verts are local to the lamp group origin (lx,lh,lz). depthTest stays on → buildings/humvee still occlude it. */
 function lampGlowDisc(lx,lz,lh,tipX,tipZ,hex){
-  const R=1.65, SEG=18, col=new THREE.Color(hex), verts=[], cols=[], idx=[];
-  const put=(wx,wz,b)=>{ verts.push(wx-lx, (heightAt(wx,wz)+0.05)-lh, wz-lz); cols.push(col.r*b,col.g*b,col.b*b); };
+  const R=1.65, SEG=22, col=new THREE.Color(hex), verts=[], cols=[], idx=[];
+  // fit ONE smoothed tilted plane to the road grade around the lamp, then lay the disc flat on it — so the pool drapes
+  // cleanly even on a slight grade/camber instead of folding on every micro-bump (which made the glow clip sharply)
+  const h0=heightAt(tipX,tipZ);
+  const gx=(heightAt(tipX+R,tipZ)-heightAt(tipX-R,tipZ))/(2*R);
+  const gz=(heightAt(tipX,tipZ+R)-heightAt(tipX,tipZ-R))/(2*R);
+  const put=(wx,wz,b)=>{ verts.push(wx-lx, (h0 + gx*(wx-tipX) + gz*(wz-tipZ) + 0.06)-lh, wz-lz); cols.push(col.r*b,col.g*b,col.b*b); };
   put(tipX,tipZ,1.0);                                                                                  // 0: bright centre
   for(let s=0;s<SEG;s++){ const a=s/SEG*TAU; put(tipX+Math.cos(a)*R*0.5, tipZ+Math.sin(a)*R*0.5, 0.55); }  // mid ring
   for(let s=0;s<SEG;s++){ const a=s/SEG*TAU; put(tipX+Math.cos(a)*R,     tipZ+Math.sin(a)*R,     0.0); }   // fade edge
@@ -2190,15 +2198,24 @@ function buildRoadRibbon(parent,a,b,width,others){
   if(_intersections.length){
     for(let i=0;i<=N;i++){
       for(const it of _intersections){ if(it.iy==null) continue;
-        const d=Math.hypot(pts[i].x-it.x, pts[i].z-it.z), R=ROAD_HALF+width*1.5;
+        const flat=it.flat!==false;
+        // hard-flatten core must cover the FULL ribbon overlap (≈ ROAD_HALF + the cross road's half-width) or one road's
+        // ramp sits above the other's flat core at the seam → a lip. Lift starts farther back so both decks rise together.
+        const CORE = ROAD_HALF + width;                                  // both roads forced perfectly coplanar across the whole '+'
+        const R = flat ? (ROAD_HALF+width*3.0) : (ROAD_HALF+width*3.5);   // longer, gentler ramp out from the level core
+        const d=Math.hypot(pts[i].x-it.x, pts[i].z-it.z);
         if(d<R){
-          // CORE of the '+': force BOTH roads to the exact same level → one clean flat grade, no shoulder of one road
-          // riding above the other (the floor is skipped here so inclines can't lift one side into a ridge)
-          if(d < ROAD_HALF*1.15) rys[i]=it.iy;
-          else { const s=1-d/R, w=s*s*(3-2*s); rys[i]=Math.max(lerp(rys[i], it.iy, w), heightAt(pts[i].x,pts[i].z)+0.22); }
+          // FLAT ground: a clean level plateau across the full crossing (floor skipped so no shoulder rides above the other).
+          // SLOPED ground: NO plateau — just a soft ramp toward the shared junction height so the '+' keeps its grade, no crinkle.
+          if(flat && d < CORE) rys[i]=it.iy;
+          else { const s=clamp((R-d)/(R-(flat?CORE:0)),0,1), w=s*s*(3-2*s)*(flat?1:0.7); rys[i]=Math.max(lerp(rys[i], it.iy, w), heightAt(pts[i].x,pts[i].z)+0.22); }
         }
       }
     }
+    // smooth the deck near every crossing to iron out crinkles where the ramps meet the approaches
+    for(let pass=0;pass<2;pass++){ const cp=rys.slice();
+      for(let i=1;i<N;i++){ let near=false; for(const it of _intersections){ if((pts[i].x-it.x)**2+(pts[i].z-it.z)**2 < (ROAD_HALF+width*3.5)**2){ near=true; break; } }
+        if(near) rys[i]=(cp[i-1]+cp[i]*2+cp[i+1])/4; } }
   }
   // pass 2: build the cross-section — road extends to railing edge, flat across, flush with road surface
   for(let i=0;i<=N;i++){
@@ -2234,13 +2251,8 @@ function buildRoadRibbon(parent,a,b,width,others){
     dir.set(pb.x-pa.x,0,pb.z-pa.z).normalize();
     const nx=-dir.z, nz=dir.x, ry=rys[i], thick=1.0;
     const deckOff=width+shoulder;
-    // cement side supports drop to meet the terrain (flush — no floating gap under a raised road), at least the deck
-    // thickness, capped so a cliff edge can't make an absurd wall
-    const blx=p.x+nx*deckOff, blz=p.z+nz*deckOff, brx=p.x-nx*deckOff, brz=p.z-nz*deckOff;
-    const byL=Math.min(ry-thick, Math.max(heightAt(blx,blz)-0.15, ry-4.0));
-    const byR=Math.min(ry-thick, Math.max(heightAt(brx,brz)-0.15, ry-4.0));
-    verts.push(blx,byL,blz);  // bottom-L
-    verts.push(brx,byR,brz);  // bottom-R
+    verts.push(p.x+nx*deckOff,ry-thick,p.z+nz*deckOff);  // bottom-L (flat slab — over-water spans stay clean, no long clipping sides)
+    verts.push(p.x-nx*deckOff,ry-thick,p.z-nz*deckOff);  // bottom-R
     uv.push(-0.5,i*0.4, 0.98,i*0.4);
     deckCnt+=2;
   }
@@ -2632,7 +2644,11 @@ function buildRoadsAndPower(){
   const _lineDeckY=(ln,p)=>{ const dx=ln.b.x-ln.a.x, dz=ln.b.z-ln.a.z, L=Math.hypot(dx,dz)||1; return roadSurfaceY(p.x,p.z,-dz/L,dx/L,roadW); };
   for(let i=0;i<lines.length;i++) for(let j=i+1;j<lines.length;j++){
     const ix=segIntersect(lines[i].a,lines[i].b,lines[j].a,lines[j].b);
-    if(ix){ ix.iy=Math.min(_lineDeckY(lines[i],ix), _lineDeckY(lines[j],ix)); _intersections.push(ix); } }
+    if(ix){ ix.iy=Math.min(_lineDeckY(lines[i],ix), _lineDeckY(lines[j],ix));
+      // only FLAT ground gets a hard level plateau; on a hill/slope the crossing keeps its grade (just a gentle ramp) to avoid crinkles
+      let mn=1e9,mx=-1e9; for(let a=0;a<8;a++){ const hh=heightAt(ix.x+Math.cos(a*0.785)*10, ix.z+Math.sin(a*0.785)*10); if(hh<mn)mn=hh; if(hh>mx)mx=hh; }
+      ix.flat=(mx-mn)<1.3;
+      _intersections.push(ix); } }
   lines.forEach((ln,li)=>{
     const others=lines.filter((_,k)=>k!==li);   // the other roads' segments — for baring dashes across this junction at any angle
     const pts=buildRoadRibbon(roadG,ln.a,ln.b,roadW,others);
@@ -2665,8 +2681,8 @@ function buildRoadsAndPower(){
         const armY=top-0.3, armHalf=1.2;
         const post=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.17,POLE_H,6),mat('#5a4632'));post.position.set(px,ph+POLE_H/2,pz);        post.castShadow=true;roadG.add(post);
         _ringBlockers.push({x:px,z:pz,r:0.35,top:ph+POLE_H,isDecor:true});
-        {const tabGeo=new THREE.BoxGeometry(0.8,0.3,0.8); tabGeo.rotateY(-Math.atan2(-nz,-nx));
-          const tab=new THREE.Mesh(tabGeo, mat('#9a958c',{r:0.9})); tab.position.set(px+nx*0.15, ph-0.05, pz+nz*0.15); tab.castShadow=true; roadG.add(tab);}
+        {const tabGeo=new THREE.BoxGeometry(0.8,1.4,0.8); tabGeo.rotateY(-Math.atan2(-nz,-nx));   // grey cement footing poured deep (≈ road-deck thickness), top flush at grade
+          const tab=new THREE.Mesh(tabGeo, mat('#9a958c',{r:0.9})); tab.position.set(px+nx*0.15, ph-0.6, pz+nz*0.15); tab.castShadow=true; roadG.add(tab);}
         // crossarm twisted 90° so it spans the wire-offset direction and the wires terminate on its tips
         const cross=new THREE.Mesh(new THREE.BoxGeometry(0.15,0.15,armHalf*2),mat('#4a3826'));cross.position.set(px,armY,pz);cross.rotation.y=Math.atan2(nx,nz);roadG.add(cross);
         // insulator nubs on the arm tips where the wires make contact
@@ -2741,8 +2757,8 @@ function buildRoadsAndPower(){
         const lampPost=new THREE.Group();
         lampPost.add(metalMesh);
         glowBalls.forEach(gb=>lampPost.add(gb));
-        {const tabGeo=new THREE.BoxGeometry(0.8,0.25,0.7); tabGeo.rotateY(-Math.atan2(-nz,-nx));
-          const tab=new THREE.Mesh(tabGeo, mat('#9a958c',{r:0.9})); tab.position.set(nx*0.15,-0.05,nz*0.15); tab.castShadow=true; lampPost.add(tab);}
+        {const tabGeo=new THREE.BoxGeometry(0.8,1.4,0.7); tabGeo.rotateY(-Math.atan2(-nz,-nx));   // grey cement footing poured deep (≈ road-deck thickness), top flush at grade
+          const tab=new THREE.Mesh(tabGeo, mat('#9a958c',{r:0.9})); tab.position.set(nx*0.15,-0.6,nz*0.15); tab.castShadow=true; lampPost.add(tab);}
         lampPost.position.set(lx, lh, lz);
         roadG.add(lampPost);
         _ringBlockers.push({x:lx,z:lz,r:0.35,top:lh+postH,isDecor:true});
@@ -2985,7 +3001,7 @@ function centerSettings(){
   const sv=_savedSettings||{}, num=(v,def)=>typeof v==='number'?v:def;
   const vM=num(sv.volMaster,0.3), vU=num(sv.volMusic,0.3), sh=num(sv.shake,0.75), sw=num(sv.sway,0.75), mb=num(sv.mblur,1), iy=!!sv.invertY;
   // fog defaults to the middle; convert an old "drawDist" save (inverse axis) so existing players keep their look
-  const fg=typeof sv.fog==='number'?sv.fog:(typeof sv.drawDist==='number'?clamp(1-sv.drawDist,0,1):0.5);
+  const fg=typeof sv.fog==='number'?sv.fog:(typeof sv.drawDist==='number'?clamp(1-sv.drawDist,0,1):0.2);
   const set=(id,v)=>{ const el=$('#'+id); if(el) el.value=v; };
   set('volMaster',vM); set('volMusic',vU); set('shakeAmt',sh); set('swayAmt',sw); set('mblurAmt',mb); set('fog',fg);
   settings.shake=sh; settings.sway=sw; settings.mblur=mb; settings.fog=fg; settings.invertY=iy;
@@ -3082,7 +3098,8 @@ function findEmptySpot(minR=15){
 // texture — NOT thousands of instanced quads). Routes are stroked into a CanvasTexture, then a single grid draped on the
 // terrain shows it where painted; transparent everywhere else.
 let _wornTex=null;
-function buildWornPaths(routes){
+function buildWornPaths(routes, opts={}){
+  const hotspotsOnly=!!opts.hotspotsOnly;   // TOWNSHIP: only the trampled hotspots (no connecting trail lines); VILLAGE: full trail lines
   if(_wornTex){ _wornTex.dispose(); _wornTex=null; }
   if(!routes||!routes.length) return;
   // bounding box of all on-land route points (+pad) — the decal only covers the travelled area, not the whole map
@@ -3110,12 +3127,16 @@ function buildWornPaths(routes){
   const stamp=(x,z,radU,soft)=>{ const X=toX(x),Z=toZ(z),R=Math.max(2,radU*uPP);
     const grd=mg.createRadialGradient(X,Z,0,X,Z,R); grd.addColorStop(0,'#fff'); grd.addColorStop(clamp(soft,0.05,0.92),'#fff'); grd.addColorStop(1,'#000');   // solid core → feathered rim
     mg.fillStyle=grd; mg.beginPath(); mg.arc(X,Z,R,0,Math.PI*2); mg.fill(); };
-  // a walking trail bends toward the LOWER ground between two stops (gentle terrain-following, like the roads do)
+  // a walking trail bends toward the LOWER ground between two stops AND steers around water (walkers keep to the land)
   function lowPath(a,b){ const dx=b.x-a.x,dz=b.z-a.z,L=Math.hypot(dx,dz)||1, nx=-dz/L,nz=dx/L, N=Math.max(2,Math.round(L/4)), pts=[];
     for(let i=0;i<=N;i++){ const t=i/N; pts.push({x:a.x+dx*t, z:a.z+dz*t}); }
-    for(let pass=0;pass<2;pass++){ const cp=pts.map(p=>({x:p.x,z:p.z}));
+    for(let pass=0;pass<3;pass++){ const cp=pts.map(p=>({x:p.x,z:p.z}));
       for(let i=1;i<N;i++){ const hL=heightAt(cp[i].x+nx*6,cp[i].z+nz*6), hR=heightAt(cp[i].x-nx*6,cp[i].z-nz*6);
-        const nudge=clamp((hR-hL)*0.6,-5,5);                                   // slide toward the lower side → curves with the terrain
+        let nudge=clamp((hR-hL)*0.6,-5,5);                                     // slide toward the lower side → curves with the terrain
+        // water avoidance: if a side (or the point itself) is wet, push hard toward the dry side so the trail rounds the shore
+        const wetL=isWater(cp[i].x+nx*5,cp[i].z+nz*5), wetR=isWater(cp[i].x-nx*5,cp[i].z-nz*5), wetC=isWater(cp[i].x,cp[i].z);
+        if(wetC){ nudge += wetL&&!wetR ? -9 : wetR&&!wetL ? 9 : (heightAt(cp[i].x-nx*8,cp[i].z-nz*8)>heightAt(cp[i].x+nx*8,cp[i].z+nz*8)?9:-9); }
+        else if(wetL&&!wetR){ nudge -= 6; } else if(wetR&&!wetL){ nudge += 6; }
         pts[i].x=lerp(cp[i].x, cp[i].x+nx*nudge, 0.5); pts[i].z=lerp(cp[i].z, cp[i].z+nz*nudge, 0.5); } }
     return pts; }
   const TRAILW=2.0;        // walking-trail width ≈ the stop-blob width (no longer skinny)
@@ -3128,21 +3149,25 @@ function buildWornPaths(routes){
     for(const pt of wps){ if(!onLand(pt.x,pt.z)) continue; const ni=nodeAt(pt.x,pt.z);
       if(prev!==-1&&prev!==ni){ const k=prev<ni?prev+'_'+ni:ni+'_'+prev; if(!eKey.has(k)){ eKey.add(k); edges.push([prev,ni]); } } prev=ni; } }
   for(const e of edges){ nodes[e[0]].deg++; nodes[e[1]].deg++; }
-  // STOPS/HUBS: a pad at each node — lone endpoints (deg≤1) get the +50% bulb; busy junctions (deg≥3) get a larger trampled hub
+  // STOPS/HUBS: a pad at each node. In hotspotsOnly mode (TOWNSHIP) only the trampled patches at buildings/roads/
+  // intersections are drawn (no out-in-the-open endpoint bulbs); full mode (VILLAGE) also bulbs the lone endpoints.
   for(const n of nodes){ if(!onLand(n.x,n.z)) continue; const hp=hotspot(n.x,n.z);
+    if(hotspotsOnly){ if(hp>0.12) stamp(n.x,n.z, 2.2+hp*4.2, 0.5); continue; }
     const base = n.deg<=1 ? 4.2 : (n.deg>=3 ? 2.8+(n.deg-2)*0.5 : 2.4);
     stamp(n.x,n.z, Math.min(base,5.5)+hp*4.2, 0.5); }
-  // TRAILS: each unique edge drawn ONCE as a curved, low-ground-hugging band at the blob width
-  for(const e of edges){ const A=nodes[e[0]], B=nodes[e[1]]; if(Math.hypot(B.x-A.x,B.z-A.z)<0.4) continue;
-    const cps=lowPath(A,B);
-    for(let s=0;s<cps.length-1;s++){ const a=cps[s],b=cps[s+1], dx=b.x-a.x,dz=b.z-a.z,L=Math.hypot(dx,dz)||1, nx=-dz/L,nz=dx/L, steps=Math.max(1,Math.round(L/0.7));
-      for(let k=0;k<=steps;k++){ const t=k/steps, wob=rand(-0.25,0.25);
-        const x=a.x+dx*t+nx*wob, z=a.z+dz*t+nz*wob; if(!onLand(x,z)) continue;
-        stamp(x,z,(TRAILW+rand(-0.15,0.3))+hotspot(x,z)*2.6, 0.5+rand(0,0.2)); } } }
-  // trampled blob where two trunks cross WITHOUT sharing a node
-  if(typeof segIntersect==='function') for(let i=0;i<edges.length;i++) for(let j=i+1;j<edges.length;j++){
-    if(edges[i][0]===edges[j][0]||edges[i][0]===edges[j][1]||edges[i][1]===edges[j][0]||edges[i][1]===edges[j][1]) continue;
-    const ix=segIntersect(nodes[edges[i][0]],nodes[edges[i][1]],nodes[edges[j][0]],nodes[edges[j][1]]); if(ix&&onLand(ix.x,ix.z)) stamp(ix.x,ix.z,2.7+hotspot(ix.x,ix.z)*2.0,0.5); }
+  if(!hotspotsOnly){
+    // TRAILS: each unique edge drawn ONCE as a curved, low-ground-hugging band at the blob width (VILLAGE only)
+    for(const e of edges){ const A=nodes[e[0]], B=nodes[e[1]]; if(Math.hypot(B.x-A.x,B.z-A.z)<0.4) continue;
+      const cps=lowPath(A,B);
+      for(let s=0;s<cps.length-1;s++){ const a=cps[s],b=cps[s+1], dx=b.x-a.x,dz=b.z-a.z,L=Math.hypot(dx,dz)||1, nx=-dz/L,nz=dx/L, steps=Math.max(1,Math.round(L/0.7));
+        for(let k=0;k<=steps;k++){ const t=k/steps, wob=rand(-0.25,0.25);
+          const x=a.x+dx*t+nx*wob, z=a.z+dz*t+nz*wob; if(!onLand(x,z)) continue;
+          stamp(x,z,(TRAILW+rand(-0.15,0.3))+hotspot(x,z)*2.6, 0.5+rand(0,0.2)); } } }
+    // trampled blob where two trunks cross WITHOUT sharing a node
+    if(typeof segIntersect==='function') for(let i=0;i<edges.length;i++) for(let j=i+1;j<edges.length;j++){
+      if(edges[i][0]===edges[j][0]||edges[i][0]===edges[j][1]||edges[i][1]===edges[j][0]||edges[i][1]===edges[j][1]) continue;
+      const ix=segIntersect(nodes[edges[i][0]],nodes[edges[i][1]],nodes[edges[j][0]],nodes[edges[j][1]]); if(ix&&onLand(ix.x,ix.z)) stamp(ix.x,ix.z,2.7+hotspot(ix.x,ix.z)*2.0,0.5); }
+  }
   // CUT the worn cover off the TAR: erase coverage within the road ribbon so trails only run up against the road sides, never on top
   if(typeof _roadPaths!=='undefined' && _roadPaths.length){
     mg.globalCompositeOperation='source-over'; mg.strokeStyle='#000'; mg.lineCap='round'; mg.lineJoin='round'; mg.lineWidth=2*(ROAD_HALF+0.4)*uPP;
@@ -3358,7 +3383,7 @@ function genBiome(idx){
       if(Math.random()<0.4 && made<townies){ const ox=clamp(x+rand(-3,3),-WORLD,WORLD), oz=clamp(z+rand(-3,3),-WORLD,WORLD);  // a friend, sharing the route
         if(onLand(ox,oz)){ mkWanderer(ox,oz,wps); made++; } }
     }
-    buildWornPaths(routes);   // tan worn-dirt paths along the townsfolk routes
+    buildWornPaths(routes, {hotspotsOnly:true});   // TOWNSHIP: only the trampled hotspots (no trail lines)
     DBG.log('TOWNSHIP wanderers='+made+' (base townies='+townies+')');
   }
   // VILLAGE: worn footpaths from each hut/building out to the nearest road (villagers tread these)
@@ -3616,7 +3641,9 @@ function absorb(t){
   const ci=chasers.indexOf(t); if(ci>=0)chasers.splice(ci,1);
   if(U.category==='cop'){ Audio.sfx.bonus(); toast('🚔 '+U.label+' ABDUCTED!  +'+Math.round(pts)+' bonus','var(--warn)');
     Particles.burst(u,0xff2222,18,6,5); }
-  abducted++; updateQuota(); if(abducted>=quota) levelCleared();   // police now count toward the quota too
+  abducted += (U.hasPassenger?2:1);                                // a taxi carrying a fare counts double
+  if(U.hasPassenger){ toast('🚕 FARE + DRIVER!  ×2','var(--neon2)'); }
+  updateQuota(); if(abducted>=quota) levelCleared();   // police now count toward the quota too
 }
 
 /* ------------------------------------------------------------------ *
@@ -3687,8 +3714,11 @@ function updateCamera(dt,t){
   camera.lookAt(_look);
   // opaque blinder behind the aliens: keep it ONLY while the camera is still inside the enclosure sphere (centre ≈ shipLocal(0,0.95,0),
   // r=4.2), and cut it the instant the camera clips out — a BackSide sphere seen from outside renders as a filled "cone" blob, so this
-  // guarantees we never catch it. Tied to the camera's real position (not camMode), so it vanishes exactly as the cam leaves the bubble.
-  Saucer.cockpitShell.visible = camera.position.distanceTo(shipLocal(0,0.95,0)) < 4.05;
+  // guarantees we never catch it. During the biome-ENTRY pan it must vanish the moment the camera starts moving (camMode lifts off 0),
+  // so we never glimpse the shell/glow cone from outside as the cam swings to the rear.
+  Saucer.cockpitShell.visible = (state===ST.TRANSITION)
+    ? (camMode < 0.03)
+    : (camera.position.distanceTo(shipLocal(0,0.95,0)) < 4.05);
 
   // sway
   const sway=settings.sway;
@@ -4814,7 +4844,7 @@ function updateFade(dt,T){
     // SETTLE: shake off the hit → balanced but stays gently WOBBLY (no spin) the whole way out
     s.rotation.x=lerp(s.rotation.x, Math.sin(T*1.1)*0.045, 1-Math.pow(0.06,dt));
     s.rotation.z=lerp(s.rotation.z, Math.sin(T*0.8)*0.05,  1-Math.pow(0.06,dt));
-    const ty=Math.atan2(_escDir.x,-_escDir.z);
+    const ty=Math.atan2(-_escDir.x,-_escDir.z);   // saucer forward is (0,0,-1) rotated by yaw → this makes the nose face _escDir (was atan2(+x,-z) = wrong way)
     let dy=((ty - s.rotation.y + Math.PI*3) % (Math.PI*2)) - Math.PI;   // shortest-path
     s.rotation.y += dy * (1-Math.pow(0.06,dt));                  // slow, controlled turn toward the long-way exit
     // the two aliens look at each other 3 distinct times while it turns & lifts (calm, not destroyed)
@@ -4858,6 +4888,7 @@ const rockets=[];
 const FBI_AMMO_MAX=16, FBI_RELOAD_TIME=3.0, FBI_SHOT_COOLDOWN=0.28;
 let _jamSpawned=false;  // crash scene persists across retries within a biome
 let fbiHits=0, fbiHitsNeeded=10, fbiTimer=0, fbiAbducted=0, fbiLoseAbduct=40, fbiAmmo=FBI_AMMO_MAX, fbiAmmoMax=FBI_AMMO_MAX, fbiReload=0, fbiCooldown=0;
+let _engRev=0;   // humvee engine sound level (held so it can rev DOWN on a defense loss/win while the rig is locked)
 let _abductT=0; let _alienLeanT=0; let _fbiIntroT=0; let _fbiBlendT=0; let _respawnAngle=0;   // >0 = the saucer is abducting your humvee between sets
 let _finalAbduct=false; let _departT=-1; const _escCamFrom=new THREE.Vector3();
 let _spaceWasDown=false, _padFireWasDown=false, spawnAccum=0, _defenseLocked=false;
@@ -4875,6 +4906,7 @@ let _debugTireT=0;  // tire diagnostic log timer
 let _rollBoost=0;   // temporary Y lift to roll over short obstacles
 let _strafeInput=0; // side-dash left(-1)/right(+1), zero when neutral
 let _manualReloadCooldown=0; // cooldown for manual single-rocket reload
+let _resumeLock=0;           // brief input lockout after un-pausing so the B used to resume doesn't also fire a reload
 let _humveeReverseT=0;   // active reverse-and-repath recovery timer
 let _manualDriveT=0;      // >0 = player was driving manually, brake before resuming auto-path
 let _boostCharge=0;      // ramps 0→1 when holding both strafe + forward, enables 2x top speed + 4th gear
@@ -5684,7 +5716,7 @@ function startDefense(){
       const pos=jamPos(off); const rdx=pos.dx, rdz=pos.dz, rl=Math.hypot(rdx,rdz)||1;
       const ang=k<2?0:rand(-0.35,0.35);
       v.position.set(pos.x-rdz/rl*1.4, pos.y, pos.z+rdx/rl*1.4);
-      v.rotation.y=Math.atan2(-rdz,-rdx)+ang;
+      v.rotation.y=Math.atan2(-rdz,rdx)+ang;     // headlights point UP the road toward the wreck (stopped on arrival)
       v.userData.groundY=pos.y; v.userData.traffic=true; v.userData.alive=true;
       targets.push(v); scene.add(v);
     }
@@ -5694,7 +5726,7 @@ function startDefense(){
       const off=k===0?52.5:70; const side=k===0?-2.8:2.8;
       const pos=jamPos(off); const rdx=pos.dx, rdz=pos.dz, rl=Math.hypot(rdx,rdz)||1;
       v.position.set(pos.x-rdz/rl*side, pos.y, pos.z+rdx/rl*side);
-      v.rotation.y=Math.atan2(-rdz,-rdx)+rand(-0.05,0.05);
+      v.rotation.y=Math.atan2(-rdz,rdx)+rand(-0.05,0.05);     // arriving units also face the wreck
       v.userData.groundY=pos.y; v.userData.chaser=false; v.userData.traffic=true; v.userData.alive=true;
       const ci=chasers.indexOf(v); if(ci>=0) chasers.splice(ci,1);
     }
@@ -5830,7 +5862,7 @@ function updateDeparture(dt,T){
 function updateDefense(dt,T){
   Audio.resume();   // mobile: keep audio context alive every frame
   if(_departT>=0){ updateDeparture(dt,T); updateFbiHud(); return; }
-  if(_defenseLocked) return;
+  if(_defenseLocked){ if(_engRev>0.002){ _engRev=lerp(_engRev,0,1-Math.pow(0.05,dt)); Audio.setHumveeEngine(_engRev); } return; }   // loss/win → engine revs down smoothly
   // FBI intro cinematic: cops ride in, camera pans 180 from headlights to behind humvee
   if(_fbiIntroT>0){
     _fbiIntroT-=dt;
@@ -5949,8 +5981,9 @@ function updateDefense(dt,T){
   _boostCharge=lerp(_boostCharge,boosting?1:0,1-Math.pow(0.001,dt));
   // manual single-rocket reload — R key or B button, plays random climbing tone
   if(_manualReloadCooldown>0) _manualReloadCooldown-=dt;
+  if(_resumeLock>0) _resumeLock-=dt;   // ignore the B that just un-paused so it doesn't fire a reload on the menu
   const wantReload=(Input.keys['KeyR']||(g&&g.buttons[1]&&g.buttons[1].pressed));
-  if(wantReload && _manualReloadCooldown<=0 && fbiAmmo<fbiAmmoMax && fbiReload<=0){
+  if(wantReload && _resumeLock<=0 && _manualReloadCooldown<=0 && fbiAmmo<fbiAmmoMax && fbiReload<=0){
     fbiAmmo++; _manualReloadCooldown=0.3; updateFbiHud();
     Audio.tone(330*Math.pow(2,randInt(0,15)/16),0.07,'square',0.14);
   }
@@ -5979,7 +6012,7 @@ function updateDefense(dt,T){
   saucerAI(dt,T);
   if(saucerHitT>0){ const k=saucerHitT*0.7; const s=Saucer.group;
     s.position.x+=rand(-k,k); s.position.y+=rand(-k,k); s.position.z+=rand(-k,k); s.rotation.z+=rand(-k,k)*0.35; }
-  humveeDrive(dt,T); humveeSit(dt); TireStreaks.update(dt); Audio.setHumveeEngine(_hspeed/36); updateChasers(dt); defenseSpawns(dt); updateRockets(dt,T);
+  humveeDrive(dt,T); humveeSit(dt); TireStreaks.update(dt); _engRev=_hspeed/36; Audio.setHumveeEngine(_engRev); updateChasers(dt); defenseSpawns(dt); updateRockets(dt,T);
   Shield.update(dt,T); updateAliens(dt); defenseCamera(dt,T);
 }
 // mouse aim + fire for the defense mode
@@ -6113,17 +6146,18 @@ function swapControls(fbi){ const s=$('#saucerCtrls'),f=$('#fbiCtrls'),t=$('#ctr
   if(t) t.textContent=fbi?'▣ GROUND PATROL':'▣ FLIGHT CONTROLS'; }
 function togglePause(){
   if(!$('#levels').classList.contains('hidden')){ closeLevels(); return; }
+  clearTimeout(_pauseFadeT);   // kill any pending fade callback so a fast re-toggle can't re-open the menu after we've left it
   if(state===ST.PLAY){ state=ST.PAUSE; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED';
     Audio.beamOn(false); $('#beamHint').style.opacity='0'; setCamTarget(0); markSaveDirty(); }
   else if(state===ST.DEFENSE){ state=ST.PAUSE; _wasDefense=true; $('#pauseTitle').textContent='PAUSED';
     // fade to black 1200ms → wait 800ms pitch black → fade in 1000ms + show humvee controls menu
     swapControls(true); fade(1,1200); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true);
-    setTimeout(()=>{ fade(0,1000); setCamTarget(0); $('#pause').classList.remove('hidden'); }, 2000);
+    _pauseFadeT=setTimeout(()=>{ if(state===ST.PAUSE){ fade(0,1000); setCamTarget(0); $('#pause').classList.remove('hidden'); } }, 2000);
     Audio.beamOn(false); $('#beamHint').style.display='none'; markSaveDirty(); try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){} }
-  else if(state===ST.PAUSE){ if(_wasDefense){ state=ST.DEFENSE; _wasDefense=false; _boostCharge=0; Audio.setAmbientActive(false); $('#pause').classList.add('hidden'); last=performance.now()/1000;
+  else if(state===ST.PAUSE){ if(_wasDefense){ state=ST.DEFENSE; _wasDefense=false; _boostCharge=0; _resumeLock=0.4; Audio.setAmbientActive(false); $('#pause').classList.add('hidden'); last=performance.now()/1000;
     // fade to black 1200ms → wait 800ms → fade in 1000ms back to humvee view
     Saucer.cockpitShell.visible=false; Saucer.holo.visible=false;
-    fade(1,1200); setTimeout(()=>{ fade(0,1000); setCamTarget(1); }, 2000);
+    fade(1,1200); _pauseFadeT=setTimeout(()=>{ if(state===ST.DEFENSE){ fade(0,1000); setCamTarget(1); } }, 2000);
     showCursor(false);
     try{ const pl=renderer.domElement.requestPointerLock&&renderer.domElement.requestPointerLock(); if(pl&&pl.catch)pl.catch(()=>{}); }catch(e){} }
     else { state=ST.PLAY; $('#pause').classList.add('hidden'); last=performance.now()/1000; setCamTarget(1); } }
@@ -6132,7 +6166,7 @@ function togglePause(){
 function autoPauseOnFocusLoss(){ if(state===ST.PLAY||state===ST.DEFENSE) togglePause(); }
 addEventListener('blur', autoPauseOnFocusLoss);
 document.addEventListener('visibilitychange', ()=>{ if(document.hidden) autoPauseOnFocusLoss(); });
-let _settingsFromMenu=false; let _wasDefense=false;
+let _settingsFromMenu=false; let _wasDefense=false; let _pauseFadeT=0;
 function closeSettingsToMenu(){ _settingsFromMenu=false; $('#pause').classList.add('hidden');
   $('#menu').classList.remove('hidden'); }   // gracefully return the menu
 $('#resumeBtn').onclick=()=>{ Audio.sfx.ui();
