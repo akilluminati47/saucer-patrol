@@ -5242,10 +5242,51 @@ function humveeSolidPush(pos,spd){
 function humveeTrample(pos){
   for(const t of targets){
     const u=t.userData;
-    if(!u.alive||u.beamed||u.tremble||u.traffic) continue;
-    if(!['farmer','townie','villager','islander','citizen','nomad'].includes(u.kind)) continue;
-    const dx=pos.x-t.position.x, dz=pos.z-t.position.z;
-    if(dx*dx+dz*dz<9){ u.fallen=true; u.tremble=true; u.chaseTimer=0; u.baseX=t.position.x; u.baseZ=t.position.z; u.groundY=u.groundY+0.7; Particles.burst(t.position.clone().setY(u.groundY),0xccaa88,6,1,1); }
+    if(!u.alive||u.beamed||u.tremble||u.traffic||u.knocked||u.fallen) continue;
+    if(!PERSON_KINDS.includes(u.kind)) continue;
+    const dx=t.position.x-pos.x, dz=t.position.z-pos.z;   // away from the humvee
+    if(dx*dx+dz*dz<9){
+      // KNOCKBACK: the person hops back/flips (scaled by impact), tumbles, lands laying sideways, then shrinks away
+      const spd=_hspeed||0, force=clamp(spd/26,0.25,1.5);
+      const al=Math.hypot(dx,dz)||1, ax=dx/al, az=dz/al;
+      const fw=(_hdir&&_hdir.lengthSq()>1e-4)?_hdir.clone().normalize():new THREE.Vector3(ax,0,az);   // bias along the rig's heading
+      const bx=ax*0.5+fw.x*0.85, bz=az*0.5+fw.z*0.85, bl=Math.hypot(bx,bz)||1;
+      u.knocked=true; u.klanded=false; u.kfadeT=0; u.chaseTimer=0;
+      u.kvel=new THREE.Vector3(bx/bl*(5+force*9), 4+force*7, bz/bl*(5+force*9));
+      u.kspin=new THREE.Vector3(rand(-1,1)*6*force, rand(-1,1)*3, rand(-1,1)*6*force);
+      Particles.burst(t.position.clone().setY(u.groundY+0.4),0xccaa88,8,2,2);
+      // slight impact felt by the humvee (small kick + rumble), scaled by speed
+      _rockVel=Math.max(_rockVel, spd*0.12); _rockT=0; vibrate(Math.min(1,spd/22)*0.5, Math.min(1,spd/30)*0.4, 70);
+    }
+  }
+}
+// knocked pedestrians: ballistic hop/flip → land laying flat → shrink away → despawn (+ replacement on fade). Runs in DEFENSE.
+function updateKnockedPeople(dt,T){
+  for(let i=targets.length-1;i>=0;i--){ const t=targets[i], u=t.userData; if(!u||!u.knocked||!u.alive) continue;
+    if(!u.klanded){
+      u.kvel.y-=26*dt;
+      t.position.x+=u.kvel.x*dt; t.position.y+=u.kvel.y*dt; t.position.z+=u.kvel.z*dt;
+      t.rotation.x+=u.kspin.x*dt; t.rotation.y+=u.kspin.y*dt; t.rotation.z+=u.kspin.z*dt;
+      const gy=heightAt(t.position.x,t.position.z);
+      if(t.position.y<=gy+0.15 && u.kvel.y<0){    // landed
+        u.klanded=true; t.position.y=gy+0.12; u.groundY=gy;
+        u._layRotX=(Math.random()<0.5?1:-1)*Math.PI/2; u._layRotZ=rand(-0.3,0.3); u._layYaw=rand(0,TAU);
+        u.kspin.multiplyScalar(0.3);
+        Particles.burst(t.position.clone().setY(gy+0.1),0xccaa88,7,2,1.6,2,3,-0.2);
+      }
+    } else {
+      // right to a flat laying pose (like the rig rights onto its tyres, but laid over), hold, then shrink + vanish
+      t.rotation.x=lerp(t.rotation.x,u._layRotX,1-Math.pow(0.002,dt));
+      t.rotation.z=lerp(t.rotation.z,u._layRotZ,1-Math.pow(0.002,dt));
+      t.rotation.y=lerp(t.rotation.y,u._layYaw,1-Math.pow(0.02,dt));
+      u.kfadeT+=dt;
+      if(u.kfadeT>0.7){ const s=clamp(1-(u.kfadeT-0.7)/0.5,0,1); t.scale.setScalar(s);
+        if(s<=0.02){ u.alive=false; scene.remove(t); targets.splice(i,1);
+          Particles.burst(t.position.clone().setY(u.groundY+0.1),0x9effff,6,2,1.5);
+          if(state===ST.DEFENSE) spawnDefensePerson();   // replacement spawns on fade
+        }
+      }
+    }
   }
 }
 function isWater(x,z){ return heightAt(x,z) < WATER_LEVEL+0.15; }                 // genuinely submerged
@@ -6120,7 +6161,7 @@ function updateDefense(dt,T){
   saucerAI(dt,T);
   if(saucerHitT>0){ const k=saucerHitT*0.7; const s=Saucer.group;
     s.position.x+=rand(-k,k); s.position.y+=rand(-k,k); s.position.z+=rand(-k,k); s.rotation.z+=rand(-k,k)*0.35; }
-  humveeDrive(dt,T); humveeSit(dt); TireStreaks.update(dt); _engRev=_hspeed/36; Audio.setHumveeEngine(_engRev); updateChasers(dt); defenseSpawns(dt); updateRockets(dt,T);
+  humveeDrive(dt,T); humveeSit(dt); TireStreaks.update(dt); _engRev=_hspeed/36; Audio.setHumveeEngine(_engRev); updateChasers(dt); defenseSpawns(dt); updateKnockedPeople(dt,T); updateRockets(dt,T);
   Shield.update(dt,T); updateAliens(dt); defenseCamera(dt,T);
 }
 // mouse aim + fire for the defense mode
@@ -6768,6 +6809,12 @@ if(new URLSearchParams(location.search).has('dbg')){
     get bigLevel(){return _bigLevel;}, get enforcer(){return _enforcer;}, get enforcerHits(){return _enforcerHits;},
     get reinforced(){return _reinforced;}, get enfRockets(){return _enfRockets.length;}, get enfAbductT(){return _enfAbductT;},
     hitEnforcer(n=1){ for(let i=0;i<n;i++) enforcerHitSaucer(); },
+    // knockback QA: place the nearest pedestrian beside the rig and trample it at speed
+    testKnock(){ let p=null; for(const t of targets){ const u=t.userData; if(PERSON_KINDS.includes(u.kind)&&u.alive&&!u.knocked){ p=t; break; } }
+      if(!p) return 'no person'; p.position.set(Humvee.group.position.x+1.6,p.position.y,Humvee.group.position.z); p.userData.groundY=heightAt(p.position.x,p.position.z);
+      const sv=_hspeed; _hspeed=24; humveeTrample(Humvee.group.position); _hspeed=sv; return p.userData.knocked?'knocked':'miss'; },
+    get knockedCount(){ let n=0; for(const t of targets){ if(t.userData.knocked&&t.userData.alive)n++; } return n; },
+    get peopleCount(){ let n=0; for(const t of targets){ if(t.userData.alive&&PERSON_KINDS.includes(t.userData.kind))n++; } return n; },
     // one-shot top-down render over (x,z); returns a PNG data URL captured before the game loop redraws
     topShot(x,z,h=130){ camera.position.set(x,h,z+0.001); camera.up.set(0,0,-1); camera.lookAt(x,0,z);
       camera.fov=55; camera.updateProjectionMatrix(); renderer.render(scene,camera);
