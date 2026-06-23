@@ -387,7 +387,7 @@
     <div class="tapPause">TAP TO PAUSE</div>
   </div>
   <div class="stat panel" id="fbiTimer" style="padding:8px 16px;text-align:right"><span class="sub">Ammo</span><span class="big glow" id="fbiTimerVal">16/16</span><div id="fbiReloadWrap"><div id="fbiReloadBar"></div></div></div>
-  <div id="fbiMsg">🚀 FBI COUNTER-STRIKE — down the saucer with rocket hits!</div>
+  <div id="fbiMsg">🚀 FBI COUNTER-STRIKE: down the saucer with rocket hits!</div>
 </div>
 
 <!-- HUD -->
@@ -1791,7 +1791,8 @@ function buildStructure(kind){
   const _bb=new THREE.Box3().setFromObject(g);                 // measure built height → collision top
   const dims=structDims(kind);
   _buildingFootprints.push({x:sp.x,z:sp.z,r:dims.r,top:_bb.max.y,base:sp.y,kind,
-    rotY:kind==='pyramid'?g.rotation.y+Math.PI/4:g.rotation.y,
+    rotY:g.rotation.y,   // pyramid base square is axis-aligned to the group (the mesh's own +π/4 already turns its corners to the diagonals); footprintDist handles it as a rotated box
+
     w:dims.w||0, d:dims.d||0, isBox:!!(dims.w&&dims.d)});
   scene.add(g); decor.push(g); g.userData.struct=true; g.userData.structKind=kind; return g;
 }
@@ -2116,7 +2117,7 @@ function lampGlowDisc(lx,lz,lh,tipX,tipZ,hex){
   mesh.renderOrder=1; return mesh;
 }
 /* ---- continuous graded road: flat level top + sloped shoulders down to the ground ---- */
-function buildRoadRibbon(parent,a,b,width,others,cutAgainst=[],polyUnits=-3){
+function buildRoadRibbon(parent,a,b,width,others,polyUnits=-3){
   const N=170; const pts=[];
   for(let i=0;i<=N;i++){ const t=i/N; pts.push(new THREE.Vector3(lerp(a.x,b.x,t),0,lerp(a.z,b.z,t))); }
   // terrain-following: nudge road path toward lower ground to avoid climbing hills
@@ -2261,12 +2262,10 @@ function buildRoadRibbon(parent,a,b,width,others,cutAgainst=[],polyUnits=-3){
     uv.push(-0.5,i*0.4, 0.98,i*0.4);
     deckCnt+=2;
   }
-  // road ribbon indices (fixed stride of 4 per point). Where this road overlaps a higher-priority road (cutAgainst),
-  // drop its top quads so the junction is ONE continuous surface — no coplanar overlap to z-fight, truly fused.
-  const _cutW=width+shoulder;   // the winning road's surface reaches ±this from its centreline → match the cut to it
+  // road ribbon indices (fixed stride of 4 per point). FULL surface — no triangles removed (cutting left gaps at angled
+  // junctions). Overlapping decks at a crossing are fused by a distinct per-road depth bias (polyUnits) so the coplanar
+  // surfaces don't z-fight: one road is biased a hair in front and cleanly wins every overlapping pixel.
   for(let i=0;i<N;i++){ const o=i*4;
-    if(cutAgainst.length){ const mx=(pts[i].x+pts[i+1].x)/2, mz=(pts[i].z+pts[i+1].z)/2;
-      if(cutAgainst.some(s=>distPointSeg(mx,mz,s.a,s.b) < _cutW)) continue; }   // covered by a higher-priority road → leave the hole, it fills it
     for(let k=0;k<3;k++){ const a0=o+k,b0=o+k+1,c0=o+4+k,d0=o+4+k+1; idx.push(a0,b0,c0, b0,d0,c0); }
   }
   // deck side walls + bottom face (archSpan[i] holds deck-vertex index within the deck block)
@@ -2316,8 +2315,10 @@ function buildRoadRibbon(parent,a,b,width,others,cutAgainst=[],polyUnits=-3){
     const mergedDash=new THREE.Mesh(mergeGeometries(dashGeos),
       mat('#ffe000',{e:0xffe000,ei:2.5,r:0.3}));
     mergedDash.material.fog=false; mergedDash.material.depthWrite=false;
-    mergedDash.material.polygonOffset=true; mergedDash.material.polygonOffsetFactor=-2; mergedDash.material.polygonOffsetUnits=-2;
-    mergedDash.renderOrder=1; mergedDash.userData.noEm=true;
+    // sit a hair in front of THIS road piece (more negative than its polyUnits) so the markings never sink under the tar at any
+    // grazing angle; depthTest stays on so buildings / the humvee still occlude them normally.
+    mergedDash.material.polygonOffset=true; mergedDash.material.polygonOffsetFactor=polyUnits-3; mergedDash.material.polygonOffsetUnits=polyUnits-3;
+    mergedDash.renderOrder=2; mergedDash.userData.noEm=true;
     parent.add(mergedDash);
   }
   // guard railings on the very outer edges of the road where it bridges over water —
@@ -2487,7 +2488,7 @@ function driveOnLand(px,pz,dx,dz,step){
 // push a flyer out of any building it overlaps (only below the roof) and cancel the inward velocity
 function footprintDist(px,pz,f){ // effective centre distance for circular hull + box collision
   const dx=px-f.x, dz=pz-f.z;
-  if(f.kind==='pyramid'){ const c=Math.cos(-f.rotY),s=Math.sin(-f.rotY); return Math.abs(dx*c-dz*s)+Math.abs(dx*s+dz*c); }
+  if(f.kind==='pyramid'){ const c=Math.cos(f.rotY),s=Math.sin(f.rotY); const lx=Math.abs(dx*c-dz*s), lz=Math.abs(dx*s+dz*c); return Math.max(lx,lz)*Math.SQRT2; }   // true square footprint on the base (cone+π/4 flips the handedness vs a box mesh, hence +rotY) — returns f.r exactly on the base edge, no 45° twist
   if(f.isBox){ const c=Math.cos(-f.rotY),s=Math.sin(-f.rotY); const lx=Math.abs(dx*c-dz*s), lz=Math.abs(dx*s+dz*c); return Math.max(lx-f.w/2,0)+Math.max(lz-f.d/2,0); }
   return Math.hypot(dx,dz); }
 function collideBuildings(pos,vel,radius){
@@ -2660,9 +2661,8 @@ function buildRoadsAndPower(){
       _intersections.push(ix); } }
   lines.forEach((ln,li)=>{
     const others=lines.filter((_,k)=>k!==li);   // the other roads' segments — for baring dashes across this junction at any angle
-    const cutAgainst=lines.filter((_,k)=>k<li); // yield this road's surface to earlier (higher-priority) roads so each junction is one fused slab
-    const polyUnits=-3-(lines.length-li);        // earlier roads render a hair in front → they win any thin seam where the cut meets their edge
-    const pts=buildRoadRibbon(roadG,ln.a,ln.b,roadW,others,cutAgainst,polyUnits);
+    const polyUnits=-3-li*0.6;                    // each road a distinct depth bias → overlapping decks at a crossing fuse cleanly (no z-fight) with full geometry (no gaps)
+    const pts=buildRoadRibbon(roadG,ln.a,ln.b,roadW,others,polyUnits);
     // store every 4th point as a road exclusion sample (dense enough, cheap enough)
     for(let i=0;i<pts.length;i+=2){ const pa=pts[Math.max(0,i-1)], pb=pts[Math.min(pts.length-1,i+1)]; const rdx=pb.x-pa.x, rdz=pb.z-pa.z, rl=Math.hypot(rdx,rdz)||1; _roadPts.push({x:pts[i].x,z:pts[i].z,nx:-rdz/rl,nz:rdx/rl}); }
     // drivable centerline for ambient traffic (downsampled, riding the road-top height)
@@ -5168,7 +5168,7 @@ function saucerAI(dt,T){
     const dx=t.position.x-s.position.x, dz=t.position.z-s.position.z; if(dx*dx+dz*dz<11*11){ anyInRange=true; break; } }
   if(!anyInRange && aiTarget){ const tp=aiTarget.position; const dx=tp.x-s.position.x, dz=tp.z-s.position.z; const dist=Math.hypot(dx,dz)||1;
     if(dist>5){ const spd=Math.min(20*moveMul,dist*1.6*moveMul); s.position.x+=dx/dist*spd*dt; s.position.z+=dz/dist*spd*dt; }
-    s.rotation.y=lerp(s.rotation.y, Math.atan2(dx,dz), 0.05); }
+    s.rotation.y=lerp(s.rotation.y, Math.atan2(-dx,-dz), 0.05); }   // eyes are on the saucer's forward (-Z) → face the way it travels (was atan2(dx,dz) = π backwards)
   if(glanceT>0){ s.position.x+=Math.sin(T*0.8)*6*dt; s.position.z+=Math.cos(T*0.65)*6*dt;   // distracted pilots → drift off target
     s.rotation.z+=Math.sin(T*1.3)*0.02; }
   s.position.x=clamp(s.position.x,-WORLD,WORLD); s.position.z=clamp(s.position.z,-WORLD,WORLD);
@@ -5273,8 +5273,8 @@ function humveeSolidPush(pos,spd){
 function humveeTrample(pos){
   for(const t of targets){
     const u=t.userData;
-    if(!u.alive||u.beamed||u.tremble||u.traffic||u.knocked||u.fallen) continue;
-    if(!PERSON_KINDS.includes(u.kind)) continue;
+    if(!u.alive||u.beamed||u.traffic||u.knocked) continue;   // shaking/laying/fishing folks CAN be run over (tremble/fallen no longer immune); only the already-knocked & beamed are skipped
+    if(!PERSON_KINDS.includes(u.kind) && u.kind!=='fisherman') continue;
     const dx=t.position.x-pos.x, dz=t.position.z-pos.z;   // away from the humvee
     if(dx*dx+dz*dz<9){
       // KNOCKBACK: the person hops back/flips (scaled by impact), tumbles, lands laying sideways, then shrinks away
@@ -6039,7 +6039,7 @@ function updateDeparture(dt,T){
     camera.position.lerp(_escCamPos,1-Math.pow(0.005,dt));
     s.rotation.x=lerp(s.rotation.x,Math.sin(T*1.1)*0.045,1-Math.pow(0.06,dt));
     s.rotation.z=lerp(s.rotation.z,Math.sin(T*0.8)*0.05,1-Math.pow(0.06,dt));
-    const ty=Math.atan2(_escDir.x,-_escDir.z);
+    const ty=Math.atan2(-_escDir.x,-_escDir.z);   // eyes (forward -Z) face the exit heading → camera behind sees the BACK of the saucer, never the faces (matches the escape turn)
     let dy=((ty-s.rotation.y+Math.PI*3)%(Math.PI*2))-Math.PI;
     s.rotation.y+=dy*(1-Math.pow(0.06,dt));
     if((t>=2.4&&t-dt<2.4)||(t>=3.0&&t-dt<3.0)||(t>=3.6&&t-dt<3.6)) glanceT=0.6;
