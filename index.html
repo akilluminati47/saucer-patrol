@@ -780,6 +780,7 @@ const Audio = (()=> {
       tone(base*1.5,0.18,'sine',0.14, base*4,0.02);
       noise(0.14,0.12,1400);
     },
+    thud(f){ const k=clamp(f||0.5,0.15,1); tone(150-60*k,0.12,'triangle',0.10+0.16*k, 60); noise(0.09+0.05*k,0.10+0.12*k,420); },  // dull body-impact bump
     combo(n){ tone(520+n*70,0.10,'square',0.16, 800+n*90); },
     cleared(){
       const seq=[523,659,784,1046,1318];
@@ -1398,6 +1399,10 @@ function heightAt(x,z){
     let h=1.4-_oceanBase+Math.sin(x*0.035)*Math.cos(z*0.045)*0.6;
     for(const m of _islands){const dx=x-m.x,dz=z-m.z;h+=m.h*Math.exp(-(dx*dx+dz*dz)/(2*m.r*m.r));}
     if(h<WATER_LEVEL && h>WATER_LEVEL-2.5) h=WATER_LEVEL-(WATER_LEVEL-h)*1.5;
+    // roads everywhere: ride the bridge deck over the ocean too (the non-ocean path below does this; the early return here used to skip it → the rig sank to the seabed on the spans, worst at the deep map-edge ends)
+    if(typeof BIOMES!=='undefined' && curBiomeIdx!==undefined && onRoadDeck(x,z)){
+      const dy=roadDeckY(x,z); if(dy!==null) return dy;
+    }
     return h;
   }
   let h=1.4+Math.sin(x*0.035)*Math.cos(z*0.045)*1.3+Math.sin(x*0.11+z*0.07)*0.5;
@@ -1960,9 +1965,9 @@ let _cornSoilTex=null;
 function cornSoilTex(){   // light-yellow speckled tilled soil; squircle alpha so the plot reads as a rounded-square field
   if(_cornSoilTex) return _cornSoilTex;
   const c=document.createElement('canvas'); c.width=c.height=256; const x=c.getContext('2d');
-  x.fillStyle='#e6d98a'; x.fillRect(0,0,256,256);                                  // base light-yellow soil
+  x.fillStyle='#dec85a'; x.fillRect(0,0,256,256);                                  // base golden-yellow soil
   for(let i=0;i<2800;i++){ const lite=Math.random()<0.5;                            // speckle
-    x.fillStyle=lite?`rgba(247,238,176,${0.16+Math.random()*0.34})`:`rgba(198,176,92,${0.14+Math.random()*0.3})`;
+    x.fillStyle=lite?`rgba(244,224,128,${0.16+Math.random()*0.34})`:`rgba(186,156,62,${0.14+Math.random()*0.3})`;
     const s=0.6+Math.random()*3; x.fillRect(Math.random()*256,Math.random()*256,s,s); }
   const img=x.getImageData(0,0,256,256), d=img.data;                                // squircle alpha falloff
   for(let py=0;py<256;py++) for(let px=0;px<256;px++){
@@ -2845,7 +2850,7 @@ function enforcerHitSaucer(){
   Particles.burst(s,0xff7a2a,16,4,4); Particles.burst(s,0xffe08a,10,3,3);
   saucerHitT=Math.max(saucerHitT,0.55); addShake(0.7); vibrate(0.6*settings.shake,0.4*settings.shake,200);
   if(_enforcerHits>=ENFORCER_HITS_NEEDED){ startEnforcerAbduct(); }
-  else if(_enforcerHits===1) toast('🚨 ENFORCER HUMVEE — it\'s firing on us! ('+_enforcerHits+'/'+ENFORCER_HITS_NEEDED+')','#ff7a7a');
+  else if(_enforcerHits===1) toast('🚨 ENFORCER HUMVEE: it\'s firing on us! ('+_enforcerHits+'/'+ENFORCER_HITS_NEEDED+')','#ff7a7a');
   else if(_enforcerHits%6===0) toast('⚠ saucer hit '+_enforcerHits+'/'+ENFORCER_HITS_NEEDED,'var(--warn)');
 }
 function updateEnforcer(dt,T){
@@ -2856,7 +2861,7 @@ function updateEnforcer(dt,T){
       const s=Saucer.group.position, nr=BIOMES[curBiomeIdx].water?nearestRoadPoint(s.x,s.z):null;
       for(let i=0;i<4;i++) buildChaser(i<2?'police':'fbi', nr?{x:nr.p.x+rand(-4,4),z:nr.p.z+rand(-4,4)}:null);   // bigger cop group
       buildEnforcer(nr?{x:nr.p.x+rand(-3,3),z:nr.p.z+rand(-3,3)}:null);
-      Audio.sfx.siren(); toast('🚓 REINFORCEMENTS — an ENFORCER HUMVEE joins the chase!','#ff7a7a');
+      Audio.sfx.siren(); toast('🚓 REINFORCEMENTS: an ENFORCER HUMVEE joins the chase!','#ff7a7a');
     }
   }
   // enforcer fires rockets at the saucer when alive + in range
@@ -2905,7 +2910,7 @@ function updateEnforcerAbduct(dt,T){
     scene.remove(h); const ti=targets.indexOf(h); if(ti>=0)targets.splice(ti,1); const ci=chasers.indexOf(h); if(ci>=0)chasers.splice(ci,1); _enforcer=null;
     for(const r of _enfRockets){ if(r.m) scene.remove(r.m); } _enfRockets.length=0;
     Beam.mat.opacity=0; Beam.core.material.opacity=0; Saucer.beamLight.intensity=0; Audio.beamOn&&Audio.beamOn(false);
-    _enfAbductT=0; toast('🎯 ENFORCER ABDUCTED — biome secured!','var(--neon)');
+    _enfAbductT=0; toast('🎯 ENFORCER ABDUCTED: biome secured!','var(--neon)');
     levelCleared();
   }
 }
@@ -4203,7 +4208,7 @@ function frame(){
   const sp=Saucer.group.position;
   for(const t of targets){
     const u=t.userData;
-    if(!u.alive || u.beamed || u.chaser || u.returning) continue;   // returning = riding the beam back down (handled in updateReturning)
+    if(!u.alive || u.beamed || u.chaser || u.returning || u.knocked) continue;   // returning = riding the beam back down (handled in updateReturning); knocked = humvee-launched ragdoll (owned by updateKnockedPeople)
     if(u.traffic){ continue; }               // driven by updateTraffic, not the idle shuffle
     const gy=u.groundY||0;
     if(u.alarmOn){                            // a released vehicle, parked with its hazard/alarm lights on
@@ -4509,7 +4514,7 @@ function updatePlay(dt){
   // -------- POLICE / FBI PURSUIT --------
   if(quota>0 && !chasersSpawned && abducted>=quota*0.5){              // the heat arrives at the MIDDLE of every level
     chasersSpawned=true; Audio.sfx.siren();
-    toast('🚨 HEAT INCOMING — police & FBI on your tail!','#ff7a7a');
+    toast('🚨 HEAT INCOMING: police & FBI on your tail!','#ff7a7a');
     // on water biomes, spawn chasers on the nearest road instead of random ocean edges
     if(BIOMES[curBiomeIdx].water){
       const nr=nearestRoadPoint(s.position.x,s.position.z);
@@ -5012,6 +5017,7 @@ let _humveeGliding=false; // smooth height transition in progress
 let _rockT=0, _rockMag=0, _rockVel=0;  // suspension rocking oscillation
 let _debugTireT=0;  // tire diagnostic log timer
 let _rollBoost=0;   // temporary Y lift to roll over short obstacles
+let _pedKickT=0,_pedKickY=0,_pedKickPitch=0,_pedKickBack=0; const _PED_KICK_DUR=0.34;  // brief hop+nose-kick+backward recoil when the rig trample-hits a body (applied LAST in humveeSit so the sit-on-ground solve can't clobber it)
 let _strafeInput=0; // side-dash left(-1)/right(+1), zero when neutral
 let _manualReloadCooldown=0; // cooldown for manual single-rocket reload
 let _resumeLock=0;           // brief input lockout after un-pausing so the B used to resume doesn't also fire a reload
@@ -5274,8 +5280,14 @@ function humveeTrample(pos){
       u.kvel=new THREE.Vector3(bx/bl*(5+force*9), 4+force*7, bz/bl*(5+force*9));
       u.kspin=new THREE.Vector3(rand(-1,1)*6*force, rand(-1,1)*3, rand(-1,1)*6*force);
       Particles.burst(t.position.clone().setY(u.groundY+0.4),0xccaa88,8,2,2);
-      // slight impact felt by the humvee (small kick + rumble), scaled by speed
-      _rockVel=Math.max(_rockVel, spd*0.12); _rockT=0; vibrate(Math.min(1,spd/22)*0.5, Math.min(1,spd/30)*0.4, 70);
+      // impact felt by the humvee — a real kick hop + nose-dip + backward recoil + rumble + thud, scaled by speed
+      _pedKickT=_PED_KICK_DUR; _pedKickY=Math.max(_pedKickY,0.16+force*0.26); _pedKickPitch=Math.max(_pedKickPitch,0.07+force*0.12);
+      _pedKickBack=Math.max(_pedKickBack,0.18+force*0.3);                    // shoves the rig back a touch
+      _rockVel=Math.max(_rockVel, spd*0.22); _rockT=0;                       // suspension rumble
+      _hspeed=Math.max(0,_hspeed-(2.5+force*4));                             // brake hard so it doesn't ghost straight through
+      addShake(0.12+force*0.14);
+      Audio.sfx.thud&&Audio.sfx.thud(force/1.5);                            // dull body-impact bump
+      vibrate(Math.min(1,spd/18)*0.7, Math.min(1,spd/26)*0.55, 90);
     }
   }
 }
@@ -5286,6 +5298,19 @@ function updateKnockedPeople(dt,T){
       u.kvel.y-=26*dt;
       t.position.x+=u.kvel.x*dt; t.position.y+=u.kvel.y*dt; t.position.z+=u.kvel.z*dt;
       t.rotation.x+=u.kspin.x*dt; t.rotation.y+=u.kspin.y*dt; t.rotation.z+=u.kspin.z*dt;
+      // mid-flight: bounce off structures rather than clipping through them — a radial push-out + a weakened reflect
+      const PED_R=0.5;
+      const bounce=(nx,nz)=>{ const nl=Math.hypot(nx,nz)||1; const ux=nx/nl, uz=nz/nl;   // outward unit normal
+        const vn=u.kvel.x*ux+u.kvel.z*uz;                                                  // velocity into the wall
+        if(vn<0){ u.kvel.x-=1.5*vn*ux; u.kvel.z-=1.5*vn*uz; u.kvel.x*=0.5; u.kvel.z*=0.5; u.kvel.y*=0.6;  // reflect + shed energy
+          u.kspin.set(rand(-1,1)*4,rand(-1,1)*2,rand(-1,1)*4); Particles.burst(t.position.clone(),0xccaa88,5,1.5,1.2); } };
+      for(const f of _buildingFootprints){ if(t.position.y>f.top+0.5) continue;
+        const fd=footprintDist(t.position.x,t.position.z,f);
+        if(fd < PED_R){ const dx=t.position.x-f.x, dz=t.position.z-f.z, dl=Math.hypot(dx,dz)||1, push=PED_R-fd;
+          t.position.x+=dx/dl*push; t.position.z+=dz/dl*push; bounce(dx,dz); break; } }
+      for(const b of _ringBlockers){ if(b.isDecor||t.position.y>b.top+0.5) continue;
+        const dx=t.position.x-b.x, dz=t.position.z-b.z, dist=Math.hypot(dx,dz), minD=b.r+PED_R;
+        if(dist<minD&&dist>0.01){ t.position.x+=dx/dist*(minD-dist); t.position.z+=dz/dist*(minD-dist); bounce(dx,dz); break; } }
       const gy=heightAt(t.position.x,t.position.z);
       if(t.position.y<=gy+0.15 && u.kvel.y<0){    // landed
         u.klanded=true; t.position.y=gy+0.12; u.groundY=gy;
@@ -5476,6 +5501,12 @@ function humveeSit(dt){
       +' tilt(x,z)°=('+(h.rotation.x*57.3).toFixed(1)+','+(h.rotation.z*57.3).toFixed(1)+') wheelErr=['+errs.join(',')+'] max='+maxErr.toFixed(2)
       +' susp=['+W.map(w=>w.g.position.y.toFixed(2)).join(',')+'] camDist='+_humveeCamDist.toFixed(1)+' spd='+_hspeed.toFixed(0));
   }
+  // ped-impact bump — applied LAST so the sit-on-ground solve above can't flatten it: a quick hop + nose-dip + backward recoil as the rig rides over a body
+  if(_pedKickT>0){ _pedKickT-=dt*(1+(_boostCharge||0)*2.5); const k=clamp(_pedKickT/_PED_KICK_DUR,0,1), e=Math.sin(k*Math.PI);   // boosting → shrug the recoil off faster
+    h.position.y+=_pedKickY*e; h.rotateX(_pedKickPitch*e);   // local-space nose-dip on top of the ground tilt
+    const bk=_hdir.lengthSq()>1e-4?_hdir:null;               // shove back along the heading (kicks the rig back a touch)
+    if(bk){ const bl=bk.length(); h.position.x-=bk.x/bl*_pedKickBack*e; h.position.z-=bk.z/bl*_pedKickBack*e; }
+    if(_pedKickT<=0){ _pedKickY=0; _pedKickPitch=0; _pedKickBack=0; } }
 }
 function humveeDrive(dt,T){
   const h=Humvee.group, s=Saucer.group.position;
@@ -5930,13 +5961,13 @@ function endDefenseWin(){
   $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#hud').style.display='block';
   try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){}
   noteHighScore(); Audio.sfx.cleared(); Audio.sfx.launch();
-  toast('🎯 SAUCER DOWNED — '+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
+  toast('🎯 SAUCER DOWNED: '+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
   flyToNextBiome(true);   // the battered saucer hyperspeeds off during the fade-out
 }
 function endDefenseLose(msg){
   if(state!==ST.DEFENSE || _defenseLocked) return;
   _defenseLocked=true; _abductT=0; Humvee.group.scale.setScalar(1);
-  clearRockets(); Audio.alarmOn(false); toast('💥 '+msg+' — re-engaging','#ff7a7a'); Audio.sfx.siren(); fbiVibrate(1,1,400);
+  clearRockets(); Audio.alarmOn(false); toast('💥 '+msg+': re-engaging','#ff7a7a'); Audio.sfx.siren(); fbiVibrate(1,1,400);
   setTimeout(()=>{ startDefense(); }, 1600);     // retry on the same map (level unchanged)
 }
 function updateHumveeAbduct(dt,T){
@@ -5970,11 +6001,11 @@ function updateHumveeAbduct(dt,T){
       $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#hud').style.display='block';
       try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){}
       noteHighScore(); Audio.sfx.cleared(); Audio.sfx.launch();
-      toast('🎯 SAUCER DOWNED — '+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
+      toast('🎯 SAUCER DOWNED: '+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
       saucerHitT=Math.max(saucerHitT,2.0);
     } else {
       Particles.burst(s.position.clone().setY(s.position.y-1.5),0x9effff,22,4,4);
-      fbiAmmo=fbiAmmoMax; fbiReload=0; stageHumvee(); fbiTimer=90; _abductT=0; toast('🚓 NEW UNIT DEPLOYED — continue!','var(--neon)');
+      fbiAmmo=fbiAmmoMax; fbiReload=0; stageHumvee(); fbiTimer=90; _abductT=0; toast('🚓 NEW UNIT DEPLOYED: continue!','var(--neon)');
     }
   }
 }
