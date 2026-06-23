@@ -2116,7 +2116,7 @@ function lampGlowDisc(lx,lz,lh,tipX,tipZ,hex){
   mesh.renderOrder=1; return mesh;
 }
 /* ---- continuous graded road: flat level top + sloped shoulders down to the ground ---- */
-function buildRoadRibbon(parent,a,b,width,others){
+function buildRoadRibbon(parent,a,b,width,others,cutAgainst=[],polyUnits=-3){
   const N=170; const pts=[];
   for(let i=0;i<=N;i++){ const t=i/N; pts.push(new THREE.Vector3(lerp(a.x,b.x,t),0,lerp(a.z,b.z,t))); }
   // terrain-following: nudge road path toward lower ground to avoid climbing hills
@@ -2261,8 +2261,12 @@ function buildRoadRibbon(parent,a,b,width,others){
     uv.push(-0.5,i*0.4, 0.98,i*0.4);
     deckCnt+=2;
   }
-  // road ribbon indices (unchanged — fixed stride of 4 per point)
+  // road ribbon indices (fixed stride of 4 per point). Where this road overlaps a higher-priority road (cutAgainst),
+  // drop its top quads so the junction is ONE continuous surface — no coplanar overlap to z-fight, truly fused.
+  const _cutW=width+shoulder;   // the winning road's surface reaches ±this from its centreline → match the cut to it
   for(let i=0;i<N;i++){ const o=i*4;
+    if(cutAgainst.length){ const mx=(pts[i].x+pts[i+1].x)/2, mz=(pts[i].z+pts[i+1].z)/2;
+      if(cutAgainst.some(s=>distPointSeg(mx,mz,s.a,s.b) < _cutW)) continue; }   // covered by a higher-priority road → leave the hole, it fills it
     for(let k=0;k<3;k++){ const a0=o+k,b0=o+k+1,c0=o+4+k,d0=o+4+k+1; idx.push(a0,b0,c0, b0,d0,c0); }
   }
   // deck side walls + bottom face (archSpan[i] holds deck-vertex index within the deck block)
@@ -2293,7 +2297,7 @@ function buildRoadRibbon(parent,a,b,width,others){
   g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   g.setIndex(idx); g.computeVertexNormals();
   const road=new THREE.Mesh(g,new THREE.MeshStandardMaterial({map:asphaltTex(),color:0x55555e,
-    roughness:0.95,metalness:0.04,emissive:0x223344,emissiveIntensity:0.12,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));
+    roughness:0.95,metalness:0.04,emissive:0x223344,emissiveIntensity:0.12,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:polyUnits,polygonOffsetUnits:polyUnits}));
   road.receiveShadow=true; parent.add(road);
   // dashed centre line — merged into one geometry, always visible
   const dashGeos=[];
@@ -2656,7 +2660,9 @@ function buildRoadsAndPower(){
       _intersections.push(ix); } }
   lines.forEach((ln,li)=>{
     const others=lines.filter((_,k)=>k!==li);   // the other roads' segments — for baring dashes across this junction at any angle
-    const pts=buildRoadRibbon(roadG,ln.a,ln.b,roadW,others);
+    const cutAgainst=lines.filter((_,k)=>k<li); // yield this road's surface to earlier (higher-priority) roads so each junction is one fused slab
+    const polyUnits=-3-(lines.length-li);        // earlier roads render a hair in front → they win any thin seam where the cut meets their edge
+    const pts=buildRoadRibbon(roadG,ln.a,ln.b,roadW,others,cutAgainst,polyUnits);
     // store every 4th point as a road exclusion sample (dense enough, cheap enough)
     for(let i=0;i<pts.length;i+=2){ const pa=pts[Math.max(0,i-1)], pb=pts[Math.min(pts.length-1,i+1)]; const rdx=pb.x-pa.x, rdz=pb.z-pa.z, rl=Math.hypot(rdx,rdz)||1; _roadPts.push({x:pts[i].x,z:pts[i].z,nx:-rdz/rl,nz:rdx/rl}); }
     // drivable centerline for ambient traffic (downsampled, riding the road-top height)
