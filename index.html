@@ -5214,6 +5214,25 @@ function freeSpot(minGap,atHouse){
 }
 function spawnDefensePerson(){ const B=BIOMES[curBiomeIdx]; const sp=freeSpot(3,true); if(!sp) return;
   const g=buildTarget(B.people,B); g.position.set(sp.x,sp.h,sp.z); g.userData.groundY=sp.h; g.userData.walker=false; }
+// spawn a replacement pedestrian OUT of the nearest building to (nx,nz) — beside it, on land, never on top of an existing person
+function spawnPedFromBuilding(nx,nz){
+  const B=BIOMES[curBiomeIdx];
+  const builds=decor.filter(d=>d.userData&&d.userData.struct);
+  if(!builds.length){ spawnDefensePerson(); return; }
+  builds.sort((a,b)=>((a.position.x-nx)**2+(a.position.z-nz)**2)-((b.position.x-nx)**2+(b.position.z-nz)**2));   // nearest first
+  const GAP=3;
+  for(let bi=0; bi<Math.min(builds.length,6); bi++){ const b=builds[bi];
+    for(let k=0;k<10;k++){ const a=rand(0,TAU), d=rand(3,6.5);
+      const x=clamp(b.position.x+Math.cos(a)*d,-WORLD,WORLD), z=clamp(b.position.z+Math.sin(a)*d,-WORLD,WORLD);
+      const h=heightAt(x,z); if(h<0.4||!onLand(x,z)) continue;
+      if(!footprintFree(x,z,1.0)) continue;                                   // not embedded in a building
+      let ok=true; for(const t of targets){ if(!t.userData.alive) continue; const dx=t.position.x-x,dz=t.position.z-z; if(dx*dx+dz*dz<GAP*GAP){ ok=false; break; } }  // clear of existing people
+      if(!ok) continue;
+      const g=buildTarget(B.people,B); g.position.set(x,h,z); g.userData.groundY=h; g.userData.walker=false; return;
+    }
+  }
+  spawnDefensePerson();   // every nearby building crowded → fall back to the generic spawn
+}
 function spawnDefenseCop(){ const sp=freeSpot(4,false); if(!sp) return;
   const g=buildChaser(Math.random()<0.5?'police':'fbi'); g.position.set(sp.x,sp.h,sp.z); g.userData.groundY=sp.h; }
 function defenseSpawns(dt){
@@ -5283,7 +5302,7 @@ function updateKnockedPeople(dt,T){
       if(u.kfadeT>0.7){ const s=clamp(1-(u.kfadeT-0.7)/0.5,0,1); t.scale.setScalar(s);
         if(s<=0.02){ u.alive=false; scene.remove(t); targets.splice(i,1);
           Particles.burst(t.position.clone().setY(u.groundY+0.1),0x9effff,6,2,1.5);
-          if(state===ST.DEFENSE) spawnDefensePerson();   // replacement spawns on fade
+          if(state===ST.DEFENSE) spawnPedFromBuilding(t.position.x,t.position.z);   // replacement walks out of the nearest building (never on top of someone)
         }
       }
     }
@@ -6815,6 +6834,12 @@ if(new URLSearchParams(location.search).has('dbg')){
       const sv=_hspeed; _hspeed=24; humveeTrample(Humvee.group.position); _hspeed=sv; return p.userData.knocked?'knocked':'miss'; },
     get knockedCount(){ let n=0; for(const t of targets){ if(t.userData.knocked&&t.userData.alive)n++; } return n; },
     get peopleCount(){ let n=0; for(const t of targets){ if(t.userData.alive&&PERSON_KINDS.includes(t.userData.kind))n++; } return n; },
+    // spawn a replacement near (nx,nz) and report: distance to nearest building + nearest existing person
+    testRepl(nx,nz){ const before=targets.length; spawnPedFromBuilding(nx,nz); if(targets.length<=before) return 'no spawn';
+      const g=targets[targets.length-1];
+      let bd=1e9; for(const d of decor){ if(d.userData&&d.userData.struct){ const q=(d.position.x-g.position.x)**2+(d.position.z-g.position.z)**2; if(q<bd)bd=q; } }
+      let pd=1e9; for(const t of targets){ if(t===g||!t.userData.alive||!PERSON_KINDS.includes(t.userData.kind)) continue; const q=(t.position.x-g.position.x)**2+(t.position.z-g.position.z)**2; if(q<pd)pd=q; }
+      return JSON.stringify({nearestBuilding:+Math.sqrt(bd).toFixed(2), nearestPerson:+Math.sqrt(pd).toFixed(2)}); },
     // one-shot top-down render over (x,z); returns a PNG data URL captured before the game loop redraws
     topShot(x,z,h=130){ camera.position.set(x,h,z+0.001); camera.up.set(0,0,-1); camera.lookAt(x,0,z);
       camera.fov=55; camera.updateProjectionMatrix(); renderer.render(scene,camera);
