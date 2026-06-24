@@ -1390,13 +1390,13 @@ const BIOMES=[
     structures:['house','shop'], vehicle:'car', animals:['dog','cat'],
     people:'townie', houseSmall:true, waterbed:0x3a4a3a, waterColor:0x3a5a5a, waterOpacity:0.55},
   {key:'VILLAGE', ground:0x5a7a36, accent:0x9bc057, sky:0x77a8d0, day:true,
-    structures:['hut','well'], vehicle:'cart', animals:['goat','chicken'],
+    structures:['hut','well'], vehicle:'cart', animals:['goat','chicken','dog'],
     people:'villager', houseSmall:true, waterbed:0x7a8a4a, waterColor:0x4a7a6a, waterOpacity:0.55},
   {key:'ISLES', ground:0x8a9a5a, accent:0x5a8a3a, sky:0x4a90c0, day:true,
-    structures:['palmhut','dock'], vehicle:'boat', animals:['crab','turtle'],
+    structures:['palmhut','dock'], vehicle:'boat', animals:['crab','crab','turtle'],
     people:'islander', houseSmall:true, water:true, waterbed:0xc8b890, waterColor:0x2f8f8a, waterOpacity:0.40},
   {key:'METROPOLIS', ground:0x33384a, accent:0x556080, sky:0x080b1c, day:false,
-    structures:['tower','tower2'], vehicle:'taxi', animals:['pigeon','rat'],
+    structures:['tower','tower2'], vehicle:'taxi', animals:['cat','rat'],
     people:'citizen', houseSmall:false, waterbed:0x2a3040, waterColor:0x2a3a4a, waterOpacity:0.75},
   {key:'PYRAMIDS', ground:0xd6b066, accent:0xe8c87e, sky:0x6a98c4, day:true,
     structures:['pyramid','obelisk'], vehicle:'chariot', animals:['camel','scarab'],
@@ -1531,8 +1531,18 @@ function buildTarget(kind, biome, forceMale){
       case 'turtle': const sh=sph(0.5,'#3f7d4f',0.4);sh.scale.set(1,0.6,1); sph(0.18,'#6fae5f',0.42,0.5,0);
         [[-0.32,0.26],[0.32,0.26],[-0.32,-0.26],[0.32,-0.26]].forEach(p=>cyl(0.08,0.08,0.16,'#5a9a4a',0.18,p[0],p[1]));
         size=1.0;points=14;faceY=0.62;faceScale=0.7;faceX=0.5;break;
-      case 'pigeon': sph(0.26,'#9aa6b4',0.4);sph(0.16,'#9aa6b4',0.55,0.2,0); box(0.06,0.06,0.04,'#f0a020',0.55,0.34,0);
-        size=0.6;points=10;faceY=0.66;faceScale=0.55;faceX=0.2;break;
+      case 'squirrel': {   // small flat-blocky squirrel (red or grey) with a curved, swirled (non-flat) tail
+        const red=Math.random()<0.5, fur=red?'#a5532a':'#8d9098', belly=red?'#ecd9b6':'#dadde2';
+        box(0.36,0.26,0.22,fur,0.24);                       // blocky body
+        box(0.22,0.18,0.16,belly,0.24,0.13,0);              // lighter chest/belly
+        box(0.22,0.22,0.2,fur,0.46,0.22,0);                 // blocky head
+        box(0.14,0.12,0.16,belly,0.42,0.34,0);              // muzzle
+        box(0.07,0.11,0.04,fur,0.62,0.2,0.08); box(0.07,0.11,0.04,fur,0.62,0.2,-0.08);   // ears
+        [-0.07,0.07].forEach(ex=>{ const e=box(0.05,0.05,0.05,'#0a0a0a',0.48,0.34,ex); e.userData.noEm=true; });   // eyes
+        [[-0.11,0.08],[0.11,0.08],[-0.11,-0.08],[0.11,-0.08]].forEach(p=>box(0.08,0.18,0.08,fur,0.09,p[0],p[1]));  // legs
+        const tail=new THREE.Mesh(new THREE.TorusGeometry(0.24,0.08,8,18,Math.PI*1.5),mat(fur));   // curved swirl tail (torus arc, curls up behind)
+        tail.position.set(-0.26,0.44,0); tail.rotation.z=-0.5; tail.castShadow=true; body.add(tail);
+        size=0.55;points=12;faceY=0.5;faceScale=0.5;faceX=0.22;break; }
       case 'rat': box(0.55,0.24,0.26,'#6a6a72',0.3); sph(0.16,'#7a7a82',0.34,0.34,0); cyl(0.02,0.02,0.5,'#d8a0a8',0.28,-0.5).rotation.z=Math.PI/2;
         size=0.6;points=10;faceY=0.5;faceScale=0.55;faceX=0.34;break;
       case 'camel': box(1.3,0.7,0.55,'#cda35e',0.95); sph(0.42,'#cda35e',1.25,-0.45,0);sph(0.42,'#cda35e',1.25,0.2,0); // humps
@@ -3396,6 +3406,10 @@ function genBiome(idx){
   // FARMLANDS: lay a lake-sized corn field beside a road + drop in its grazing crows (old corn/crows already disposed with decor above)
   _cornField=null; _crows.length=0;
   if(B.key==='FARMLANDS') buildCornField();
+  if(B.key==='FARMLANDS' && lakes.length){ const lk=lakes[0];   // one turtle paddling on the farmland lake
+    const a=rand(0,TAU), d=rand(0,lk.r*0.45), tx=lk.x+Math.cos(a)*d, tz=lk.z+Math.sin(a)*d;
+    const tg=buildTarget('turtle',B); tg.position.set(tx, Math.max(heightAt(tx,tz), WATER_LEVEL+0.05), tz);
+    tg.userData.groundY=tg.position.y; tg.userData.walker=false; }
   // pick saucer landing spot BEFORE targets spawn so they avoid it
   const saAng=rand(0,TAU), saDist=WORLD*rand(0.35,0.55);
   _saucerSpot={x:Math.cos(saAng)*saDist, z:Math.sin(saAng)*saDist};
@@ -3424,6 +3438,7 @@ function genBiome(idx){
   const nFol=Math.round((B.key==='METROPOLIS'?53:104)*objScale);
   const nRoadside=Math.round(nFol*0.3); const rcR=12; for(let i=0;i<nRoadside;i++) buildFoliage(pick(fol),rcR);
   const nBackyard=nFol-nRoadside; for(let i=0;i<nBackyard;i++) buildFoliage(pick(fol),18);
+  if(B.key==='VILLAGE'){ for(let i=0;i<12;i++){ const tr=buildFoliage('tree',18); if(tr){ tr.scale.multiplyScalar(rand(1.5,2.0)); tr.userData.collR*=1.75; } } }   // VILLAGE owns the tallest trees
   // PYRAMIDS: extra foliage along the river valley slopes
   if(B.key==='PYRAMIDS' && _riverPts.length>1){
     const riverFol=['bush','bush','cactus','cactus','rock'];
