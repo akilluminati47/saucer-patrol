@@ -1804,6 +1804,39 @@ function buildStructure(kind){
   scene.add(g); decor.push(g); g.userData.struct=true; g.userData.structKind=kind; return g;
 }
 
+/* ---- a graceful low-poly palm crown: fronds lift out of the boss, then arch and droop at the tips ---- */
+function buildPalmCrown(){
+  const crown=new THREE.Group();
+  const greens=['#46ad57','#3f9a4e','#358a45','#2f7d3e'];
+  const nFr=11;
+  for(let i=0;i<nFr;i++){
+    const a=i/nFr*TAU + rand(-0.08,0.08);
+    const col=greens[i%greens.length];
+    const len=rand(1.05,1.4), segN=3, segLen=len/segN;
+    const frond=new THREE.Group();
+    frond.rotation.y=a;
+    frond.rotation.z=rand(0.46,0.66);                 // initial lift up-and-out of the crown
+    let node=frond;
+    for(let s=0;s<segN;s++){
+      const pivot=new THREE.Group();
+      pivot.position.x = s===0?0:segLen;
+      if(s>0) pivot.rotation.z = -rand(0.5,0.66);      // each joint bends down → smooth arch into a drooping tip
+      node.add(pivot);
+      const w0=0.105*(1-s*0.27), w1=0.105*(1-(s+1)*0.27);
+      const seg=new THREE.Mesh(new THREE.CylinderGeometry(Math.max(w1,0.012),w0,segLen,4),mat(col));
+      seg.rotation.z=-Math.PI/2; seg.scale.z=0.26;     // lay the blade along the frond and flatten it into a leaf ribbon
+      seg.position.x=segLen/2; seg.castShadow=true;
+      pivot.add(seg); node=pivot;
+    }
+    crown.add(frond);
+  }
+  const boss=new THREE.Mesh(new THREE.SphereGeometry(0.16,8,8),mat('#6a4a2a')); boss.position.y=-0.02; crown.add(boss);
+  for(let c=0;c<3;c++){ const a=c/3*TAU+0.5;            // coconut cluster tucked under the fronds
+    const coco=new THREE.Mesh(new THREE.SphereGeometry(0.1,6,6),mat('#5a3d22'));
+    coco.position.set(Math.cos(a)*0.17,-0.15,Math.sin(a)*0.17); coco.castShadow=true; crown.add(coco); }
+  return crown;
+}
+
 /* ---- foliage: trees, bushes, palms, cactus, rocks ---- */
 function buildFoliage(kind,rc=8,pos){
   const g=new THREE.Group();
@@ -1812,12 +1845,7 @@ function buildFoliage(kind,rc=8,pos){
   switch(kind){
     case 'tree': trunk(0.22,1.6,'#6b4a2a'); blob(1.0,'#2f6b34',2.2); blob(0.7,'#357a3c',2.7,0.4,0.3); blob(0.6,'#2a5f30',2.4,-0.5,-0.2); break;
     case 'bush': blob(0.55,'#3a7a3e',0.5); blob(0.45,'#449a48',0.6,0.4,0.1); blob(0.4,'#357036',0.45,-0.35,0.25); break;
-    case 'palm': trunk(0.16,3.2,'#9a7a4a'); const top=new THREE.Group();top.position.y=3.2;
-      const nFr=7;
-      for(let i=0;i<nFr;i++){const a=i/nFr*TAU; const drop=Math.PI/2.4+(i%3-1)*0.15;
-        const fr=new THREE.Mesh(new THREE.ConeGeometry(0.16,1.5,4),mat('#3f8f4a'));
-        fr.position.set(Math.cos(a)*0.3,0.06,Math.sin(a)*0.3); fr.rotation.z=drop; fr.rotation.y=a; top.add(fr);}
-      const co=new THREE.Mesh(new THREE.SphereGeometry(0.22,10,10),mat('#6a4a2a'));co.position.y=3.12;g.add(co);g.add(top); break;
+    case 'palm': { trunk(0.16,3.2,'#9a7a4a'); const top=buildPalmCrown(); top.position.y=3.2; g.add(top); break; }
     case 'cactus': trunk(0.3,1.8,'#3f7d4a'); const a1=new THREE.Mesh(new THREE.CapsuleGeometry(0.16,0.5,4,8),mat('#3f7d4a'));a1.position.set(0.4,1.1,0);a1.rotation.z=-0.6;g.add(a1);
       const a2=new THREE.Mesh(new THREE.CapsuleGeometry(0.14,0.4,4,8),mat('#357040'));a2.position.set(-0.36,1.3,0);a2.rotation.z=0.7;g.add(a2); break;
     case 'rock': blob(rand(0.6,1.1),pick(['#8a857c','#9a948a','#766f66']),0.4); blob(0.5,'#807a70',0.3,0.6,0.3); break;
@@ -3559,6 +3587,9 @@ function genBiome(idx){
   const nFol=Math.round((B.key==='METROPOLIS'?53:104)*objScale);
   const nRoadside=Math.round(nFol*0.3); const rcR=12; for(let i=0;i<nRoadside;i++) buildFoliage(pick(fol),rcR);
   const nBackyard=nFol-nRoadside; for(let i=0;i<nBackyard;i++) buildFoliage(pick(fol),18);
+  if(B.key==='PYRAMIDS'){                                   // a few towering oasis palms among the dunes
+    for(let i=0;i<randInt(4,6);i++){ const pg=buildFoliage('palm',16);
+      if(pg){ const s=rand(1.9,2.7); pg.scale.setScalar(s); pg.userData.collR=0.3*s; } } }
   if(B.key==='VILLAGE'){ for(let i=0;i<12;i++){ const tr=buildFoliage('tree',18); if(tr){ tr.scale.multiplyScalar(rand(1.5,2.0)); tr.userData.collR*=1.75; } } }   // VILLAGE owns the tallest trees
   if(B.key==='VILLAGE') spawnVillageBirds();   // yellow mini birds + one blue, homing on the tree clusters
   // PYRAMIDS: extra foliage along the river valley slopes
@@ -3672,9 +3703,7 @@ function genBiome(idx){
         if(!onLand(px,pz)) continue;
         const ph=heightAt(px,pz); const pg=new THREE.Group();
         const tr=new THREE.Mesh(new THREE.CylinderGeometry(0.112,0.16,3.2,7),mat('#9a7a4a'));tr.position.y=1.6;tr.castShadow=true;pg.add(tr);
-        const tp=new THREE.Group();tp.position.y=3.2;
-        for(let i=0;i<6;i++){ const fr=new THREE.Mesh(new THREE.ConeGeometry(0.28,1.6,4),mat('#3f8f4a'));fr.position.set(Math.cos(i/6*TAU)*0.7,0.1,Math.sin(i/6*TAU)*0.7);fr.rotation.z=Math.PI/2.4;fr.rotation.y=i/6*TAU;tp.add(fr); }
-        const co=new THREE.Mesh(new THREE.SphereGeometry(0.2,8,8),mat('#7a5a2a'));co.position.y=3.1;pg.add(co);pg.add(tp);
+        const tp=buildPalmCrown();tp.position.y=3.2;pg.add(tp);
         pg.position.set(px,ph,pz);pg.rotation.y=rand(0,TAU);pg.scale.setScalar(rand(1.07,1.73));pg.userData.folKind='palm';pg.userData.collR=0.32*pg.scale.x;scene.add(pg);decor.push(pg);
       }
       // place 3 islanders: one sleeping under a tree, two facing the saucer
@@ -3911,6 +3940,7 @@ function levelCleared(){
   biomeSeen[curBiomeIdx]=(biomeSeen[curBiomeIdx]||0)+1;   // this biome scales up / advances weather next visit
   saveGame();
   state=ST.CLEAR; Audio.sfx.cleared(); Audio.beamOn(false);
+  Audio.setEngine(0);     // rev the engine back down — otherwise a boost-clear leaves the hum stuck revved-up through the cutscene
   setCamTarget(0);        // smooth swoop into the cockpit to watch the high-five
   highFiveT=0;
   // stats
