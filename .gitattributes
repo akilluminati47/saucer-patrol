@@ -1,0 +1,8 @@
+# Normalise line endings so a Windows editor (CRLF) and CLI tooling (LF) never
+# produce whole-file diffs or phantom merge conflicts. Git stores text as LF;
+# the working tree is checked out as CRLF on Windows.
+* text=auto eol=crlf
+
+# Binary assets — never convert their bytes.
+*.png binary
+*.ico binary
