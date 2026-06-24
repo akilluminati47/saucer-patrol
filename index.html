@@ -811,7 +811,7 @@ const Audio = (()=> {
 })();
 
 /* ------------------------------------------------------------------ *
- *  FACE TEXTURES — funny expressions on a sprite
+ *  FACE TEXTURES — beam-reaction expressions on a sprite (animals / vehicles / houses; people are eyes-only)
  * ------------------------------------------------------------------ */
 const FaceTex = (()=>{
   const cache={};
@@ -838,16 +838,16 @@ const FaceTex = (()=>{
         x.fillStyle='#FF5BD8'; x.beginPath(); x.ellipse(60,80,9,14,0.2,0,TAU); x.fill(); break;
       case 'scared':
         x.fillStyle='#0a0a14'; x.beginPath(); x.ellipse(64,74,16,18,0,0,TAU); x.fill();
-        x.fillStyle='#48E0FF'; x.beginPath(); x.ellipse(98,52,6,10,0,0,TAU); x.fill(); break;   // sweat
+        break;
       case 'happy':
         x.beginPath(); x.arc(64,58,26,0.08*Math.PI,0.92*Math.PI); x.stroke();
         x.fillStyle='#FF5BD8'; x.beginPath(); x.arc(64,60,22,0.18*Math.PI,0.82*Math.PI); x.fill(); break;
       case 'angry':
         x.beginPath(); x.moveTo(40,84); x.lineTo(52,74); x.lineTo(64,84); x.lineTo(76,74); x.lineTo(88,84); x.stroke();
-        x.strokeStyle='#d94e4e'; x.beginPath(); x.moveTo(96,40); x.lineTo(108,52); x.moveTo(108,40); x.lineTo(96,52); x.stroke(); break;
+        break;
       case 'dizzy':
         x.beginPath(); x.moveTo(44,72); x.quadraticCurveTo(58,84,72,72); x.quadraticCurveTo(86,60,98,72); x.stroke();
-        x.strokeStyle='#FFE066'; x.beginPath(); x.arc(64,46,12,0,1.7*Math.PI); x.stroke(); break;   // swirl star
+        break;
       case 'tongue':
         x.beginPath(); x.arc(64,62,22,0,Math.PI); x.stroke();
         x.fillStyle='#FF5BD8'; x.beginPath(); x.ellipse(64,84,11,16,0,0,TAU); x.fill();
@@ -857,7 +857,7 @@ const FaceTex = (()=>{
   }
   // pre-build
   ['normal','surprised','derp','scared','happy','angry','dizzy','tongue'].forEach(make);
-  return {make, funny:()=>pick(['surprised','derp','scared','dizzy','tongue','angry'])};
+  return {make, beamReaction:()=>pick(['surprised','derp','scared','dizzy','tongue','angry'])};
 })();
 
 /* ------------------------------------------------------------------ *
@@ -1491,9 +1491,11 @@ function buildTarget(kind, biome, forceMale){
     box(female?0.34:0.42,0.18,0.32,shirt,1.12);   // shoulders (women a touch narrower)
     if(female){ const skirt=new THREE.Mesh(new THREE.ConeGeometry(0.42,0.6,16),mat(shirt)); skirt.position.y=0.52; skirt.castShadow=true; body.add(skirt); }  // flared skirt over the hips
     // arms
-    const lal=cyl(0.07,0.07,0.55,sk,0.85,-0.3); lal.rotation.z=0.18; lal.name='armL';
-    const ral=cyl(0.07,0.07,0.55,sk,0.85, 0.3); ral.rotation.z=-0.18; ral.name='armR';
-    {const head=new THREE.Mesh(new THREE.SphereGeometry(0.27,30,22),mat(sk)); head.position.y=1.42; head.castShadow=true; body.add(head);}                           // head
+    const _mkArm=(side)=>{ const piv=new THREE.Group(); piv.position.set(0.24*side,1.12,0); body.add(piv);
+      const a=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,0.55,10),mat(sk)); a.position.y=-0.26; a.castShadow=true; piv.add(a);
+      piv.rotation.z=-0.18*side; piv.name=side<0?'armL':'armR'; return piv; };
+    _mkArm(-1); _mkArm(1);
+    {const head=new THREE.Mesh(new THREE.SphereGeometry(0.27,20,16),mat(sk,{flat:false})); head.position.y=1.42; head.castShadow=true; body.add(head);}                           // head
     cyl(0.05,0.05,0.14,sk,1.18);                  // neck
     // alien-style 3D eyes (the sprite faces are eyeless mouths): small black ovals + a faux-shine glint, human-small, on the forward (+z) face
     const _eyeMat=new THREE.MeshStandardMaterial({color:0x05060a,emissive:0x0a0e16,emissiveIntensity:0.2,roughness:0.25,metalness:0.35});
@@ -1506,16 +1508,16 @@ function buildTarget(kind, biome, forceMale){
       const headCol = female ? robeCol : pick(['#e6dab0','#d8c89a','#cdbd8e']);
       cyl(0.3,0.5,1.28,robeCol,0.62);                 // robe draping shoulders→ground over the whole body
       cyl(0.34,0.44,0.34,robeCol,1.12);               // shoulder mantle
-      const crown=new THREE.Mesh(new THREE.SphereGeometry(0.3,24,18,0,TAU,0,1.2),mat(headCol)); crown.position.y=1.47; crown.castShadow=true; body.add(crown);  // hijab crown, clear of the eyes
+      const crown=new THREE.Mesh(new THREE.SphereGeometry(0.3,18,14,0,TAU,0,1.2),mat(headCol,{flat:false})); crown.position.y=1.47; crown.castShadow=true; body.add(crown);  // hijab crown, clear of the eyes
       box(0.4,0.5,0.16,headCol,1.3,0,-0.16);          // head-covering fall down the nape
       box(0.12,0.4,0.2,headCol,1.34,-0.25,0.04); box(0.12,0.4,0.2,headCol,1.34,0.25,0.04);  // side frames hugging the cheeks
       if(female){ box(0.3,0.26,0.12,robeCol,1.33,0,0.17); }   // niqab veil over the lower face — eyes stay visible above it
     }
     // hat / hair flourish per biome
     if(kind==='farmer'){ const h=new THREE.Mesh(new THREE.ConeGeometry(0.42,0.16,14),mat('#caa05a')); h.position.y=1.6; body.add(h); cyl(0.42,0.42,0.04,'#b8924a',1.55);}
-    if(kind==='nomad' && !burka){ const h=new THREE.Mesh(new THREE.SphereGeometry(0.34,22,16,0,TAU,0,1.5),mat('#eed7a0')); h.position.y=1.5; body.add(h);}
-    if(kind==='citizen'){ if(Math.random()<0.25){   // 1-in-4 metropolis folk are hard-hatted construction workers
-        const dome=new THREE.Mesh(new THREE.SphereGeometry(0.26,22,16,0,TAU,0,Math.PI/2),mat('#f4c20a')); dome.position.y=1.57; dome.castShadow=true; body.add(dome);
+    if(kind==='nomad' && !burka){ const h=new THREE.Mesh(new THREE.SphereGeometry(0.34,18,12,0,TAU,0,1.5),mat('#eed7a0',{flat:false})); h.position.y=1.5; body.add(h);}
+    if(kind==='citizen' && !female){ if(Math.random()<0.25){   // 1-in-4 metropolis folk are hard-hatted construction workers
+        const dome=new THREE.Mesh(new THREE.SphereGeometry(0.26,18,12,0,TAU,0,Math.PI/2),mat('#f4c20a',{flat:false})); dome.position.y=1.57; dome.castShadow=true; body.add(dome);
         cyl(0.33,0.33,0.04,'#f4c20a',1.57); box(0.08,0.1,0.3,'#e0ad00',1.73);   // brim + centre ridge
       } else { box(0.34,0.16,0.34,'#222a3a',1.66); box(0.5,0.05,0.4,'#222a3a',1.58); } }   // otherwise a dark bowler/top hat
     if(kind==='villager'){ sph(0.29,'#6a4a2a',1.5); }
@@ -1523,7 +1525,7 @@ function buildTarget(kind, biome, forceMale){
     if(kind==='townie'){ box(0.4,0.08,0.36,pick(['#c0392b','#2980b9']),1.6); }
     if(female && !burka){   // shoulder-length hair from existing primitives: a crown cap (clear of the eyes) + a back fall + two face-framing locks
       const hairCol=pick(['#2a1a10','#4a2e18','#0f0f12','#6b4a26','#caa45a','#8a5a2a']);
-      const crown=new THREE.Mesh(new THREE.SphereGeometry(0.285,24,18,0,TAU,0,1.15),mat(hairCol)); crown.position.y=1.48; crown.castShadow=true; body.add(crown);
+      const crown=new THREE.Mesh(new THREE.SphereGeometry(0.285,18,14,0,TAU,0,1.15),mat(hairCol,{flat:false})); crown.position.y=1.48; crown.castShadow=true; body.add(crown);
       box(0.34,0.46,0.16,hairCol,1.3,0,-0.16);    // back fall down the nape
       box(0.1,0.34,0.12,hairCol,1.36,-0.23,0.02); box(0.1,0.34,0.12,hairCol,1.36,0.23,0.02);  // side locks framing the face
     }
@@ -1635,15 +1637,15 @@ function buildTarget(kind, biome, forceMale){
     }
   }
   // face
-  const face=makeFace(faceScale); face.position.set(faceX,faceY,0); g.add(face);
-  face.userData.normal='normal';
+  const face=isPerson?null:makeFace(faceScale); if(face){ face.position.set(faceX,faceY,0); g.add(face); face.userData.normal='normal'; }   // people are eyes-only (3D alien eyes) — no mouth/expression sprite
   const category = isPerson?'person' : isVehicle?'vehicle'
      : (kind==='hut'||kind==='house'||kind==='palmhut')?'house':'animal';
   g.userData={kind,size,points,face,beamed:false,absorb:0,baseScale:1, hasPassenger,
      wobble:rand(0,TAU), label, biome, alive:true, category,
      walker, isVehicle, speed:rand(7,11), faceY, groundY:0,
      legL:body.getObjectByName?body.getObjectByName('legL'):null,
-     legR:body.getObjectByName?body.getObjectByName('legR'):null};
+     legR:body.getObjectByName?body.getObjectByName('legR'):null,
+     armL:body.getObjectByName('armL'), armR:body.getObjectByName('armR')};
 
   // place
   if(kind==='boat' && biome.water){
@@ -4609,8 +4611,8 @@ function updatePlay(dt){
     if(active){
       beaming=true; u.beamed=true; u.returning=false;
       if(!u._startPos) u._startPos=t.position.clone();
-      if(!u._funnySet){ u._funnySet=true; u.face.material.map=FaceTex.make(FaceTex.funny());
-        u.face.material.needsUpdate=true; Audio.sfx.abduct(u.size); triggerBackPulse(u.category);
+      if(!u._beamReacted){ u._beamReacted=true; if(u.face){ u.face.material.map=FaceTex.make(FaceTex.beamReaction()); u.face.material.needsUpdate=true; }
+        Audio.sfx.abduct(u.size); triggerBackPulse(u.category);
         // fisherman: detach gear as side objects that tumble up independently
         const wp=t.position.clone();
         if(u._cooler){
@@ -4635,6 +4637,7 @@ function updatePlay(dt){
       const rate=(0.22/(0.6+u.size))*(1+supercharge*5.5);
       u.absorb=clamp(u.absorb+rate*dt,0,1);
       const e=easeInQuad(u.absorb); maxE=Math.max(maxE,e);
+      if(u.armL){ const ph=T*15+u.wobble; u.armL.rotation.z=1.5+Math.sin(ph)*0.6; u.armR.rotation.z=-1.5-Math.sin(ph)*0.6; }   // flail/wave arms while flashing in the beam
       t.position.lerpVectors(u._startPos, under, e);
       t.position.y=Math.max(t.position.y, heightAt(t.position.x,t.position.z));
       const shakeAdd=Math.sin(T*40+u.wobble)*0.05*(0.5+u.size)*(0.4+supercharge);
@@ -4656,13 +4659,14 @@ function updatePlay(dt){
       if(supercharge){ addShake(0.05*(0.5+u.size)); vibrate(0.3*settings.shake, 0.15*settings.shake, 80); if(Math.random()<0.4)Particles.burst(under,0xffffff,2,3,3); }
       if(u.absorb>=1) absorb(t);
     } else if(u.beamed){                      // left the beam → ride it back down to the surface (set-down)
-      u.beamed=false; u.returning=true; u._funnySet=false; u._startPos=null;
+      u.beamed=false; u.returning=true; u._beamReacted=false; u._startPos=null;
+      if(u.armL){ u.armL.rotation.z=0.18; u.armR.rotation.z=-0.18; }
       // remove fisherman side objects if released
       if(u._cooler){ scene.remove(u._cooler); u._cooler=null; }
       if(u._rod){ scene.remove(u._rod); u._rod=null; }
       if(u._bobber){ scene.remove(u._bobber); u._bobber=null; }
       u.relY=t.position.y; u.relScale=t.scale.x; u.relAbsorb=Math.max(u.absorb,0.001); u.groundY=heightAt(t.position.x,t.position.z);
-      if(u.face.material.map!==nm){ u.face.material.map=nm; u.face.material.needsUpdate=true; }
+      if(u.face && u.face.material.map!==nm){ u.face.material.map=nm; u.face.material.needsUpdate=true; }
     }
   }
   // the beam can fire over NOTHING (weakest), auto-engages a target (stable), and ramps to turbo when held over one.
