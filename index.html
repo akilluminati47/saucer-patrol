@@ -1531,18 +1531,19 @@ function buildTarget(kind, biome, forceMale){
       case 'turtle': const sh=sph(0.5,'#3f7d4f',0.4);sh.scale.set(1,0.6,1); sph(0.18,'#6fae5f',0.42,0.5,0);
         [[-0.32,0.26],[0.32,0.26],[-0.32,-0.26],[0.32,-0.26]].forEach(p=>cyl(0.08,0.08,0.16,'#5a9a4a',0.18,p[0],p[1]));
         size=1.0;points=14;faceY=0.62;faceScale=0.7;faceX=0.5;break;
-      case 'squirrel': {   // small flat-blocky squirrel (red or grey) with a curved, swirled (non-flat) tail
+      case 'squirrel': {   // small flat-blocky squirrel (red or grey); built facing +z so it runs the way it heads; curved bushy swirl tail
         const red=Math.random()<0.5, fur=red?'#a5532a':'#8d9098', belly=red?'#ecd9b6':'#dadde2';
-        box(0.36,0.26,0.22,fur,0.24);                       // blocky body
-        box(0.22,0.18,0.16,belly,0.24,0.13,0);              // lighter chest/belly
-        box(0.22,0.22,0.2,fur,0.46,0.22,0);                 // blocky head
-        box(0.14,0.12,0.16,belly,0.42,0.34,0);              // muzzle
-        box(0.07,0.11,0.04,fur,0.62,0.2,0.08); box(0.07,0.11,0.04,fur,0.62,0.2,-0.08);   // ears
-        [-0.07,0.07].forEach(ex=>{ const e=box(0.05,0.05,0.05,'#0a0a0a',0.48,0.34,ex); e.userData.noEm=true; });   // eyes
-        [[-0.11,0.08],[0.11,0.08],[-0.11,-0.08],[0.11,-0.08]].forEach(p=>box(0.08,0.18,0.08,fur,0.09,p[0],p[1]));  // legs
-        const tail=new THREE.Mesh(new THREE.TorusGeometry(0.24,0.08,8,18,Math.PI*1.5),mat(fur));   // curved swirl tail (torus arc, curls up behind)
-        tail.position.set(-0.26,0.44,0); tail.rotation.z=-0.5; tail.castShadow=true; body.add(tail);
-        size=0.55;points=12;faceY=0.5;faceScale=0.5;faceX=0.22;break; }
+        box(0.22,0.26,0.36,fur,0.24);                       // blocky body (long axis = forward +z)
+        box(0.16,0.18,0.22,belly,0.24,0,0.13);              // lighter chest/belly (front)
+        box(0.2,0.22,0.22,fur,0.46,0,0.22);                 // blocky head (forward +z)
+        box(0.14,0.12,0.14,belly,0.42,0,0.34);              // muzzle
+        box(0.05,0.12,0.06,fur,0.62,0.08,0.2); box(0.05,0.12,0.06,fur,0.62,-0.08,0.2);   // ears
+        [-0.07,0.07].forEach(ex=>{ const e=box(0.05,0.05,0.05,'#0a0a0a',0.48,ex,0.34); e.userData.noEm=true; });   // eyes
+        [[0.09,0.13],[-0.09,0.13],[0.09,-0.11],[-0.09,-0.11]].forEach(p=>box(0.08,0.18,0.08,fur,0.09,p[0],p[1]));  // legs
+        const tail=new THREE.Group(); tail.name='sqTail'; tail.position.set(0,0.12,-0.24); body.add(tail);   // base a smidge farther back + down
+        const curl=new THREE.Mesh(new THREE.TorusGeometry(0.2,0.1,10,20,Math.PI*1.7),mat(fur)); curl.rotation.y=Math.PI/2; curl.position.set(0,0.2,0); curl.castShadow=true; tail.add(curl);   // curl rises up behind
+        const fill=new THREE.Mesh(new THREE.CircleGeometry(0.21,16),new THREE.MeshStandardMaterial({color:new THREE.Color(fur),roughness:0.85,side:THREE.DoubleSide})); fill.rotation.y=Math.PI/2; fill.position.set(0,0.2,0); tail.add(fill);   // fill the swirl centre so it reads solid
+        size=0.55;points=12;faceY=0.5;faceScale=0.5;faceX=0;break; }
       case 'rat': box(0.55,0.24,0.26,'#6a6a72',0.3); sph(0.16,'#7a7a82',0.34,0.34,0); cyl(0.02,0.02,0.5,'#d8a0a8',0.28,-0.5).rotation.z=Math.PI/2;
         size=0.6;points=10;faceY=0.5;faceScale=0.55;faceX=0.34;break;
       case 'camel': box(1.3,0.7,0.55,'#cda35e',0.95); sph(0.42,'#cda35e',1.25,-0.45,0);sph(0.42,'#cda35e',1.25,0.2,0); // humps
@@ -1827,7 +1828,7 @@ function buildFoliage(kind,rc=8,pos){
   g.position.copy(sp).setY(sp.y-0.15);
   g.rotation.y=rand(0,TAU); g.scale.setScalar(rand(1.07,1.73));
   // tight ground-collision radius from the kind's base (trunk/body) scaled by this instance — not the high canopy bbox
-  const _folCollR={tree:0.42,bush:0.6,palm:0.36,cactus:0.5,rock:1.0}[kind]||0.5;
+  const _folCollR={tree:0.42,bush:0.6,palm:0.3,cactus:0.5,rock:1.0}[kind]||0.5;
   g.userData.folKind=kind; g.userData.collR=_folCollR*g.scale.x;
   scene.add(g); decor.push(g); return g;
 }
@@ -2141,12 +2142,12 @@ function buildPark(p){
   for(let i=0;i<3;i++) placeAt('rock');
 }
 function spawnSquirrels(p){
-  const n=randInt(6,9);
+  const n=randInt(3,6);
   for(let i=0;i<n;i++){
     let x=p.x, z=p.z;
     for(let t=0;t<16;t++){ const a=rand(0,TAU), rr=Math.sqrt(Math.random()), px=p.x+Math.cos(a)*p.hw*rr*0.9, pz=p.z+Math.sin(a)*p.hl*rr*0.9; if(onLand(px,pz)&&!onRoadDeck(px,pz)){ x=px; z=pz; break; } }
     const g=buildTarget('squirrel',BIOMES[curBiomeIdx]), h=heightAt(x,z); g.position.set(x,h,z);
-    const u=g.userData; u.groundY=h; u.walker=false; u.squirrel=true; u.park=p; u.runSpd=rand(9,12.5); u.walkSpd=rand(2.5,4.2); u.wanderT=rand(0,2); u.hopPhase=rand(0,TAU); u.wx=x; u.wz=z;
+    const u=g.userData; u.groundY=h; u.walker=false; u.squirrel=true; u.park=p; u.runSpd=rand(9,12.5); u.walkSpd=rand(2.5,4.2); u.wanderT=rand(0,2); u.hopPhase=rand(0,TAU); u.wx=x; u.wz=z; u.tail=g.getObjectByName('sqTail');
   }
 }
 function updateSquirrels(dt,T){
@@ -2171,8 +2172,10 @@ function updateSquirrels(dt,T){
     }
     if(spd>0){ t.position.x+=hx*spd*dt; t.position.z+=hz*spd*dt; t.rotation.y=Math.atan2(hx,hz);
       t.position.x=clamp(t.position.x,p.x-maxR*1.25,p.x+maxR*1.25); t.position.z=clamp(t.position.z,p.z-maxR*1.25,p.z+maxR*1.25);
-      u.groundY=heightAt(t.position.x,t.position.z); u.hopPhase+=dt*(fast?16:9); t.position.y=u.groundY+Math.abs(Math.sin(u.hopPhase))*(fast?0.28:0.16); }
-    else { u.hopPhase+=dt*4; t.position.y=u.groundY+Math.abs(Math.sin(u.hopPhase))*0.05; }   // idle twitch
+      u.groundY=heightAt(t.position.x,t.position.z); u.hopPhase+=dt*(fast?16:9); var hp=Math.abs(Math.sin(u.hopPhase));
+      t.position.y=u.groundY+hp*(fast?0.28:0.16); t.rotation.z=Math.sin(u.hopPhase)*(fast?0.16:0.1);   // rock with the steps
+      if(u.tail) u.tail.rotation.x=-0.15+hp*(fast?0.5:0.3); }                                          // tail bobs on each hop
+    else { u.hopPhase+=dt*4; var hpi=Math.abs(Math.sin(u.hopPhase)); t.position.y=u.groundY+hpi*0.05; t.rotation.z=lerp(t.rotation.z,0,0.12); if(u.tail) u.tail.rotation.x=-0.12+hpi*0.12; }   // idle twitch + gentle tail bob
   }
 }
 /* procedural black asphalt texture */
@@ -3663,7 +3666,7 @@ function genBiome(idx){
         const tp=new THREE.Group();tp.position.y=3.2;
         for(let i=0;i<6;i++){ const fr=new THREE.Mesh(new THREE.ConeGeometry(0.28,1.6,4),mat('#3f8f4a'));fr.position.set(Math.cos(i/6*TAU)*0.7,0.1,Math.sin(i/6*TAU)*0.7);fr.rotation.z=Math.PI/2.4;fr.rotation.y=i/6*TAU;tp.add(fr); }
         const co=new THREE.Mesh(new THREE.SphereGeometry(0.2,8,8),mat('#7a5a2a'));co.position.y=3.1;pg.add(co);pg.add(tp);
-        pg.position.set(px,ph,pz);pg.rotation.y=rand(0,TAU);pg.scale.setScalar(rand(1.07,1.73));pg.userData.folKind='palm';scene.add(pg);decor.push(pg);
+        pg.position.set(px,ph,pz);pg.rotation.y=rand(0,TAU);pg.scale.setScalar(rand(1.07,1.73));pg.userData.folKind='palm';pg.userData.collR=0.32*pg.scale.x;scene.add(pg);decor.push(pg);
       }
       // place 3 islanders: one sleeping under a tree, two facing the saucer
       for(let i=0;i<3;i++){
