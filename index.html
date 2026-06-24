@@ -1861,6 +1861,7 @@ function buildFoliage(kind,rc=8,pos){
   } else {
     sp=randomGroundPos(0.3,isIsles?8:9,rc);
     if(!sp) return null;
+    if(BIOMES[curBiomeIdx].key==='METROPOLIS' && !inPark(sp.x,sp.z)) return null;   // city greenery only ever lives in the central park
   }
   g.position.copy(sp).setY(sp.y-0.15);
   g.rotation.y=rand(0,TAU); g.scale.setScalar(rand(1.07,1.73));
@@ -2172,8 +2173,8 @@ function buildPark(p){
   buildParkGrass(p); buildParkSpikes(p);
   const placeAt=(kind,sc)=>{ for(let t=0;t<18;t++){ const a=rand(0,TAU), rr=Math.sqrt(Math.random()), x=p.x+Math.cos(a)*p.hw*rr*0.82, z=p.z+Math.sin(a)*p.hl*rr*0.82;
     const f=buildFoliage(kind,0,new THREE.Vector3(x,0,z)); if(f){ if(sc){ f.scale.multiplyScalar(sc); f.userData.collR*=sc; } return f; } } return null; };
-  for(let i=0;i<7;i++) placeAt('bush');
-  for(let i=0;i<4;i++) placeAt('tree');
+  for(let i=0;i<10;i++) placeAt('bush');   // the park is the city's only greenery → plant it fuller
+  for(let i=0;i<6;i++) placeAt('tree');
   const big=randInt(1,2); for(let i=0;i<big;i++) placeAt('tree', rand(1.8,2.3));   // one or two large trees
   placeAt('rock',2.0); placeAt('rock',2.0);                                        // two rocks at 2x size
   for(let i=0;i<3;i++) placeAt('rock');
@@ -3584,9 +3585,11 @@ function genBiome(idx){
   const foliageMap={FARMLANDS:['tree','bush','bush'],TOWNSHIP:['tree','bush'],VILLAGE:['tree','bush','bush'],
     ISLES:['palm','palm','rock','bush'],METROPOLIS:['tree','bush'],PYRAMIDS:['cactus','rock','rock']};
   const fol=foliageMap[B.key]||['tree','bush'];
-  const nFol=Math.round((B.key==='METROPOLIS'?53:104)*objScale);
-  const nRoadside=Math.round(nFol*0.3); const rcR=12; for(let i=0;i<nRoadside;i++) buildFoliage(pick(fol),rcR);
-  const nBackyard=nFol-nRoadside; for(let i=0;i<nBackyard;i++) buildFoliage(pick(fol),18);
+  if(B.key!=='METROPOLIS'){   // METROPOLIS greenery lives ONLY in the central park (planted by buildPark) — no street/backyard trees
+    const nFol=Math.round(104*objScale);
+    const nRoadside=Math.round(nFol*0.3); const rcR=12; for(let i=0;i<nRoadside;i++) buildFoliage(pick(fol),rcR);
+    const nBackyard=nFol-nRoadside; for(let i=0;i<nBackyard;i++) buildFoliage(pick(fol),18);
+  }
   if(B.key==='PYRAMIDS'){                                   // a few towering oasis palms among the dunes
     for(let i=0;i<randInt(4,6);i++){ const pg=buildFoliage('palm',16);
       if(pg){ const s=rand(1.9,2.7); pg.scale.setScalar(s); pg.userData.collR=0.3*s; } } }
