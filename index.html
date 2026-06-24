@@ -1550,9 +1550,18 @@ function buildTarget(kind, biome, forceMale){
         cyl(0.18,0.22,0.7,'#cda35e',1.5,0.7,0).rotation.z=-0.5; sph(0.26,'#cda35e',1.85,0.95,0); // neck+head
         [[-0.5,0.18],[0.5,0.18],[-0.5,-0.18],[0.5,-0.18]].forEach(p=>cyl(0.09,0.09,0.95,'#be9450',0.48,p[0],p[1]));
         size=1.7;points=20;faceY=2.0;faceScale=0.9;faceX=1.0;break;
-      case 'scarab': const sc2=sph(0.36,'#2f6f5f',0.32);sc2.scale.set(1,0.6,1.2); sph(0.14,'#3f8f6f',0.34,0.34,0);
-        cyl(0.02,0.02,0.2,'#1a1a1a',0.3,0.4,0.1).rotation.z=0.6;cyl(0.02,0.02,0.2,'#1a1a1a',0.3,0.4,-0.1).rotation.z=0.6;
-        size=0.7;points=12;faceY=0.6;faceScale=0.55;break;
+      case 'scarab': {   // refined Egyptian scarab beetle: metallic domed shell, elytra seam, gold clypeus head shield, 6 splayed legs
+        const shell='#1f7a5e', deep='#145340', gold='#cba63c', leg='#10362a';
+        // metallic+clearcoat shell so the sun gives it an iridescent sheen (no env map in the scene, so clearcoat carries the gloss)
+        const domeMat=new THREE.MeshPhysicalMaterial({color:new THREE.Color(shell), metalness:0.8, roughness:0.28, clearcoat:0.9, clearcoatRoughness:0.18, flatShading:false});
+        const dome=new THREE.Mesh(new THREE.SphereGeometry(0.4,18,12,0,TAU,0,Math.PI/2),domeMat); dome.scale.set(1,0.66,1.32); dome.position.y=0.16; dome.castShadow=true; body.add(dome);
+        box(0.72,0.05,0.96,deep,0.1);                        // flat belly slab underneath
+        { const seam=box(0.05,0.2,0.7,deep,0.3,0,-0.04); seam.material.metalness=0.8; seam.material.roughness=0.3; }   // metallic elytra seam down the back
+        { const shield=box(0.46,0.16,0.22,gold,0.22,0,0.46); shield.material.metalness=0.95; shield.material.roughness=0.22; }   // polished gold clypeus head shield (+z front)
+        [[-0.17,0.6],[0.17,0.6]].forEach(p=>{ const tt=box(0.14,0.1,0.1,gold,0.22,p[0],p[1]); tt.material.metalness=0.95; tt.material.roughness=0.22; });   // two front teeth (the scarab fan-notch)
+        [-0.2,0.2].forEach(ex=>{ const eb=box(0.07,0.07,0.08,'#0a0a0a',0.28,ex,0.42); eb.userData.noEm=true; });   // black box eyes
+        [-1,1].forEach(sd=>{ for(let i=0;i<3;i++){ const ln=i===0?0.42:0.32; const lg=box(ln,0.06,0.08,leg,0.1,sd*0.32,(i-1)*0.32+0.1); lg.rotation.z=sd*0.55; lg.rotation.y=sd*((i-1)*0.45+(i===0?0.5:0)); } });   // 6 splayed legs, front pair longer + reaching forward
+        size=0.7;points=13;faceY=0.5;faceScale=0.5;break; }
       /* ---------- vehicles ---------- */
       case 'tractor': isVehicle=true; box(1.0,0.55,0.85,'#3f8f3f',0.65,0.1,0); box(0.7,0.6,0.85,'#2f6f2f',1.15,0.35,0); // body+cab
         box(0.66,0.5,0.8,'#bfe8ff',1.18,0.35,0); box(0.5,0.25,0.5,'#1a1a1a',0.7,-0.55,0); // window+engine
