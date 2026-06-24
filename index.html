@@ -2950,6 +2950,24 @@ function updateEnforcerAbduct(dt,T){
   }
 }
 let chasersSpawned=false;
+let _copQueue=[], _copSpawnT=0;   // heat-wave units drained one-at-a-time so building their meshes + steering never stutters a single frame
+// pick a road's map-edge endpoint to stage a chaser at — prefers the side far from (sx,sz) with jitter so a wave arrives
+// from spread-out points at varied times. Falls back to nearest road (water) or a random map edge if no roads reach the edge.
+function farRoadEdge(sx,sz){
+  let best=null, bestScore=-1;
+  for(const rp of _roadPaths){ const ps=rp.pts; if(!ps||ps.length<2) continue;
+    for(const e of [ps[0], ps[ps.length-1]]){
+      if(Math.max(Math.abs(e.x),Math.abs(e.z)) < WORLD*0.6) continue;          // endpoint must actually reach the map's edge
+      const d=Math.hypot(e.x-sx,e.z-sz)*(0.7+Math.random()*0.6);               // far from the saucer, jittered for variety
+      if(d>bestScore){ bestScore=d; best=e; }
+    }
+  }
+  if(best) return {x:best.x, z:best.z};
+  if(BIOMES[curBiomeIdx].water){ const nr=nearestRoadPoint(sx,sz); if(nr) return {x:nr.p.x+rand(-3,3), z:nr.p.z+rand(-3,3)}; }
+  const edge=randInt(0,3), m=WORLD*0.85;
+  const p=[[rand(-m,m),-m],[rand(-m,m),m],[-m,rand(-m,m)],[m,rand(-m,m)]][edge];
+  return {x:p[0], z:p[1]};
+}
 // enforcer-humvee encounter (big levels): a 2nd heat wave brings an NPC humvee that rockets the saucer; the 24th hit
 // triggers an auto-abduct cutscene that counts the biome as CLEARED (an alternate win on big maps)
 let _bigLevel=false, _enforcer=null, _enforcerHits=0, _reinforced=false, _reinforceT=0, _enfAbductT=0;
@@ -3335,7 +3353,7 @@ function buildWornPaths(routes, opts={}){
 }
 function genBiome(idx){
   // clear old (remove AND dispose so the GPU memory is actually released)
-  targets.forEach(t=>{scene.remove(t); disposeObj(t);}); targets.length=0; chasers.length=0; chasersSpawned=false; _jamSpawned=false;
+  targets.forEach(t=>{scene.remove(t); disposeObj(t);}); targets.length=0; chasers.length=0; chasersSpawned=false; _copQueue.length=0; _copSpawnT=0; _jamSpawned=false;
   decor.forEach(d=>{scene.remove(d); disposeObj(d);}); decor.length=0; _fishes.forEach(f=>{scene.remove(f); disposeObj(f);}); _fishes.length=0;
   TireStreaks.clear();   // wipe leftover tyre marks from the previous biome
   _townKind=null;        // walker→taxi pickup is TOWNSHIP-only; re-enabled in that biome's block below
@@ -3374,7 +3392,7 @@ function genBiome(idx){
   const objScale =Math.min(3, 1.0+tier6*0.1);
   _mapMaxed = sizeScale>=1.999;
   _bigLevel = sizeScale>=1.5;   // ~half max size (≈ lvl 31+) → enables the enforcer-humvee reinforcement + alt win
-  WORLD=BASE_WORLD*sizeScale;
+  WORLD=BASE_WORLD*sizeScale*(B.key==='METROPOLIS'?0.7:1);   // METROPOLIS: a SMALLER, more compact city map (~49% of the area) — quota stays doubled, so it reads as a denser downtown rather than a sprawling one
   quota = Math.min(99, 15 + tier6*5);
   if(B.key==='METROPOLIS') quota = Math.min(99, quota*2);
   updateQuota();
@@ -4550,20 +4568,17 @@ function updatePlay(dt){
   if(quota>0 && !chasersSpawned && abducted>=quota*0.5){              // the heat arrives at the MIDDLE of every level
     chasersSpawned=true; Audio.sfx.siren();
     toast('🚨 HEAT INCOMING: police & FBI on your tail!','#ff7a7a');
-    // on water biomes, spawn chasers on the nearest road instead of random ocean edges
-    if(BIOMES[curBiomeIdx].water){
-      const nr=nearestRoadPoint(s.position.x,s.position.z);
-      const kinds=['police','police','police','fbi','fbi'];
-      kinds.forEach(k=>{
-        const sp= nr ? {x:nr.p.x+rand(-3,3),z:nr.p.z+rand(-3,3)} : null;
-        buildChaser(k,sp);
-      });
-    } else {
-      buildChaser('police'); buildChaser('police'); buildChaser('police'); buildChaser('fbi'); buildChaser('fbi');
-    }
+    // deploy the lead unit now, then trickle the rest in one-at-a-time from far road edges. Spreading each car's mesh
+    // build + path steering across frames kills the all-at-once spawn stutter, and the spread-out far-edge staging
+    // points (plus jittered timer) make the wave roll in from different directions at varied times.
+    const kinds=['police','police','police','fbi','fbi'];
+    buildChaser(kinds[0], farRoadEdge(s.position.x,s.position.z));
+    _copQueue=kinds.slice(1); _copSpawnT=rand(0.6,0.9);
     spawnPanicHumans();   // terrified humans pour out of buildings and tremble outside
     if(_bigLevel) _reinforceT=6;   // big level → a 2nd, heavier wave (incl. the enforcer humvee) rolls in shortly after
   }
+  // drain the queued heat-wave units, one per jittered timer tick — no single-frame spawn stutter, staggered arrivals
+  if(_copQueue.length){ _copSpawnT-=dt; if(_copSpawnT<=0){ buildChaser(_copQueue.shift(), farRoadEdge(s.position.x,s.position.z)); _copSpawnT=rand(0.55,0.95); } }
   updateChasers(dt);
   updateEnforcer(dt,T);   // big-level reinforcement wave + enforcer rockets/hit tracking
 
@@ -5206,15 +5221,15 @@ function saucerAI(dt,T){
   else s.position.y=lerp(s.position.y, abductY+Math.sin(T*0.9)*0.4, 1-Math.pow(0.01,dt));
   collideBuildings(s.position, null, SAUCER_R);                // AI saucer also respects building collision
   s.rotation.z=lerp(s.rotation.z, Math.sin(T*0.7)*0.06, 0.1);
-  // slow tractor on everything in range; if it catches a crowd, turbo until only one is left
+  // slow tractor on everything in range; if it catches a crowd (3+), turbo until the whole session is cleared
   const LOCK=12, under=s.position.clone(); under.y-=1.2; let beaming=false, beamLoad=0;
   const aiLow=(s.position.y-gy)<16;                            // only abduct once low enough (no levitating while descending)
   for(const t of targets){ const u=t.userData; if(!u.alive) continue;
     const dx=t.position.x-s.position.x, dz=t.position.z-s.position.z;
     if(aiLow && dx*dx+dz*dz<LOCK*LOCK) beamLoad++;
   }
-  if(beamLoad>=4 && !aiBeamTurbo){ aiBeamTurbo=true; Audio.sfx.turboBeam(); addShake(0.45); vibrate(0.6*settings.shake,0.4*settings.shake,180); }
-  if(beamLoad<=1) aiBeamTurbo=false;
+  if(beamLoad>=3 && !aiBeamTurbo){ aiBeamTurbo=true; Audio.sfx.turboBeam(); addShake(0.45); vibrate(0.6*settings.shake,0.4*settings.shake,180); }
+  if(beamLoad<=0) aiBeamTurbo=false;   // hold turbo for the whole beaming session — until the cluster is fully cleared — so it scoops a crowd fast then moves on naturally
   const turbo=aiBeamTurbo?1:0;
   for(const t of targets.slice()){ const u=t.userData; if(!u.alive) continue;
     const dx=t.position.x-s.position.x, dz=t.position.z-s.position.z;
