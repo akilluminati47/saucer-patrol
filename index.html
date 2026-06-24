@@ -1483,6 +1483,7 @@ function buildTarget(kind, biome, forceMale){
     const shirt=pick(['#d9514e','#4e8fd9','#d9b14e','#7c4ed9','#4ed98f','#e08a3c']);
     const sk=pick(skin), pants=pick(['#2b3550','#3a2e22','#27303a','#444']);
     const female=!forceMale && Math.random()<(kind==='citizen'?0.45:0.2);   // 2-in-10 women everywhere, ~half in the metropolis; forced male for the isle bald-spot group
+    const burka = kind==='nomad' && (female || Math.random()<0.5);   // PYRAMIDS: women always wear a burka, men half the time — the face veil is the women's giveaway
     // legs (separate, for a walk wobble) — bare skin under a skirt for women
     const lleg=box(0.16,0.55,0.2,female?sk:pants,0.28,-0.12); lleg.name='legL';
     const rleg=box(0.16,0.55,0.2,female?sk:pants,0.28, 0.12); rleg.name='legR';
@@ -1492,7 +1493,7 @@ function buildTarget(kind, biome, forceMale){
     // arms
     const lal=cyl(0.07,0.07,0.55,sk,0.85,-0.3); lal.rotation.z=0.18; lal.name='armL';
     const ral=cyl(0.07,0.07,0.55,sk,0.85, 0.3); ral.rotation.z=-0.18; ral.name='armR';
-    sph(0.27, sk,1.42);                           // head
+    {const head=new THREE.Mesh(new THREE.SphereGeometry(0.27,30,22),mat(sk)); head.position.y=1.42; head.castShadow=true; body.add(head);}                           // head
     cyl(0.05,0.05,0.14,sk,1.18);                  // neck
     // alien-style 3D eyes (the sprite faces are eyeless mouths): small black ovals + a faux-shine glint, human-small, on the forward (+z) face
     const _eyeMat=new THREE.MeshStandardMaterial({color:0x05060a,emissive:0x0a0e16,emissiveIntensity:0.2,roughness:0.25,metalness:0.35});
@@ -1500,19 +1501,29 @@ function buildTarget(kind, biome, forceMale){
       const eye=new THREE.Mesh(new THREE.SphereGeometry(0.06,12,12),_eyeMat); eye.position.set(ex,1.5,0.205); eye.scale.set(0.85,1.2,0.55); body.add(eye);
       const glint=new THREE.Mesh(new THREE.SphereGeometry(0.016,6,6),new THREE.MeshBasicMaterial({color:0xffffff})); glint.position.set(ex-0.018,1.54,0.255); glint.userData.noEm=true; body.add(glint);
     });
+    if(burka){   // PYRAMIDS robe + hijab framing the face; women add a niqab veil over the lower face to mark them as women (no hair shown)
+      const robeCol = female ? pick(['#1b1b24','#241f2e','#2a2438','#1d2230']) : pick(['#cdbd8e','#c2b078','#b7a86f','#8f8466','#a99a6c']);
+      const headCol = female ? robeCol : pick(['#e6dab0','#d8c89a','#cdbd8e']);
+      cyl(0.3,0.5,1.28,robeCol,0.62);                 // robe draping shoulders→ground over the whole body
+      cyl(0.34,0.44,0.34,robeCol,1.12);               // shoulder mantle
+      const crown=new THREE.Mesh(new THREE.SphereGeometry(0.3,24,18,0,TAU,0,1.2),mat(headCol)); crown.position.y=1.47; crown.castShadow=true; body.add(crown);  // hijab crown, clear of the eyes
+      box(0.4,0.5,0.16,headCol,1.3,0,-0.16);          // head-covering fall down the nape
+      box(0.12,0.4,0.2,headCol,1.34,-0.25,0.04); box(0.12,0.4,0.2,headCol,1.34,0.25,0.04);  // side frames hugging the cheeks
+      if(female){ box(0.3,0.26,0.12,robeCol,1.33,0,0.17); }   // niqab veil over the lower face — eyes stay visible above it
+    }
     // hat / hair flourish per biome
     if(kind==='farmer'){ const h=new THREE.Mesh(new THREE.ConeGeometry(0.42,0.16,14),mat('#caa05a')); h.position.y=1.6; body.add(h); cyl(0.42,0.42,0.04,'#b8924a',1.55);}
-    if(kind==='nomad'){ const h=new THREE.Mesh(new THREE.SphereGeometry(0.34,12,8,0,TAU,0,1.5),mat('#eed7a0')); h.position.y=1.5; body.add(h);}
+    if(kind==='nomad' && !burka){ const h=new THREE.Mesh(new THREE.SphereGeometry(0.34,22,16,0,TAU,0,1.5),mat('#eed7a0')); h.position.y=1.5; body.add(h);}
     if(kind==='citizen'){ if(Math.random()<0.25){   // 1-in-4 metropolis folk are hard-hatted construction workers
-        const dome=new THREE.Mesh(new THREE.SphereGeometry(0.26,14,10,0,TAU,0,Math.PI/2),mat('#f4c20a')); dome.position.y=1.57; dome.castShadow=true; body.add(dome);
+        const dome=new THREE.Mesh(new THREE.SphereGeometry(0.26,22,16,0,TAU,0,Math.PI/2),mat('#f4c20a')); dome.position.y=1.57; dome.castShadow=true; body.add(dome);
         cyl(0.33,0.33,0.04,'#f4c20a',1.57); box(0.08,0.1,0.3,'#e0ad00',1.73);   // brim + centre ridge
       } else { box(0.34,0.16,0.34,'#222a3a',1.66); box(0.5,0.05,0.4,'#222a3a',1.58); } }   // otherwise a dark bowler/top hat
     if(kind==='villager'){ sph(0.29,'#6a4a2a',1.5); }
     if(kind==='islander'){ box(0.36,0.16,0.4,'#3f8f6a',1.6); }
     if(kind==='townie'){ box(0.4,0.08,0.36,pick(['#c0392b','#2980b9']),1.6); }
-    if(female){   // shoulder-length hair from existing primitives: a crown cap (clear of the eyes) + a back fall + two face-framing locks
+    if(female && !burka){   // shoulder-length hair from existing primitives: a crown cap (clear of the eyes) + a back fall + two face-framing locks
       const hairCol=pick(['#2a1a10','#4a2e18','#0f0f12','#6b4a26','#caa45a','#8a5a2a']);
-      const crown=new THREE.Mesh(new THREE.SphereGeometry(0.285,14,12,0,TAU,0,1.15),mat(hairCol)); crown.position.y=1.48; crown.castShadow=true; body.add(crown);
+      const crown=new THREE.Mesh(new THREE.SphereGeometry(0.285,24,18,0,TAU,0,1.15),mat(hairCol)); crown.position.y=1.48; crown.castShadow=true; body.add(crown);
       box(0.34,0.46,0.16,hairCol,1.3,0,-0.16);    // back fall down the nape
       box(0.1,0.34,0.12,hairCol,1.36,-0.23,0.02); box(0.1,0.34,0.12,hairCol,1.36,0.23,0.02);  // side locks framing the face
     }
