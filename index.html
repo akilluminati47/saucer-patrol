@@ -1661,7 +1661,7 @@ function randomGroundPos(minH=0.5,maxH=12,roadClear=8, riverClear=0){
   for(let i=0;i<100;i++){
     const x=rand(-half,half), z=rand(-half,half);
     const h=heightAt(x,z);
-    if(h>minH&&h<maxH && (roadClear<=0 || !nearRoad(x,z,roadClear)) && !inCornField(x,z,1.5)){
+    if(h>minH&&h<maxH && (roadClear<=0 || !nearRoad(x,z,roadClear)) && !inCornField(x,z,1.5) && !inPark(x,z,2)){
       if(riverClear>0 && _riverPts.length>1){
         let md=Infinity;
         for(let ri=1;ri<_riverPts.length;ri++){
@@ -1945,6 +1945,8 @@ function cornTuftGeo(){   // one merged tuft: green stalk/leaves + a golden corn
 function cornDividerGeo(){ return paintGeo(new THREE.ConeGeometry(0.26,0.72,5).translate(0,0.36,0),0xe6c63e); }  // short golden furrow-row tuft
 function cornOK(x,z){ return onLand(x,z) && !onRoadDeck(x,z) && footprintFree(x,z,0.8); }
 // is (x,z) inside the corn plot's oriented rectangle (+pad)? — keeps structures/foliage off the crop
+let _park=null;   // METROPOLIS central park rect {x,z,hw,hl} — squirrels live here; structures/foliage stay out
+function inPark(x,z,pad=0){ const p=_park; if(!p) return false; return Math.abs(x-p.x)<=p.hw+pad && Math.abs(z-p.z)<=p.hl+pad; }
 function inCornField(x,z,pad=0){ const f=_cornField; if(!f) return false;
   const u=(x-f.x)*f.nx+(z-f.z)*f.nz, v=(x-f.x)*f.dx+(z-f.z)*f.dz;
   return Math.abs(u)<=f.halfWid+pad && Math.abs(v)<=f.halfLen+pad; }
@@ -2087,6 +2089,91 @@ function spawnVillageBirds(){
     }
   }
   DBG.log('VILLAGE birds='+made);
+}
+/* ====== METROPOLIS CENTRAL PARK + SQUIRRELS ====== */
+function parkGrassTex(){   // green speckled grass, squircle alpha so it reads as a rounded park lawn (like the corn soil)
+  const c=document.createElement('canvas'); c.width=c.height=256; const x=c.getContext('2d');
+  x.fillStyle='#3f7a36'; x.fillRect(0,0,256,256);
+  for(let i=0;i<2800;i++){ const g=40+Math.random()*80; x.fillStyle='rgba('+Math.floor(g*0.45)+','+Math.floor(80+g)+','+Math.floor(g*0.42)+','+(0.08+Math.random()*0.24)+')'; const s=Math.random()*3; x.fillRect(Math.random()*256,Math.random()*256,s,s); }
+  const img=x.getImageData(0,0,256,256), d=img.data;
+  for(let py=0;py<256;py++) for(let px=0;px<256;px++){ const i=(py*256+px)*4, ux=px/128-1, uy=py/128-1, se=Math.pow(Math.abs(ux),8)+Math.pow(Math.abs(uy),8); d[i+3]=se>1?0:Math.floor(255*(1-Math.pow(se,1.6))); }
+  x.putImageData(img,0,0); const t=new THREE.CanvasTexture(c); t.anisotropy=4; return t;
+}
+function buildParkGrass(p){   // terrain-hugging green squircle decal over the park block
+  const SEG=22, hw=p.hw*1.04, hl=p.hl*1.04, verts=[],uvs=[],idx=[];
+  for(let i=0;i<=SEG;i++) for(let j=0;j<=SEG;j++){ const su=i/SEG*2-1, sv=j/SEG*2-1, X=p.x+su*hw, Z=p.z+sv*hl; verts.push(X, heightAt(X,Z)+0.05, Z); uvs.push(su*0.5+0.5, sv*0.5+0.5); }
+  for(let i=0;i<SEG;i++) for(let j=0;j<SEG;j++){ const a=i*(SEG+1)+j,b=a+1,c2=a+SEG+1,d2=c2+1; idx.push(a,c2,b,b,c2,d2); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2)); g.setIndex(idx); g.computeVertexNormals();
+  const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({map:parkGrassTex(),transparent:true,roughness:1,metalness:0,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+  mesh.receiveShadow=true; mesh.userData.noBlock=true; scene.add(mesh); decor.push(mesh);
+}
+function buildParkSpikes(p){   // very small low grass spikes scattered across the lawn
+  const geo=new THREE.ConeGeometry(0.06,0.3,4), mats=[], m=new THREE.Matrix4(), q=new THREE.Quaternion(), pos=new THREE.Vector3(), s=new THREE.Vector3();
+  for(let i=0;i<1500;i++){ const a=rand(0,TAU), rr=Math.sqrt(Math.random()), X=p.x+Math.cos(a)*p.hw*rr*0.97, Z=p.z+Math.sin(a)*p.hl*rr*0.97;
+    if(!onLand(X,Z)||onRoadDeck(X,Z)) continue;
+    s.set(rand(0.7,1.3),rand(0.5,1.3),rand(0.7,1.3)); q.setFromEuler(new THREE.Euler(rand(-0.12,0.12),rand(0,TAU),rand(-0.12,0.12))); pos.set(X,heightAt(X,Z)+0.1,Z); mats.push(m.compose(pos,q,s).clone()); }
+  if(!mats.length) return;
+  const im=new THREE.InstancedMesh(geo,new THREE.MeshStandardMaterial({color:0x4f9440,roughness:0.95,metalness:0,flatShading:true}),mats.length);
+  for(let i=0;i<mats.length;i++) im.setMatrixAt(i,mats[i]); im.instanceMatrix.needsUpdate=true; im.castShadow=false; im.receiveShadow=true; im.frustumCulled=false; im.userData.noBlock=true; scene.add(im); decor.push(im);
+}
+function metropolisParkRect(){   // the largest city block (between crossroads), biased toward the centre → the central park
+  if(!_intersections.length) return null;
+  const xs=[...new Set(_intersections.map(p=>Math.round(p.x)))].sort((a,b)=>a-b);
+  const zs=[...new Set(_intersections.map(p=>Math.round(p.z)))].sort((a,b)=>a-b);
+  const E=WORLD*0.84, xb=[-E,...xs,E], zb=[-E,...zs,E];
+  let best=null;
+  for(let i=0;i<xb.length-1;i++) for(let j=0;j<zb.length-1;j++){
+    const w=xb[i+1]-xb[i], h=zb[j+1]-zb[j], cx=(xb[i]+xb[i+1])/2, cz=(zb[j]+zb[j+1])/2, score=w*h-(cx*cx+cz*cz)*0.02;
+    if(!best||score>best.score) best={cx,cz,w,h,score};
+  }
+  if(!best) return null;
+  const margin=ROAD_HALF+3, hw=Math.max(14,best.w/2-margin), hl=Math.max(14,best.h/2-margin);
+  return {x:best.cx, z:best.cz, hw, hl};
+}
+function buildPark(p){
+  buildParkGrass(p); buildParkSpikes(p);
+  const placeAt=(kind,sc)=>{ for(let t=0;t<18;t++){ const a=rand(0,TAU), rr=Math.sqrt(Math.random()), x=p.x+Math.cos(a)*p.hw*rr*0.82, z=p.z+Math.sin(a)*p.hl*rr*0.82;
+    const f=buildFoliage(kind,0,new THREE.Vector3(x,0,z)); if(f){ if(sc){ f.scale.multiplyScalar(sc); f.userData.collR*=sc; } return f; } } return null; };
+  for(let i=0;i<7;i++) placeAt('bush');
+  for(let i=0;i<4;i++) placeAt('tree');
+  const big=randInt(1,2); for(let i=0;i<big;i++) placeAt('tree', rand(1.8,2.3));   // one or two large trees
+  placeAt('rock',2.0); placeAt('rock',2.0);                                        // two rocks at 2x size
+  for(let i=0;i<3;i++) placeAt('rock');
+}
+function spawnSquirrels(p){
+  const n=randInt(6,9);
+  for(let i=0;i<n;i++){
+    let x=p.x, z=p.z;
+    for(let t=0;t<16;t++){ const a=rand(0,TAU), rr=Math.sqrt(Math.random()), px=p.x+Math.cos(a)*p.hw*rr*0.9, pz=p.z+Math.sin(a)*p.hl*rr*0.9; if(onLand(px,pz)&&!onRoadDeck(px,pz)){ x=px; z=pz; break; } }
+    const g=buildTarget('squirrel',BIOMES[curBiomeIdx]), h=heightAt(x,z); g.position.set(x,h,z);
+    const u=g.userData; u.groundY=h; u.walker=false; u.squirrel=true; u.park=p; u.runSpd=rand(9,12.5); u.walkSpd=rand(2.5,4.2); u.wanderT=rand(0,2); u.hopPhase=rand(0,TAU); u.wx=x; u.wz=z;
+  }
+}
+function updateSquirrels(dt,T){
+  const sp=Saucer.group.position; let list=null;
+  for(const t of targets){ const u=t.userData; if(!u.squirrel||!u.alive||u.beamed||u.returning) continue;
+    const p=u.park; if(!p) continue;
+    const maxR=Math.max(p.hw,p.hl);
+    const dxs=t.position.x-sp.x, dzs=t.position.z-sp.z, distS=Math.hypot(dxs,dzs)||1;
+    const dxc=t.position.x-p.x, dzc=t.position.z-p.z, distC=Math.hypot(dxc,dzc)||1;
+    const threatened=(state===ST.PLAY) && distS<26 && (sp.y-heightAt(sp.x,sp.z))<42;
+    let hx=0,hz=0,spd=0,fast=false;
+    if(threatened){   // run/give chase away from the saucer
+      hx=dxs/distS; hz=dzs/distS; spd=u.runSpd; fast=true;
+      if(distC>maxR*0.85){ const back=clamp((distC-maxR*0.85)/(maxR*0.5),0,1); hx=lerp(hx,-dxc/distC,back); hz=lerp(hz,-dzc/distC,back); spd*=(1-back*0.55); }   // near the edge -> curl back to the grass (repath; catchable here)
+    } else {   // idle: wander the lawn, occasionally chase another squirrel
+      u.wanderT-=dt;
+      if(u.wanderT<=0){ u.wanderT=rand(1.2,3.5);
+        if(Math.random()<0.35){ if(!list) list=targets.filter(o=>o.userData.squirrel&&o.userData.alive&&o!==t); const o=list.length?pick(list):null; if(o){ u.wx=o.position.x; u.wz=o.position.z; } }
+        else { const a=rand(0,TAU), rr=Math.sqrt(Math.random()); u.wx=p.x+Math.cos(a)*p.hw*rr*0.85; u.wz=p.z+Math.sin(a)*p.hl*rr*0.85; } }
+      const tdx=u.wx-t.position.x, tdz=u.wz-t.position.z, td=Math.hypot(tdx,tdz)||1;
+      if(td>0.8){ hx=tdx/td; hz=tdz/td; spd=u.walkSpd*(0.6+Math.random()*0.5); }
+    }
+    if(spd>0){ t.position.x+=hx*spd*dt; t.position.z+=hz*spd*dt; t.rotation.y=Math.atan2(hx,hz);
+      t.position.x=clamp(t.position.x,p.x-maxR*1.25,p.x+maxR*1.25); t.position.z=clamp(t.position.z,p.z-maxR*1.25,p.z+maxR*1.25);
+      u.groundY=heightAt(t.position.x,t.position.z); u.hopPhase+=dt*(fast?16:9); t.position.y=u.groundY+Math.abs(Math.sin(u.hopPhase))*(fast?0.28:0.16); }
+    else { u.hopPhase+=dt*4; t.position.y=u.groundY+Math.abs(Math.sin(u.hopPhase))*0.05; }   // idle twitch
+  }
 }
 /* procedural black asphalt texture */
 let _asphalt=null;
@@ -2561,6 +2648,7 @@ function placeBuildingNearRoad(r,tries=40){
     if(h<0.4||h>9) continue;                           // buildable, above water, not up a mountain
     if(nearRoad(x,z, ROAD_HALF+0.6)) continue;          // keep off the tarmac
     if(inCornField(x,z,r)) continue;                    // keep off the crop plot
+    if(inPark(x,z,r)) continue;                          // keep off the central park
     if(!footprintFree(x,z,r)) continue;                 // no overlap with another building
     return {x,z,h};
   }
@@ -3446,6 +3534,9 @@ function genBiome(idx){
     }} }
   spawnTraffic(B);         // ambient abductable cars cruising the right-hand lane (until the heat arrives)
 
+  _park=null;
+  if(B.key==='METROPOLIS'){ _park=metropolisParkRect(); if(_park) buildPark(_park); }   // central park in the largest city block
+
   // structures — more towers in the city, road-aware placement for all biomes (count scales with objScale)
   const nStruct = Math.round((B.key==='METROPOLIS' ? randInt(28,40) : randInt(9,15))*objScale);
   for(let i=0;i<nStruct;i++) buildStructure(pick(B.structures));
@@ -3482,6 +3573,7 @@ function genBiome(idx){
   for(let i=0;i<Math.ceil(quota*0.25)+2;i++) types.push(B.vehicle);
   if(B.houseSmall) for(let i=0;i<3;i++) types.push(B.structures.includes('hut')?'hut':(B.structures.includes('house')?'house':(B.structures.includes('palmhut')?'palmhut':'house')));
   types.forEach(t=>buildTarget(t,B));
+  if(_park) spawnSquirrels(_park);   // squirrels live in the central park grass
   // ISLES: 2x more boats on the water
   if(B.water){ for(let i=0;i<Math.ceil(quota*0.25)+2;i++) buildTarget('boat',B); }
   // big levels (quota>47): extra townsfolk stream OUT of the houses and walk toward the saucer
@@ -4569,6 +4661,7 @@ function updatePlay(dt){
   // drain the queued heat-wave units, one per jittered timer tick — no single-frame spawn stutter, staggered arrivals
   if(_copQueue.length){ _copSpawnT-=dt; if(_copSpawnT<=0){ buildChaser(_copQueue.shift(), farRoadEdge(s.position.x,s.position.z)); _copSpawnT=rand(0.55,0.95); } }
   updateChasers(dt);
+  updateSquirrels(dt,T);   // central-park squirrels: dart/flee, curl back to the grass, idle-hop + chase each other
   updateEnforcer(dt,T);   // big-level reinforcement wave + enforcer rockets/hit tracking
 
   // -------- TRACTOR BEAM (scoops EVERYTHING in range together — no collision between subjects) --------
