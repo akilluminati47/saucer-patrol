@@ -4290,6 +4290,7 @@ function updateLampHalos(T){
     if(i<_lampGroundGlows.length){ const g=_lampGroundGlows[i]; if(g&&g.material) g.material.opacity=breath*1.6; }   // brighter pool so it reads as a light on the tar
   }
 }
+let _rafId=0;   // tracked RAF handle so the loop can be safely restarted on refocus (no double-loop)
 function frame(){
   Audio.resume();   // mobile: keep audio context alive every frame
   const now=performance.now()/1000; let dt=Math.min(now-last,0.05); last=now; T+=dt;
@@ -4534,7 +4535,7 @@ function frame(){
     renderer.setRenderTarget(null);
     blurQuad.render(renderer);
   }
-  requestAnimationFrame(frame);
+  _rafId=requestAnimationFrame(frame);
 }
 
 /* idle ship hover used in menu / flynext */
@@ -6474,15 +6475,16 @@ $('#restartBtn').onclick=()=>{ Audio.sfx.ui(); Audio.sfx.launch();
 function swapControls(fbi){ const s=$('#saucerCtrls'),f=$('#fbiCtrls'),t=$('#ctrlTitle');
   if(!s||!f) return; s.style.display=fbi?'none':''; f.style.display=fbi?'':'none';
   if(t) t.textContent=fbi?'▣ GROUND PATROL':'▣ FLIGHT CONTROLS'; }
-function togglePause(){
+function togglePause(instant){
   if(!$('#levels').classList.contains('hidden')){ closeLevels(); return; }
   clearTimeout(_pauseFadeT);   // kill any pending fade callback so a fast re-toggle can't re-open the menu after we've left it
   if(state===ST.PLAY){ state=ST.PAUSE; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED';
     Audio.beamOn(false); $('#beamHint').style.opacity='0'; setCamTarget(0); markSaveDirty(); }
   else if(state===ST.DEFENSE){ state=ST.PAUSE; _wasDefense=true; $('#pauseTitle').textContent='PAUSED';
     // fade to black 1200ms → wait 800ms pitch black → fade in 1000ms + show humvee controls menu
-    swapControls(true); fade(1,1200); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true);
-    _pauseFadeT=setTimeout(()=>{ if(state===ST.PAUSE){ fade(0,1000); setCamTarget(0); $('#pause').classList.remove('hidden'); } }, 2000);
+    swapControls(true); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true);
+    if(instant){ clearTimeout(_pauseFadeT); fade(0,0); setCamTarget(0); $('#pause').classList.remove('hidden'); }   // focus-loss: menu immediately (a fade-to-black here can stick if timers are throttled while backgrounded)
+    else { fade(1,1200); _pauseFadeT=setTimeout(()=>{ if(state===ST.PAUSE){ fade(0,1000); setCamTarget(0); $('#pause').classList.remove('hidden'); } }, 2000); }
     Audio.beamOn(false); $('#beamHint').style.display='none'; markSaveDirty(); try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){} }
   else if(state===ST.PAUSE){ if(_wasDefense){ state=ST.DEFENSE; _wasDefense=false; _boostCharge=0; _resumeLock=0.4; Audio.setAmbientActive(false); $('#pause').classList.add('hidden'); last=performance.now()/1000;
     // fade to black 1200ms → wait 800ms → fade in 1000ms back to humvee view
@@ -6493,9 +6495,14 @@ function togglePause(){
     else { state=ST.PLAY; $('#pause').classList.add('hidden'); last=performance.now()/1000; setCamTarget(1); } }
 }
 // auto-pause whenever the window/tab loses focus (only from an active gameplay state; resume stays manual)
-function autoPauseOnFocusLoss(){ if(state===ST.PLAY||state===ST.DEFENSE) togglePause(); }
+function autoPauseOnFocusLoss(){ if(state===ST.PLAY||state===ST.DEFENSE) togglePause(true); }
 addEventListener('blur', autoPauseOnFocusLoss);
 document.addEventListener('visibilitychange', ()=>{ if(document.hidden) autoPauseOnFocusLoss(); });
+// resume the render loop when the window/tab comes back — browsers stall RAF while backgrounded and it doesn't always
+// self-restart; cancel any pending frame first so we never end up with two concurrent loops (double speed).
+function _kickLoop(){ try{ cancelAnimationFrame(_rafId); }catch(_){} last=performance.now()/1000; _rafId=requestAnimationFrame(frame); }
+addEventListener('focus', _kickLoop);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) _kickLoop(); });
 let _settingsFromMenu=false; let _wasDefense=false; let _pauseFadeT=0;
 function closeSettingsToMenu(){ _settingsFromMenu=false; $('#pause').classList.add('hidden');
   $('#menu').classList.remove('hidden'); }   // gracefully return the menu
@@ -6976,7 +6983,7 @@ if(DEBUG){
   updateCamera  = DBG.guard('updateCamera',  updateCamera);
   defenseCamera = DBG.guard('defenseCamera', defenseCamera);
   const _frame=frame;   // keep the RAF loop alive even if a frame throws, so the on-screen log stays readable
-  frame=function(){ try{ _frame(); }catch(e){ DBG.err('frame',e); requestAnimationFrame(frame); } };
+  frame=function(){ try{ _frame(); }catch(e){ DBG.err('frame',e); _rafId=requestAnimationFrame(frame); } };
 }
 /* ===================== END DEBUG ===================== */
 /* dev-only state hooks for screenshot/QA tooling — only active with ?dbg=1, inert otherwise */
