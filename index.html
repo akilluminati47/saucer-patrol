@@ -2042,8 +2042,8 @@ function buildCornField(){
   spawnCrows();
   DBG.log('CORN green='+greenMats.length+' div='+yellowMats.length+' flat='+bestFlat.toFixed(2)+' @('+cx.toFixed(0)+','+cz.toFixed(0)+') crows='+_crows.length);
 }
-function buildCrow(x,z){
-  const g=new THREE.Group(); const blk=mat('#15151a',{r:0.6,m:0.1});
+function buildCrow(x,z,opts={}){
+  const g=new THREE.Group(); const blk=mat(opts.bodyCol||'#15151a',{r:0.6,m:0.1});
   const body=new THREE.Mesh(new THREE.SphereGeometry(0.26,8,7),blk); body.scale.set(0.8,0.7,1.25); body.position.y=0.32; g.add(body);
   const head=new THREE.Mesh(new THREE.SphereGeometry(0.16,7,6),blk); head.position.set(0,0.52,0.28); g.add(head);
   const beak=new THREE.Mesh(new THREE.ConeGeometry(0.06,0.22,5),mat('#e0a02a',{r:0.5})); beak.rotation.x=Math.PI/2; beak.position.set(0,0.5,0.48); g.add(beak);
@@ -2053,7 +2053,7 @@ function buildCrow(x,z){
   const wingL=mkWing(1), wingR=mkWing(-1);
   [-0.07,0.07].forEach(sx=>{ const e=new THREE.Mesh(new THREE.SphereGeometry(0.03,5,5),mat('#ffd24a',{e:0xffd24a,ei:0.5})); e.position.set(sx,0.56,0.4); g.add(e); });
   g.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
-  g.position.set(x,heightAt(x,z),z); g.scale.setScalar(rand(1.1,1.4));
+  g.position.set(x,heightAt(x,z),z); g.scale.setScalar(opts.scale||rand(1.1,1.4));
   g.userData.noBlock=true;   // crows fly/hop — never a collision blocker
   scene.add(g); decor.push(g);
   return { g, wingL, wingR, state:'graze', t:rand(0,5), flap:rand(0,TAU), headBob:rand(0,TAU),
@@ -2069,6 +2069,24 @@ function spawnCrows(){
       if(cornOK(px,pz)){ x=px; z=pz; break; } }
     _crows.push(buildCrow(x,z));
   }
+}
+function spawnVillageBirds(){
+  // a couple of groups of yellow mini birds that perch/hop near tree clusters, plus exactly one blue bird among them
+  const trees=decor.filter(d=>d.userData&&d.userData.folKind==='tree');
+  if(trees.length<2) return; let made=0;
+  for(let gi=0; gi<2; gi++){
+    const center=pick(trees).position, R=rand(20,30);
+    const home={x:center.x,z:center.z,nx:0,nz:1,dx:1,dz:0,halfLen:R,halfWid:R,y:heightAt(center.x,center.z)};
+    const n=randInt(3,4);
+    for(let i=0;i<n;i++){
+      let x=center.x, z=center.z;
+      for(let t=0;t<14;t++){ const a=rand(0,TAU), d=rand(2,R*0.85), px=center.x+Math.cos(a)*d, pz=center.z+Math.sin(a)*d; if(cornOK(px,pz)){ x=px; z=pz; break; } }
+      const blue=(made===0);   // exactly one blue bird (the first one)
+      const b=buildCrow(x,z, blue?{bodyCol:'#3a72e0',scale:0.74}:{bodyCol:'#e6c233',scale:0.6});
+      b.home=home; _crows.push(b); made++;
+    }
+  }
+  DBG.log('VILLAGE birds='+made);
 }
 /* procedural black asphalt texture */
 let _asphalt=null;
@@ -3439,6 +3457,7 @@ function genBiome(idx){
   const nRoadside=Math.round(nFol*0.3); const rcR=12; for(let i=0;i<nRoadside;i++) buildFoliage(pick(fol),rcR);
   const nBackyard=nFol-nRoadside; for(let i=0;i<nBackyard;i++) buildFoliage(pick(fol),18);
   if(B.key==='VILLAGE'){ for(let i=0;i<12;i++){ const tr=buildFoliage('tree',18); if(tr){ tr.scale.multiplyScalar(rand(1.5,2.0)); tr.userData.collR*=1.75; } } }   // VILLAGE owns the tallest trees
+  if(B.key==='VILLAGE') spawnVillageBirds();   // yellow mini birds + one blue, homing on the tree clusters
   // PYRAMIDS: extra foliage along the river valley slopes
   if(B.key==='PYRAMIDS' && _riverPts.length>1){
     const riverFol=['bush','bush','cactus','cactus','rock'];
@@ -4098,7 +4117,7 @@ function updateFish(dt,T){
 const CROW_R={ APPROACH:26, BEAM:46, DRIVE:22, EXPL:30 };   // saucer fly-by / beam-from-afar / humvee drive-by / rocket blast
 function crowTakeoff(c){
   if(c.state==='fly') return;
-  const f=_cornField; c.state='fly';
+  const f=c.home||_cornField; if(!f) return; c.state='fly';
   c.cx=f.x+rand(-6,6); c.cz=f.z+rand(-6,6);
   c.ra=Math.max(18,f.halfLen*0.85)+rand(-4,6); c.rb=Math.max(14,f.halfWid*0.95)+rand(-3,5);
   c.cruiseY=f.y+rand(16,24);
@@ -4119,10 +4138,11 @@ function _crowThreat(x,z){     // a menace near (x,z): saucer/beam in play, humv
   return false;
 }
 function updateBirds(dt,T){
-  if(!_crows.length || !_cornField) return; const f=_cornField;
+  if(!_crows.length) return;
   for(const c of _crows) if(c.state!=='fly' && _crowThreat(c.g.position.x,c.g.position.z)) crowTakeoff(c);
   for(const c of _crows){
     c.t+=dt; const g=c.g;
+    const f=c.home||_cornField; if(!f) continue;   // each bird homes on its own field (corn plot or village tree-cluster)
     if(c.state==='fly'){
       c.flyT-=dt; c.ang+=c.angSpd*dt;
       const tx=c.cx+Math.cos(c.ang)*c.ra, tz=c.cz+Math.sin(c.ang)*c.rb;
