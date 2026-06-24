@@ -810,55 +810,6 @@ const Audio = (()=> {
     setVol:(m,mu)=>{opt.master=m;opt.music=mu; if(master)master.gain.value=m; if(musicGain)musicGain.gain.value=mu;}};
 })();
 
-/* ------------------------------------------------------------------ *
- *  FACE TEXTURES — beam-reaction expressions on a sprite (animals / vehicles / houses; people are eyes-only)
- * ------------------------------------------------------------------ */
-const FaceTex = (()=>{
-  const cache={};
-  function make(kind){
-    if(cache[kind]) return cache[kind];
-    const c=document.createElement('canvas'); c.width=c.height=128; const x=c.getContext('2d');
-    x.clearRect(0,0,128,128);
-    // head circle
-    x.fillStyle='rgba(0,0,0,0)';
-    function eye(cx,cy,r,pupil=0.45,look=0){
-      x.fillStyle='#fff'; x.beginPath(); x.arc(cx,cy,r,0,TAU); x.fill();
-      x.fillStyle='#0a0a14'; x.beginPath(); x.arc(cx+look,cy+pupil*r*0.4,r*pupil,0,TAU); x.fill();
-    }
-    x.lineWidth=7; x.strokeStyle='#0a0a14'; x.lineCap='round'; x.lineJoin='round';
-    // eyeless — expressions read entirely from the mouth + accents
-    switch(kind){
-      case 'normal':
-        x.beginPath(); x.moveTo(50,68); x.lineTo(78,68); x.stroke(); break;
-      case 'surprised':
-        x.fillStyle='#0a0a14'; x.beginPath(); x.ellipse(64,70,15,21,0,0,TAU); x.fill();
-        x.fillStyle='#FF5BD8'; x.beginPath(); x.ellipse(64,80,7,9,0,0,TAU); x.fill(); break;
-      case 'derp':
-        x.beginPath(); x.moveTo(40,60); x.quadraticCurveTo(64,50,88,64); x.stroke();
-        x.fillStyle='#FF5BD8'; x.beginPath(); x.ellipse(60,80,9,14,0.2,0,TAU); x.fill(); break;
-      case 'scared':
-        x.fillStyle='#0a0a14'; x.beginPath(); x.ellipse(64,74,16,18,0,0,TAU); x.fill();
-        break;
-      case 'happy':
-        x.beginPath(); x.arc(64,58,26,0.08*Math.PI,0.92*Math.PI); x.stroke();
-        x.fillStyle='#FF5BD8'; x.beginPath(); x.arc(64,60,22,0.18*Math.PI,0.82*Math.PI); x.fill(); break;
-      case 'angry':
-        x.beginPath(); x.moveTo(40,84); x.lineTo(52,74); x.lineTo(64,84); x.lineTo(76,74); x.lineTo(88,84); x.stroke();
-        break;
-      case 'dizzy':
-        x.beginPath(); x.moveTo(44,72); x.quadraticCurveTo(58,84,72,72); x.quadraticCurveTo(86,60,98,72); x.stroke();
-        break;
-      case 'tongue':
-        x.beginPath(); x.arc(64,62,22,0,Math.PI); x.stroke();
-        x.fillStyle='#FF5BD8'; x.beginPath(); x.ellipse(64,84,11,16,0,0,TAU); x.fill();
-        x.strokeStyle='#a01f6a'; x.lineWidth=3; x.beginPath(); x.moveTo(64,76); x.lineTo(64,96); x.stroke(); break;
-    }
-    const tex=new THREE.CanvasTexture(c); tex.anisotropy=4; cache[kind]=tex; return tex;
-  }
-  // pre-build
-  ['normal','surprised','derp','scared','happy','angry','dizzy','tongue'].forEach(make);
-  return {make, beamReaction:()=>pick(['surprised','derp','scared','dizzy','tongue','angry'])};
-})();
 
 /* ------------------------------------------------------------------ *
  *  THREE SETUP
@@ -1456,11 +1407,6 @@ const BIOMES=[
 function mat(color,opts={}){ const{r,m,e,ei,flat,...rest}=opts; return new THREE.MeshStandardMaterial({color,roughness:r??0.8,metalness:m??0.05,
   emissive:e??0x000000,emissiveIntensity:ei??0,flatShading:flat??true,...rest}); }
 
-/* --- a face sprite --- */
-function makeFace(scale=1.4){
-  const m=new THREE.SpriteMaterial({map:FaceTex.make('normal'),transparent:true,depthWrite:false});
-  const s=new THREE.Sprite(m); s.scale.setScalar(scale); return s;
-}
 
 /* ---- build a target (abductable) ---- */
 function buildTarget(kind, biome, forceMale){
@@ -1637,10 +1583,9 @@ function buildTarget(kind, biome, forceMale){
     }
   }
   // face
-  const face=isPerson?null:makeFace(faceScale); if(face){ face.position.set(faceX,faceY,0); g.add(face); face.userData.normal='normal'; }   // people are eyes-only (3D alien eyes) — no mouth/expression sprite
   const category = isPerson?'person' : isVehicle?'vehicle'
      : (kind==='hut'||kind==='house'||kind==='palmhut')?'house':'animal';
-  g.userData={kind,size,points,face,beamed:false,absorb:0,baseScale:1, hasPassenger,
+  g.userData={kind,size,points,beamed:false,absorb:0,baseScale:1, hasPassenger,
      wobble:rand(0,TAU), label, biome, alive:true, category,
      walker, isVehicle, speed:rand(7,11), faceY, groundY:0,
      legL:body.getObjectByName?body.getObjectByName('legL'):null,
@@ -1930,7 +1875,6 @@ function buildFishingPedestrian(x,y,z,outX,outZ){
   const bob=new THREE.Mesh(new THREE.SphereGeometry(0.06,12,10),mat('#e03030')); bob.position.copy(bobber); bob.userData.noEm=true;
   const hookMesh=new THREE.Mesh(new THREE.ConeGeometry(0.03,0.10,6),mat('#5a5a5a')); hookMesh.position.y=-0.10; bob.add(hookMesh);
   g.add(bob);
-  const face=makeFace(0.82); face.position.set(0,1.47,-0.22); bodyGroup.add(face);
   // tackle box sitting next to the fisherman
   const cooler=new THREE.Group(); cooler.position.set(0,0.08,-0.35);
   const cb=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.15,0.18),mat('#f0f0f0')); cb.castShadow=true; cooler.add(cb);
@@ -1938,7 +1882,7 @@ function buildFishingPedestrian(x,y,z,outX,outZ){
   g.add(cooler);
   g.position.set(x,y,z);
   g.rotation.y=Math.atan2(outX,outZ);
-  g.userData={kind:'fisherman',size:1.0,points:14,face,beamed:false,absorb:0,baseScale:1,
+  g.userData={kind:'fisherman',size:1.0,points:14,beamed:false,absorb:0,baseScale:1,
     wobble:rand(0,TAU),label:'fisherman',biome:BIOMES[curBiomeIdx],alive:true,category:'person',
     walker:false,staticPose:false,isVehicle:false,speed:0,faceY:1.47,groundY:y,
     bodyGroup,bob,lineMesh,rodTipLocal:rodTip.clone(),bobberLocal:bobber.clone(),
@@ -2854,9 +2798,7 @@ function buildChaser(kind, spawn){
   // FBI text-ish stripe
   if(isFBI){ const s=new THREE.Mesh(new THREE.BoxGeometry(1.92,0.16,0.92),mat('#ffe066',{e:0xffe066,ei:0.4}));s.position.y=0.62;s.userData.noEm=true;body.add(s); }
 
-  const face=makeFace(0.95); face.position.set(0,1.4,0); g.add(face);
-  face.userData.normal='angry';
-  g.userData={kind,size:1.7,points:60,face,beamed:false,absorb:0,wobble:rand(0,TAU),
+  g.userData={kind,size:1.7,points:60,beamed:false,absorb:0,wobble:rand(0,TAU),
     label:isFBI?'FBI':'POLICE', alive:true, walker:false, isVehicle:true, chaser:true, category:'cop',
     noQuota:true, speed:rand(26,32), faceY:1.4, groundY:0, lr,lb, rev, hd:null, spd:0, vx:0,vz:0};
   // spawn at the given staging point (the FBI convoy), else a random map edge
@@ -4390,7 +4332,6 @@ function frame(){
       const dx=sp.x-t.position.x, dz=sp.z-t.position.z, sdist=Math.hypot(dx,dz);
       if(u.watching || sdist<CROW_R.APPROACH){           // saucer entered the flee zone → stop, watch + tremble, never resume
         u.watching=true;
-        if(!u._scaredFace && u.face){ u._scaredFace=true; u.face.material.map=FaceTex.make('scared'); u.face.material.needsUpdate=true; }
         t.rotation.y=Math.atan2(dx,dz);                  // keep facing the saucer
         t.position.y=u.groundY+Math.abs(Math.sin(T*24+u.wobble))*0.035;
         if(u.legL){ u.legL.rotation.x=lerp(u.legL.rotation.x,0,0.2); u.legR.rotation.x=lerp(u.legR.rotation.x,0,0.2); }
@@ -4601,7 +4542,6 @@ function updatePlay(dt){
   const supercharge=inp.beam?1:0;           //   already-started abductions going (so they can complete)
   const under=s.position.clone(); under.y-=1.2;
   let beaming=false, maxE=0;
-  const nm=FaceTex.make('normal');
 
   for(const t of targets.slice()){           // snapshot: absorb() mutates targets
     const u=t.userData; if(!u.alive) continue;
@@ -4611,7 +4551,7 @@ function updatePlay(dt){
     if(active){
       beaming=true; u.beamed=true; u.returning=false;
       if(!u._startPos) u._startPos=t.position.clone();
-      if(!u._beamReacted){ u._beamReacted=true; if(u.face){ u.face.material.map=FaceTex.make(FaceTex.beamReaction()); u.face.material.needsUpdate=true; }
+      if(!u._beamReacted){ u._beamReacted=true;
         Audio.sfx.abduct(u.size); triggerBackPulse(u.category);
         // fisherman: detach gear as side objects that tumble up independently
         const wp=t.position.clone();
@@ -4666,7 +4606,6 @@ function updatePlay(dt){
       if(u._rod){ scene.remove(u._rod); u._rod=null; }
       if(u._bobber){ scene.remove(u._bobber); u._bobber=null; }
       u.relY=t.position.y; u.relScale=t.scale.x; u.relAbsorb=Math.max(u.absorb,0.001); u.groundY=heightAt(t.position.x,t.position.z);
-      if(u.face && u.face.material.map!==nm){ u.face.material.map=nm; u.face.material.needsUpdate=true; }
     }
   }
   // the beam can fire over NOTHING (weakest), auto-engages a target (stable), and ramps to turbo when held over one.
@@ -6327,7 +6266,6 @@ function preloadAssets(){
     add(g, new THREE.MeshBasicMaterial({transparent:true,opacity:0.2,blending:THREE.AdditiveBlending,depthWrite:false})); // additive glow (beam/halos/shield)
     add(g, new THREE.MeshBasicMaterial({transparent:true,opacity:0.2,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false})); // lamp ground glow
     const im=new THREE.InstancedMesh(vcg,new THREE.MeshStandardMaterial({vertexColors:true,flatShading:true}),1); im.setMatrixAt(0,new THREE.Matrix4()); im.setColorAt(0,_shadeC.set(0xffffff)); warm.add(im);  // instanced + per-instance colour (corn)
-    warm.add(new THREE.Sprite(new THREE.SpriteMaterial({map:FaceTex.make('normal'),transparent:true,depthWrite:false})));  // face sprite
     scene.add(warm);
     renderer.compile(scene,camera);                  // link every program now (in-scene Saucer/Humvee/sky/particles cover the rest)
     scene.remove(warm); disposeObj(warm);
