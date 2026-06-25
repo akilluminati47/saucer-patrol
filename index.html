@@ -3221,13 +3221,11 @@ function _stopSignTex(){
 function buildStopSign(){
   const g=new THREE.Group();
   const pr=0.34, plateY=1.6, POLEZ=-0.10, TOP=1.78;          // sign-plate height + the post length rising out of the footing
-  // POURED CONCRETE FOOTING — the post is set into it; it sinks slightly into the ground so the sign always reads grounded + level
-  const cmat=mat('#b8b4ac',{m:0,r:0.96});
-  const foot =new THREE.Mesh(new THREE.CylinderGeometry(0.17,0.23,0.5,12), cmat); foot.position.set(0,0.13,POLEZ);  foot.userData.noEm=true;  g.add(foot);
-  const skirt=new THREE.Mesh(new THREE.CylinderGeometry(0.23,0.30,0.12,12),cmat); skirt.position.set(0,-0.05,POLEZ); skirt.userData.noEm=true; g.add(skirt);  // the spread where the pour met the kerb
-  // galvanised post rising out of the concrete
-  const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.05,TOP,10),mat('#9aa0a8',{m:0.85,r:0.4})); pole.position.set(0,0.2+TOP/2,POLEZ); pole.userData.noEm=true; g.add(pole);
-  const cap=new THREE.Mesh(new THREE.SphereGeometry(0.05,10,8),mat('#aab0b8',{m:0.85,r:0.4})); cap.position.set(0,0.2+TOP,POLEZ); cap.userData.noEm=true; g.add(cap);
+  // POURED CONCRETE FOOTING — same grey deep-pour style as the powerline-pole footings (poured deep, top flush at grade)
+  const foot=new THREE.Mesh(new THREE.BoxGeometry(0.5,1.4,0.5), mat('#9a958c',{r:0.9})); foot.position.set(0,-0.6,POLEZ); foot.userData.noEm=true; foot.castShadow=true; g.add(foot);
+  // galvanised post rising out of the concrete (base set into the footing at grade)
+  const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.05,TOP,10),mat('#9aa0a8',{m:0.85,r:0.4})); pole.position.set(0,TOP/2,POLEZ); pole.userData.noEm=true; g.add(pole);
+  const cap=new THREE.Mesh(new THREE.SphereGeometry(0.05,10,8),mat('#aab0b8',{m:0.85,r:0.4})); cap.position.set(0,TOP,POLEZ); cap.userData.noEm=true; g.add(cap);
   // silver octagon back-plate (flat-top) sits a touch behind the red face; mounting strap + bolts on the back, toward the post
   const bodyGeo=new THREE.CylinderGeometry(pr,pr,0.05,8); bodyGeo.rotateY(Math.PI/8);   // flat-top spin baked into the geometry so the plate stays PARALLEL to the face (mesh tilt below would otherwise skew it)
   const body=new THREE.Mesh(bodyGeo,mat('#cdd2d8',{m:0.9,r:0.32})); body.rotation.x=Math.PI/2; body.position.set(0,plateY,POLEZ+0.05); body.userData.noEm=true; g.add(body);
@@ -3254,7 +3252,7 @@ function placeStopSigns(){
   const pts=best.pts, a=pts[Math.max(0,bi-1)], b=pts[Math.min(pts.length-1,bi+1)];
   let ax=b.x-a.x, az=b.z-a.z; const al=Math.hypot(ax,az)||1; ax/=al; az/=al;
   _stopX=it.x; _stopZ=it.z; _stopAx=ax; _stopAz=az;
-  const back=ROAD_HALF+2.4, kerb=ROAD_HALF+1.5;   // sit the poured footing off the road side, clear of the tarmac
+  const back=ROAD_HALF+2.4, kerb=ROAD_HALF+0.6;   // sit the poured footing right up against the tarmac edge, like the powerline-pole pours
   for(const sgn of [1,-1]){
     // car on this approach travels toward the crossing in dir (ax,az)*sgn; sign sits back on its right kerb, facing it
     const tx=ax*sgn, tz=az*sgn, rgtx=tz, rgtz=-tx;     // right of travel
