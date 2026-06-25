@@ -114,7 +114,7 @@
 
   .settingRow{display:flex;justify-content:space-between;align-items:center;gap:20px;
     width:340px;padding:8px 0;font-size:14px}
-  input[type=range]{accent-color:#7CFFB2}
+  input[type=range]{accent-color:#7CFFB2;width:160px}
   /* controller/keyboard focus highlight for settings sliders + checkbox */
   .settingRow input.focused{outline:2px solid var(--neon);outline-offset:4px;border-radius:6px;box-shadow:0 0 10px rgba(124,255,178,.6)}
   .settingRow:has(input.focused){background:rgba(124,255,178,.08);border-radius:8px}
@@ -500,8 +500,8 @@
       <div class="settingRow"><span>Camera Sway</span><input id="swayAmt" type="range" min="0" max="1.5" step="0.01" value="0.75"></div>
       <div class="settingRow"><span>Motion Blur</span><input id="mblurAmt" type="range" min="0" max="2" step="0.05" value="1"></div>
       <div class="settingRow"><span>Fog</span><input id="fog" type="range" min="0" max="1" step="0.01" value="0.2"></div>
-      <div class="settingRow"><span>Invert Steer Y</span><input id="invertY" type="checkbox"></div>
-      <div class="settingRow"><span>Toggle Fullscreen</span><input id="fullscreenChk" type="checkbox"></div>
+      <div class="settingRow"><span>Biome Size</span><input id="biomeSize" type="range" min="0" max="1" step="0.25" value="0.5"></div>
+      <div class="settingRow"><span>Toggle Fullscreen</span><input id="fullscreenChk" type="range" min="0" max="1" step="1" value="0"></div>
     </div>
     <div class="row">
       <button class="btn" id="resumeBtn">RESUME</button>
@@ -1014,7 +1014,7 @@ function setTimeOfDay(mode, B){
 // stay inside the far plane so it never clips. fog=1 → densest fog at the old "lowest draw distance" far (440);
 // fog=0 → the blue haze tapers completely off the biome (density 0) at the old "max draw distance" far (2200);
 // fog=0.5 (default) → the old "50% draw distance" look.
-const settings={shake:0.75,sway:0.75,invertY:false,mblur:1,fog:0.2};   // fog default = 20% (lighter); declared here (not in GAME STATE) so the initial setTimeOfDay→applyFog can read fog
+const settings={shake:0.75,sway:0.75,invertY:false,mblur:1,fog:0.2,biomeSize:0.5};   // fog default = 20% (lighter); biomeSize = player-set map scale (0.5 mid = reduced level-1 boundary). Declared here (not in GAME STATE) so the initial setTimeOfDay→applyFog can read fog
 let _baseFogDen=0.0065;
 function applyFog(){
   const f=clamp((settings&&settings.fog!=null)?settings.fog:0.5,0,1);
@@ -1263,6 +1263,7 @@ const _fishes=[];              // ambient fish swimming near fishermen
 let _totalFishCaught=0;       // biome-wide catch tally → triggers fisherman departure at ~12
 let _fishermenLeaving=false;  // flag for pack-up + walk-off sequence
 let _cornField=null;           // FARMLANDS: a lake-sized corn plot laid in rows parallel to a road
+const _cornBenders=[];         // corn InstancedMeshes whose tufts bend away from passing humvees {im,baseM,bx,bz,lean,ax,az}
 const _crows=[];               // crows that graze the corn + flee the saucer/beam/humvee
 let _playerBeaming=false;      // true while the player's tractor beam is firing (scares crows from afar)
 const _lampHalos=[];           // lit lamppost glow halos for breathing animation
@@ -1851,7 +1852,7 @@ function buildPalmCrown(){
 }
 
 /* ---- foliage: trees, bushes, palms, cactus, rocks ---- */
-function buildFoliage(kind,rc=8,pos){
+function buildFoliage(kind,rc=8,pos,roadClr=14){
   const g=new THREE.Group();
   function trunk(r,h,c){const m=new THREE.Mesh(new THREE.CylinderGeometry(r*0.7,r,h,7),mat(c));m.position.y=h/2;m.castShadow=true;g.add(m);return m;}
   function blob(r,c,y,x=0,z=0){const m=new THREE.Mesh(new THREE.IcosahedronGeometry(r,0),mat(c));m.position.set(x,y,z);m.castShadow=true;g.add(m);return m;}
@@ -1868,7 +1869,7 @@ function buildFoliage(kind,rc=8,pos){
   if(pos){
     const h=heightAt(pos.x,pos.z);
     if(h<0.3||h>9) return null;
-    if(nearRoad(pos.x,pos.z,14)) return null;
+    if(nearRoad(pos.x,pos.z,roadClr)) return null;
     if(inCornField(pos.x,pos.z,1.5)) return null;
     sp=new THREE.Vector3(pos.x,h,pos.z);
   } else {
@@ -2016,9 +2017,9 @@ let _cornSoilTex=null;
 function cornSoilTex(){   // light-yellow speckled tilled soil; squircle alpha so the plot reads as a rounded-square field
   if(_cornSoilTex) return _cornSoilTex;
   const c=document.createElement('canvas'); c.width=c.height=256; const x=c.getContext('2d');
-  x.fillStyle='#dec85a'; x.fillRect(0,0,256,256);                                  // base golden-yellow soil
-  for(let i=0;i<2800;i++){ const lite=Math.random()<0.5;                            // speckle
-    x.fillStyle=lite?`rgba(244,224,128,${0.16+Math.random()*0.34})`:`rgba(186,156,62,${0.14+Math.random()*0.3})`;
+  x.fillStyle='#cda636'; x.fillRect(0,0,256,256);                                  // base rich amber-gold soil (deeper so it holds colour at night)
+  for(let i=0;i<2800;i++){ const lite=Math.random()<0.5;                            // speckle — warmer, more saturated grains
+    x.fillStyle=lite?`rgba(236,196,80,${0.18+Math.random()*0.36})`:`rgba(150,112,34,${0.16+Math.random()*0.32})`;
     const s=0.6+Math.random()*3; x.fillRect(Math.random()*256,Math.random()*256,s,s); }
   const img=x.getImageData(0,0,256,256), d=img.data;                                // squircle alpha falloff
   for(let py=0;py<256;py++) for(let px=0;px<256;px++){
@@ -2036,7 +2037,7 @@ function buildCornSoil(f){   // a ground decal under the plot: yellow-speckle so
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
   g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2)); g.setIndex(idx); g.computeVertexNormals();
-  const mesh=new THREE.Mesh(g, new THREE.MeshStandardMaterial({map:cornSoilTex(),transparent:true,roughness:1,metalness:0,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+  const mesh=new THREE.Mesh(g, new THREE.MeshStandardMaterial({map:cornSoilTex(),emissiveMap:cornSoilTex(),emissive:0x6e5212,emissiveIntensity:0.35,transparent:true,roughness:1,metalness:0,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
   mesh.receiveShadow=true; mesh.userData.noBlock=true;   // flat decal — never a collision blocker
   scene.add(mesh); decor.push(mesh);
 }
@@ -2088,13 +2089,56 @@ function buildCornField(){
     const im=new THREE.InstancedMesh(geo,cropMat,mats.length), col=new THREE.Color();
     for(let i=0;i<mats.length;i++){ im.setMatrixAt(i,mats[i]); col.setHSL(...hsl()); im.setColorAt(i,col); }
     im.instanceMatrix.needsUpdate=true; if(im.instanceColor) im.instanceColor.needsUpdate=true;
-    im.castShadow=false; im.receiveShadow=true; im.frustumCulled=false; im.userData.noBlock=true; scene.add(im); decor.push(im); };
+    im.castShadow=false; im.receiveShadow=true; im.frustumCulled=false; im.userData.noBlock=true; scene.add(im); decor.push(im);
+    // register so the tufts can lean away from a passing humvee (base matrices kept; bend recomposed per frame)
+    const N=mats.length, bx=new Float32Array(N), bz=new Float32Array(N), _bp=new THREE.Vector3();
+    for(let i=0;i<N;i++){ _bp.setFromMatrixPosition(mats[i]); bx[i]=_bp.x; bz[i]=_bp.z; }
+    _cornBenders.push({im, baseM:mats, bx, bz, lean:new Float32Array(N), ax:new Float32Array(N), az:new Float32Array(N)}); };
   mkIM(cornTuftGeo(),    greenMats,  ()=>[0.2+rand(-0.05,0.07),0.25,rand(0.8,1.0)]);     // green crop, subtle tint
   mkIM(cornDividerGeo(), yellowMats, ()=>[0.13+rand(-0.02,0.03),0.5,rand(0.85,1.05)]);   // golden divider rows
   _cornField={x:cx,z:cz,dx,dz,nx,nz,halfLen,halfWid,y:heightAt(cx,cz)};
   buildCornSoil(_cornField);   // yellow-speckle soil squircle under the plot
   spawnCrows();
   DBG.log('CORN green='+greenMats.length+' div='+yellowMats.length+' flat='+bestFlat.toFixed(2)+' @('+cx.toFixed(0)+','+cz.toFixed(0)+') crows='+_crows.length);
+}
+/* ---- corn parts the husks: tufts within reach of a passing humvee tilt away from it, then spring back ---- */
+const CORN_BEND_R=6.0;                 // how far from a vehicle the crop starts to lean
+const _cornCars=[];                    // ground humvees that flatten the crop this frame (player + enforcer + backups)
+const _cbP=new THREE.Vector3(), _cbQ=new THREE.Quaternion(), _cbS=new THREE.Vector3(),
+      _cbBend=new THREE.Quaternion(), _cbAxis=new THREE.Vector3(), _cbM=new THREE.Matrix4();
+function updateCornBend(dt){
+  if(!_cornBenders.length || dt<=0) return;
+  _cornCars.length=0;
+  if(state===ST.DEFENSE && Humvee.group.visible) _cornCars.push(Humvee.group.position);   // the rig you drive
+  if(_enforcer && _enforcer.userData.alive && !_enforcer.userData.beamed) _cornCars.push(_enforcer.position);
+  for(const b of _backups){ if(b.userData && b.userData.alive && !b.userData.beamed) _cornCars.push(b.position); }
+  if(!_cornCars.length){ /* still let any leaning crop spring back */ }
+  const R2=CORN_BEND_R*CORN_BEND_R;
+  const downRate=1-Math.pow(0.0008,dt);    // flatten fast as the bumper arrives
+  const backRate=1-Math.pow(0.45,dt);      // recover gently once it passes
+  for(const cb of _cornBenders){
+    const {im,baseM,bx,bz,lean,ax,az}=cb; let dirty=false;
+    for(let i=0;i<bx.length;i++){
+      let best=0;
+      for(const c of _cornCars){
+        const dx=bx[i]-c.x, dz=bz[i]-c.z, d2=dx*dx+dz*dz;
+        if(d2<R2){ const d=Math.sqrt(d2)||1e-4, t=1-d/CORN_BEND_R;
+          if(t>best){ best=t; ax[i]=dx/d; az[i]=dz/d; } }   // remember the away-dir for spring-back too
+      }
+      const prev=lean[i];
+      let nl=prev + (best-prev)*(best>prev?downRate:backRate);
+      if(best===0 && nl<0.002) nl=0;
+      if(nl>0.002){
+        baseM[i].decompose(_cbP,_cbQ,_cbS);
+        _cbAxis.set(az[i],0,-ax[i]);                        // tilt the tassel toward the away-dir, hinged at the soil
+        _cbBend.setFromAxisAngle(_cbAxis, nl*1.15);
+        _cbQ.premultiply(_cbBend);
+        im.setMatrixAt(i, _cbM.compose(_cbP,_cbQ,_cbS)); dirty=true;
+      } else if(prev>0.002){ im.setMatrixAt(i, baseM[i]); dirty=true; }   // settled upright → restore the planted matrix
+      lean[i]=nl;
+    }
+    if(dirty) im.instanceMatrix.needsUpdate=true;
+  }
 }
 function buildCrow(x,z,opts={}){
   const g=new THREE.Group(); const blk=mat(opts.bodyCol||'#15151a',{r:0.6,m:0.1});
@@ -2184,8 +2228,10 @@ function metropolisParkRect(){   // the largest city block (between crossroads),
 }
 function buildPark(p){
   buildParkGrass(p); buildParkSpikes(p);
-  const placeAt=(kind,sc)=>{ for(let t=0;t<18;t++){ const a=rand(0,TAU), rr=Math.sqrt(Math.random()), x=p.x+Math.cos(a)*p.hw*rr*0.82, z=p.z+Math.sin(a)*p.hl*rr*0.82;
-    const f=buildFoliage(kind,0,new THREE.Vector3(x,0,z)); if(f){ if(sc){ f.scale.multiplyScalar(sc); f.userData.collR*=sc; } return f; } } return null; };
+  // sample uniformly across the whole lawn (rr=sqrt → even area spread); the park rect already sits ROAD_HALF+3 off the road,
+  // so an 8-unit road keep-out (vs the default 14) only trims the tarmac edge instead of collapsing everything to the centre
+  const placeAt=(kind,sc)=>{ for(let t=0;t<24;t++){ const a=rand(0,TAU), rr=Math.sqrt(Math.random()), x=p.x+Math.cos(a)*p.hw*rr*0.94, z=p.z+Math.sin(a)*p.hl*rr*0.94;
+    const f=buildFoliage(kind,0,new THREE.Vector3(x,0,z),8); if(f){ if(sc){ f.scale.multiplyScalar(sc); f.userData.collR*=sc; } return f; } } return null; };
   for(let i=0;i<10;i++) placeAt('bush');   // the park is the city's only greenery → plant it fuller
   for(let i=0;i<6;i++) placeAt('tree');
   const big=randInt(1,2); for(let i=0;i<big;i++) placeAt('tree', rand(1.8,2.3));   // one or two large trees
@@ -3395,7 +3441,7 @@ const SAVE_KEY='saucer.save.v1';
 let _savedSettings=null;   // dirty-saved sliders/checkboxes restored on load (fullscreen excluded → always windowed)
 function saveGame(){ try{ localStorage.setItem(SAVE_KEY, JSON.stringify(
   {highScoreLevel, enabledBiomes, enabledModes, enabledTimes, biomeSeen, weatherCycleIdx, weatherVisited, sizeRound, sizeVisited, mblur:settings.mblur,
-   settings:{ volMaster:+($('#volMaster')?.value??0.3), volMusic:+($('#volMusic')?.value??0.3), shake:settings.shake, sway:settings.sway, mblur:settings.mblur, fog:settings.fog, invertY:!!settings.invertY }})); return true; }catch(e){ return false; } }
+   settings:{ volMaster:+($('#volMaster')?.value??0.3), volMusic:+($('#volMusic')?.value??0.3), shake:settings.shake, sway:settings.sway, mblur:settings.mblur, fog:settings.fog, biomeSize:settings.biomeSize }})); return true; }catch(e){ return false; } }
 function loadGame(){ try{ const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null'); if(!s) return;
   if(s.settings && typeof s.settings==='object') _savedSettings=s.settings;   // applied by centerSettings()
   if(typeof s.highScoreLevel==='number') highScoreLevel=Math.max(1,s.highScoreLevel|0);
@@ -3411,15 +3457,14 @@ function loadGame(){ try{ const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'nu
 // apply the dirty-saved sliders/checkboxes (or midpoint defaults). Fullscreen is NEVER restored → always windowed.
 function centerSettings(){
   const sv=_savedSettings||{}, num=(v,def)=>typeof v==='number'?v:def;
-  const vM=num(sv.volMaster,0.3), vU=num(sv.volMusic,0.3), sh=num(sv.shake,0.75), sw=num(sv.sway,0.75), mb=num(sv.mblur,1), iy=!!sv.invertY;
+  const vM=num(sv.volMaster,0.3), vU=num(sv.volMusic,0.3), sh=num(sv.shake,0.75), sw=num(sv.sway,0.75), mb=num(sv.mblur,1), bs=clamp(num(sv.biomeSize,0.5),0,1);
   // fog defaults to the middle; convert an old "drawDist" save (inverse axis) so existing players keep their look
   const fg=typeof sv.fog==='number'?sv.fog:(typeof sv.drawDist==='number'?clamp(1-sv.drawDist,0,1):0.2);
   const set=(id,v)=>{ const el=$('#'+id); if(el) el.value=v; };
-  set('volMaster',vM); set('volMusic',vU); set('shakeAmt',sh); set('swayAmt',sw); set('mblurAmt',mb); set('fog',fg);
-  settings.shake=sh; settings.sway=sw; settings.mblur=mb; settings.fog=fg; settings.invertY=iy;
+  set('volMaster',vM); set('volMusic',vU); set('shakeAmt',sh); set('swayAmt',sw); set('mblurAmt',mb); set('fog',fg); set('biomeSize',bs);
+  settings.shake=sh; settings.sway=sw; settings.mblur=mb; settings.fog=fg; settings.biomeSize=bs;
   applyFog();
-  const iyEl=$('#invertY'); if(iyEl) iyEl.checked=iy;
-  const fc=$('#fullscreenChk'); if(fc) fc.checked=false;   // always boot windowed
+  const fc=$('#fullscreenChk'); if(fc) fc.value=0;   // always boot windowed
   try{ Audio.setVol(vM,vU); }catch(_){}
 }
 function noteHighScore(){ if(level>highScoreLevel){ highScoreLevel=level; saveGame(); } }
@@ -3639,14 +3684,19 @@ function genBiome(idx){
   // SIZE/QUOTA TIER: the whole map stays small until EVERY enabled biome is cleared at the current tier;
   // only then does the next playthrough step the whole set up together ("like set").
   if(!sizeVisited.includes(idx)) sizeVisited.push(idx);
-  // level-based scaling: every 6 levels = +10% map +5 quota, every 12 levels = +10 rockets
+  // level-based DIFFICULTY scaling (no longer touches map size): every 6 levels = +5 quota, every 12 levels = +10 rockets
   const tier6=Math.floor((level-1)/6)||0;
   const tier12=Math.floor((level-1)/12);
-  const sizeScale=Math.min(2, 1.0+tier6*0.1);
-  const objScale =Math.min(3, 1.0+tier6*0.1);
-  _mapMaxed = sizeScale>=1.999;
-  _bigLevel = sizeScale>=1.5;   // ~half max size (≈ lvl 31+) → enables the enforcer-humvee reinforcement + alt win
-  WORLD=BASE_WORLD*sizeScale*(B.key==='METROPOLIS'?0.7:1);   // METROPOLIS: a SMALLER, more compact city map (~49% of the area) — quota stays doubled, so it reads as a denser downtown rather than a sprawling one
+  // BIOME SIZE is player-controlled via the pause-menu slider — boundaries no longer grow with level.
+  // Mid-slider (0.5) = the old level-1 boundary knocked down 25%; left = compact (best perf), right = sprawling.
+  // Empty/left still yields a fully scaled, playable map (object density tracks the size), just smaller and lighter.
+  const sizeFactor=lerp(0.7, 1.4, clamp(settings.biomeSize??0.5, 0, 1));
+  WORLD=BASE_WORLD*0.75*sizeFactor*(B.key==='METROPOLIS'?0.7:1);   // 0.75 = the 25% reduction from the old level-1 size; METROPOLIS stays a tighter, denser downtown
+  // structures/foliage counts follow the chosen map size → a smaller world genuinely spawns fewer objects (the perf win)
+  const objScale =Math.max(0.5, 0.75*sizeFactor);
+  // late-game encounters are now gated on LEVEL (decoupled from map size), preserving their old level thresholds
+  _mapMaxed = level>=61;   // very late game → buffs the FBI-mode AI saucer (was sizeScale≈2 ≈ lvl 61)
+  _bigLevel = level>=31;   // late game → enforcer-humvee reinforcement + alt win (was sizeScale≥1.5 ≈ lvl 31)
   quota = Math.min(99, 15 + tier6*5);
   if(B.key==='METROPOLIS') quota = Math.min(99, quota*2);
   updateQuota();
@@ -3693,7 +3743,7 @@ function genBiome(idx){
   // roads + powerlines FIRST so _roadPts is populated before structures/foliage spawn
   buildRoadsAndPower();
   // FARMLANDS: lay a lake-sized corn field beside a road + drop in its grazing crows (old corn/crows already disposed with decor above)
-  _cornField=null; _crows.length=0;
+  _cornField=null; _crows.length=0; _cornBenders.length=0;
   if(B.key==='FARMLANDS') buildCornField();
   if(B.key==='FARMLANDS' && lakes.length){ const lk=lakes[0];   // one turtle paddling on the farmland lake
     const a=rand(0,TAU), d=rand(0,lk.r*0.45), tx=lk.x+Math.cos(a)*d, tz=lk.z+Math.sin(a)*d;
@@ -4527,6 +4577,7 @@ function frame(){
   navPoll();   // controller navigation of menus
 
   if(state===ST.PLAY||state===ST.TRANSITION) updateTraffic(dt);   // ambient cars cruise until the heat is on
+  if(state!==ST.MENU&&state!==ST.PAUSE&&state!==ST.FADE) updateCornBend(dt);   // crop husks lean aside for passing humvees
 
   // idle motion: people shuffle toward the saucer (easy pickings); others mill about
   const sp=Saucer.group.position;
@@ -6721,7 +6772,7 @@ $('#toMenuBtn').onclick=()=>{ Audio.sfx.ui();
 
 // settings sliders — each blips a SINE note from the hologram pad's A-major chord (A C# E A C#),
 // so the controls ring in tune with the engine-purr idle; pitch sweeps ±¼-octave across the slider's travel
-const _sliderNote={volMaster:220, volMusic:277, shakeAmt:329, swayAmt:440, mblurAmt:554, fog:659};
+const _sliderNote={volMaster:220, volMusic:277, shakeAmt:329, swayAmt:440, mblurAmt:554, fog:659, biomeSize:740, fullscreenChk:880};
 function sliderBlip(id,v){ const el=$('#'+id); if(!el) return;
   const min=+el.min||0, max=(el.max!==''?+el.max:1), n=clamp((v-min)/((max-min)||1),0,1);
   const f=_sliderNote[id]*Math.pow(2,(n-0.5)*0.5);          // value sweeps the note within ±¼ octave
@@ -6732,11 +6783,12 @@ $('#shakeAmt').oninput=e=>{settings.shake=+e.target.value;sliderBlip('shakeAmt',
 $('#swayAmt').oninput=e=>{settings.sway=+e.target.value;sliderBlip('swayAmt',+e.target.value);markSaveDirty();};
 $('#mblurAmt').oninput=e=>{ settings.mblur=+e.target.value; saveGame(); sliderBlip('mblurAmt',+e.target.value); };
 $('#fog').oninput=e=>{ settings.fog=+e.target.value; applyFog(); sliderBlip('fog',+e.target.value); markSaveDirty(); };
-$('#invertY').onchange=e=>{settings.invertY=e.target.checked;Audio.sfx.ui();markSaveDirty();};
-$('#fullscreenChk').onchange=e=>{ if(e.target.checked){ document.documentElement.requestFullscreen?.().catch(()=>{}); }else{ document.exitFullscreen?.().catch(()=>{}); } };
-addEventListener('fullscreenchange',()=>{ const el=$('#fullscreenChk'); if(el) el.checked=!!document.fullscreenElement; });
+$('#biomeSize').oninput=e=>{ settings.biomeSize=+e.target.value; sliderBlip('biomeSize',+e.target.value); markSaveDirty(); };   // applies on the next biome generation
+// binary slider (0 = windowed, 1 = fullscreen) — renders identically to the other sliders, snaps between empty/full
+$('#fullscreenChk').oninput=e=>{ if(+e.target.value>=0.5){ document.documentElement.requestFullscreen?.().catch(()=>{}); }else{ document.exitFullscreen?.().catch(()=>{}); } sliderBlip('fullscreenChk',+e.target.value); };
+addEventListener('fullscreenchange',()=>{ const el=$('#fullscreenChk'); if(el) el.value=document.fullscreenElement?1:0; });
 // init checkbox state on settings open
-{ const el=$('#fullscreenChk'); if(el) el.checked=!!document.fullscreenElement; }
+{ const el=$('#fullscreenChk'); if(el) el.value=document.fullscreenElement?1:0; }
 
 /* ---------------- SAVE + LEVELS (replay) ---------------- */
 let selLevel=1;
@@ -6882,7 +6934,7 @@ function refreshFocus(){
 function adjustFocus(dir){
   const el=focusList[focusIndex]; if(!el) return;
   if(el.tagName==='INPUT' && el.type==='range'){
-    const min=+el.min||0, max=(el.max!==''?+el.max:1), notch=(max-min)/10;
+    const min=+el.min||0, max=(el.max!==''?+el.max:1), step=+el.step||0, notch=Math.max((max-min)/10, step);  // step floor so a binary 0/1 slider actually flips
     el.value=clamp((+el.value)+dir*notch, min, max);
     el.dispatchEvent(new Event('input',{bubbles:true}));        // run its oninput handler
     Audio.sfx.ui();
