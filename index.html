@@ -5696,7 +5696,8 @@ function humveeSit(dt){
   }
   const B=BIOMES[curBiomeIdx], off=!onRoadDeck(h.position.x,h.position.z);
   // fading tyre streaks from ALL four wheels while off-road (continuous worn marks in the dirt)
-  if(off && _hspeed>5){ _streakT-=dt; if(_streakT<=0){ _streakT=0.045; const sc=shade(B.ground,-0.34); for(let wi=0;wi<W.length;wi++) TireStreaks.drop(wi,W[wi]._wx,W[wi]._wz,sc); } }
+  // PYRAMIDS: keep tracks near-invisible sand-on-sand, but a warm yellow tint (low blue) so they don't read greenish
+  if(off && _hspeed>5){ _streakT-=dt; if(_streakT<=0){ _streakT=0.045; const sc=B.key==='PYRAMIDS'?'#cdaa57':shade(B.ground,-0.34); for(let wi=0;wi<W.length;wi++) TireStreaks.drop(wi,W[wi]._wx,W[wi]._wz,sc); } }
   else TireStreaks.penUp();   // on the tar or stopped → lift the pen so the next off-road run starts a fresh line
   // dust puffs off the rear tyres ONLY when boosting or strafing (not from plain cruising)
   const boosting=(_boostCharge||0)>0.4, strafing=Math.abs(_strafeInput||0)>0.1;
