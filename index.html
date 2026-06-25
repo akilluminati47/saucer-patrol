@@ -1148,22 +1148,20 @@ const Saucer = (()=>{
   hrring.position.y=0.2; hrring.rotation.x=Math.PI/2;
 
   // --- two seats (aliens sit in them) ---
-  // bucket seat: an oval ridge cutout that cradles the alien (head-on you see the alien sat IN the oval), silver-lined rim, empty space between the two
   function seat(x){
     const s=new THREE.Group();
     const seatMat=std(0x1a2740,{e:0x0c1a30,ei:0.3,m:0.4,r:0.6});
-    const silver=std(0xd6dbe2,{m:0.95,r:0.25,e:0x3a3f47,ei:0.3});   // brushed silver that still reads in the dim cockpit
-    const OY=0.42;                                              // oval centre (seat-local) — sits over the alien's torso
-    // concave oval pocket behind the alien (the bucket the alien nestles into)
-    const bucket=new THREE.Mesh(new THREE.SphereGeometry(0.5,22,16,0,Math.PI*2,0,Math.PI*0.5),seatMat);
-    bucket.material.side=THREE.BackSide; bucket.scale.set(0.62,0.62,0.4); bucket.rotation.x=-Math.PI/2;   // mouth opens toward the alien/camera (-z)
-    bucket.position.set(0,OY,0.46); s.add(bucket);
-    // raised oval ridge framing the pocket (the cutout rim)
-    const ridge=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.05,14,30),seatMat); ridge.scale.set(1.0,1.45,0.75); ridge.position.set(0,OY,0.26); s.add(ridge);
-    // silver lining on the bucket rim
-    const lining=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.03,14,30),silver); lining.scale.set(1.0,1.45,0.75); lining.position.set(0,OY,0.23); s.add(lining);
-    // glowing seat trim across the base of the cutout
-    const trim=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.014,10,24,Math.PI),std(0x48e0ff,{e:0x48e0ff,ei:1.3})); trim.scale.set(1.0,1.45,0.75); trim.rotation.z=Math.PI; trim.position.set(0,OY,0.225); s.add(trim);
+    const base=new THREE.Mesh(new THREE.BoxGeometry(0.62,0.18,0.6),seatMat); base.position.set(0,0.34,0.18); s.add(base);
+    const backrest=new THREE.Mesh(new THREE.BoxGeometry(0.62,0.95,0.16),seatMat); backrest.position.set(0,0.85,0.46); backrest.rotation.x=-0.12; s.add(backrest);
+    const head=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.26,0.16),seatMat); head.position.set(0,1.38,0.5); s.add(head);
+    // sculpted seat well + back hollow: concave dishes carved where the alien's body meets the seat, so it nestles into a contoured surface instead of clipping a flat pan/backrest
+    const hollow=std(0x16223a,{e:0x0c1a30,ei:0.35,m:0.4,r:0.6}); hollow.side=THREE.BackSide;
+    const pan=new THREE.Mesh(new THREE.SphereGeometry(0.3,20,14,0,Math.PI*2,Math.PI*0.5,Math.PI*0.5),hollow);  // bowl, opening up
+    pan.scale.set(1.05,0.75,1.05); pan.position.set(0,0.45,0.1); s.add(pan);
+    const backWell=new THREE.Mesh(new THREE.SphereGeometry(0.32,20,16,0,Math.PI*2,0,Math.PI*0.55),hollow);     // vertical hollow cradling the back
+    backWell.rotation.x=Math.PI/2-0.12; backWell.scale.set(0.95,0.5,1.2); backWell.position.set(0,0.86,0.42); s.add(backWell);
+    // glowing seat trim
+    const trim=new THREE.Mesh(new THREE.BoxGeometry(0.64,0.05,0.62),std(0x48e0ff,{e:0x48e0ff,ei:1.3})); trim.position.set(0,0.44,0.18); s.add(trim);
     s.position.set(x,0,0); cockpit.add(s);
   }
   seat(-0.66); seat(0.66);
