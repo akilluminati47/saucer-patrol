@@ -1106,9 +1106,9 @@ const Saucer = (()=>{
     // arm (for high five) — anchored to body
     const arm=new THREE.Mesh(new THREE.CapsuleGeometry(0.05,0.32,4,8),skin.clone());
     arm.position.set(x>0?-0.22:0.22,-0.4,0.05); arm.rotation.z=x>0?-0.6:0.6; a.add(arm); a.userData.arm=arm;
-    // arm on the OTHER side — a mirror copy of the action arm (same shoulder, mirrored); rests like it in flight, lifts only at the high-five
+    // arm on the OTHER side — a live mirror of the action arm (z flipped); driven each frame in updateAliens
     const arm2=new THREE.Mesh(new THREE.CapsuleGeometry(0.05,0.32,4,8),skin.clone());
-    arm2.position.set(x>0?0.22:-0.22,-0.4,0.05); arm2.rotation.set(-0.5,0,x>0?0.35:-0.35); a.add(arm2); a.userData.arm2=arm2;
+    arm2.position.set(x>0?0.22:-0.22,-0.4,0.05); arm2.rotation.set(0,0,x>0?0.6:-0.6); a.add(arm2); a.userData.arm2=arm2;
     // HEAD group (turns to glance)
     const head=new THREE.Group(); head.position.y=0.02; a.add(head); a.userData.head=head;
     const skull=new THREE.Mesh(new THREE.SphereGeometry(0.36,18,18),skin.clone());
@@ -5226,20 +5226,9 @@ function updateAliens(dt){
       targZ+shake+Math.sin(T*0.9+ph)*(inDamage?0:0.04) - leanK*(i?0.5:-0.5), inDamage?0.15:0.08);
     a.userData.arm.rotation.x=lerp(a.userData.arm.rotation.x,
       targX+Math.sin(T*1.1+ph)*(inDamage?0:0.04) - leanK*0.3, inDamage?0.15:0.08);
-    // arm on the other side: mirrors the action arm's tucked resting pose, but every so often relaxes straight DOWN
-    // (hand-down) for a few seconds before tucking back. Never lifts on its own (only at the high-five).
+    // outer arm is simply a live MIRROR of the inner (action) arm — z flipped, same back-tilt. Mirrors everything it does.
     const a2=a.userData.arm2;
-    if(a2){
-      const u=a.userData;
-      if(u.armDropNext===undefined){ u.armDropNext=rand(5,12); u.armDropT=0; }
-      if(u.armDropT>0) u.armDropT-=dt;
-      else { u.armDropNext-=dt; if(u.armDropNext<=0){ u.armDropT=rand(1.6,3.8); u.armDropNext=rand(7,15); } }
-      const down=u.armDropT>0;
-      const tz=(down?(i?0.1:-0.1):(i?0.35:-0.35))+Math.sin(T*0.9+ph)*0.04 + leanK*(i?0.5:-0.5);  // rest = down-and-slightly-out; drop = straight hand-down
-      const tx=(down?0.05:-0.5)+Math.sin(T*1.1+ph)*0.04 - leanK*0.3;                              // both hang DOWN at the side (never up toward the chin)
-      a2.rotation.z=lerp(a2.rotation.z, tz, 0.06);
-      a2.rotation.x=lerp(a2.rotation.x, tx, 0.06);
-    }
+    if(a2){ a2.rotation.z=-a.userData.arm.rotation.z; a2.rotation.x=a.userData.arm.rotation.x; }
     const idleYaw=Math.sin(T*0.5+i*1.7)*0.18;
     const lookOther=i?0.95:-0.95;
     const lookFirst=_damageFirst===0?-0.95:0.95;  // look at the first raiser
@@ -5267,14 +5256,8 @@ function updateClear(dt){
   a0.position.x=lerp(-0.66,-0.42,k); a1.position.x=lerp(0.66,0.42,k);
   a0.userData.arm.rotation.z=lerp(-0.6,-2.0,k)+bounce*0.2;
   a1.userData.arm.rotation.z=lerp(0.6,2.0,k)-bounce*0.2;
-  // throw the OTHER arm up too — mirror of the action arm's slap (z flipped) on the other shoulder, a beat later
-  if(a0.userData.arm2){
-    const k2=clamp((highFiveT-0.2)*2.2,0,1), bounce2=Math.abs(Math.cos(highFiveT*6))*(highFiveT<2?1:0.3);
-    a0.userData.arm2.rotation.z=lerp(-0.35, 2.0,k2)+bounce2*0.18;
-    a1.userData.arm2.rotation.z=lerp( 0.35,-2.0,k2)-bounce2*0.18;
-    a0.userData.arm2.rotation.x=lerp(a0.userData.arm2.rotation.x,-0.4,0.1);
-    a1.userData.arm2.rotation.x=lerp(a1.userData.arm2.rotation.x,-0.4,0.1);
-  }
+  // outer arms mirror the inner ones through the high-five too (both arms thrown up, symmetric)
+  [a0,a1].forEach(a=>{ if(a.userData.arm2){ a.userData.arm2.rotation.z=-a.userData.arm.rotation.z; a.userData.arm2.rotation.x=a.userData.arm.rotation.x; } });
   a0.position.y=1.55+bounce*0.12; a1.position.y=1.55+bounce*0.12;
   a0.rotation.z=lerp(0,0.3,k); a1.rotation.z=lerp(0,-0.3,k);
   a0.userData.head.rotation.y=lerp(a0.userData.head.rotation.y,-0.8,0.15); // look at each other
@@ -5348,7 +5331,7 @@ function updateFade(dt,T){
     // updateCamera is skipped during FADE, so the camera is close in the cockpit but the shell would keep its flight value (off)
     // → the old/finished biome shows behind the aliens. Force the opaque shell on for the whole close-up cruise.
     Saucer.cockpitShell.visible=true; Saucer.holo.visible=true;
-    Saucer.aliens.forEach((a,i)=>{ a.position.x=i?0.66:-0.66; a.rotation.z=0; a.userData.arm.rotation.z=i?0.6:-0.6; if(a.userData.arm2) a.userData.arm2.rotation.set(-0.5,0,i?0.35:-0.35); a.userData.head.rotation.set(0,0,0); });
+    Saucer.aliens.forEach((a,i)=>{ a.position.x=i?0.66:-0.66; a.rotation.z=0; a.userData.arm.rotation.z=i?0.6:-0.6; if(a.userData.arm2) a.userData.arm2.rotation.set(0,0,i?-0.6:0.6); a.userData.head.rotation.set(0,0,0); });
     hoverShip(dt,0);
     Saucer.group.rotation.x=lerp(Saucer.group.rotation.x,-0.16,0.05);
     camera.position.copy(shipLocal(0,1.9,-1.8)); camera.lookAt(shipLocal(0,1.7,0.25));
