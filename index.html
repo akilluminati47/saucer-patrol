@@ -3190,14 +3190,15 @@ function placeStopSigns(){
   }
 }
 const traffic=[];
+let _trafficThinned=false;   // METROPOLIS: once the heat lands, the dense 2x traffic is thinned to 1x (one-shot)
 function clearTraffic(){
   for(const c of traffic){ const i=targets.indexOf(c.g); if(i>=0) targets.splice(i,1); scene.remove(c.g); }
   traffic.length=0;
 }
 function spawnTraffic(B){
-  clearTraffic();
+  clearTraffic(); _trafficThinned=false;
   const isMetro = B.key==='METROPOLIS';
-  const n = (isMetro ? Math.min(24, _roadPaths.length*6) : Math.min(8, _roadPaths.length*2));
+  const n = (isMetro ? Math.min(24, _roadPaths.length*6) : Math.min(8, _roadPaths.length*2));   // METROPOLIS spawns 2x — thinned to 1x when the heat arrives
   const placed=[];   // already-placed car positions — new cars keep clear so none spawn overlapping
   // place one vehicle on a road path, clear of others; forceTaxi guarantees a taxi. returns true if placed.
   function place(path, forceTaxi){
@@ -3225,7 +3226,19 @@ function spawnTraffic(B){
   let guard=0; while(traffic.length<n && guard++<n*4) place(pick(_roadPaths), false);
 }
 function updateTraffic(dt){
-  if(chasersSpawned) return;
+  if(chasersSpawned){
+    // heat just landed → on METROPOLIS thin the dense pre-heat traffic from 2x down to 1x (once), dropping the
+    // farthest cars first so the cull happens off-screen; then traffic freezes for the pursuit as before
+    if(!_trafficThinned){ _trafficThinned=true;
+      if(BIOMES[curBiomeIdx].key==='METROPOLIS' && traffic.length>1){
+        const keep=Math.ceil(traffic.length/2), need=traffic.length-keep, sp=Saucer.group.position;
+        const order=traffic.map(c=>({c,d:(c.g.position.x-sp.x)**2+(c.g.position.z-sp.z)**2})).sort((a,b)=>b.d-a.d);
+        const rem=[]; for(const o of order){ if(rem.length>=need) break; if(!o.c.g.userData.beamed) rem.push(o.c); }
+        for(const c of rem){ const i=targets.indexOf(c.g); if(i>=0) targets.splice(i,1); scene.remove(c.g); const ti=traffic.indexOf(c); if(ti>=0) traffic.splice(ti,1); }
+      }
+    }
+    return;
+  }
   for(let k=traffic.length-1;k>=0;k--){ if(!traffic[k].g.userData.alive) traffic.splice(k,1); }
   // heading at each car's current spot (+ tick down any stop timer)
   for(const c of traffic){ const pts=c.path.pts, L=pts.length-1, f=c.t*L, i=Math.min(L-1,Math.floor(f)), a=pts[i], b=pts[i+1];
