@@ -1106,6 +1106,9 @@ const Saucer = (()=>{
     // arm (for high five) — anchored to body
     const arm=new THREE.Mesh(new THREE.CapsuleGeometry(0.05,0.32,4,8),skin.clone());
     arm.position.set(x>0?-0.22:0.22,-0.4,0.05); arm.rotation.z=x>0?-0.6:0.6; a.add(arm); a.userData.arm=arm;
+    // arm on the OTHER side — a mirror copy of the action arm (same shoulder, mirrored); rests like it in flight, lifts only at the high-five
+    const arm2=new THREE.Mesh(new THREE.CapsuleGeometry(0.05,0.32,4,8),skin.clone());
+    arm2.position.set(x>0?0.22:-0.22,-0.4,0.05); arm2.rotation.set(-1.6,0,x>0?-0.8:0.8); a.add(arm2); a.userData.arm2=arm2;
     // HEAD group (turns to glance)
     const head=new THREE.Group(); head.position.y=0.02; a.add(head); a.userData.head=head;
     const skull=new THREE.Mesh(new THREE.SphereGeometry(0.36,18,18),skin.clone());
@@ -1145,14 +1148,22 @@ const Saucer = (()=>{
   hrring.position.y=0.2; hrring.rotation.x=Math.PI/2;
 
   // --- two seats (aliens sit in them) ---
+  // bucket seat: an oval ridge cutout that cradles the alien (head-on you see the alien sat IN the oval), silver-lined rim, empty space between the two
   function seat(x){
     const s=new THREE.Group();
     const seatMat=std(0x1a2740,{e:0x0c1a30,ei:0.3,m:0.4,r:0.6});
-    const base=new THREE.Mesh(new THREE.BoxGeometry(0.62,0.18,0.6),seatMat); base.position.set(0,0.34,0.18); s.add(base);
-    const backrest=new THREE.Mesh(new THREE.BoxGeometry(0.62,0.95,0.16),seatMat); backrest.position.set(0,0.85,0.46); backrest.rotation.x=-0.12; s.add(backrest);
-    const head=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.26,0.16),seatMat); head.position.set(0,1.38,0.5); s.add(head);
-    // glowing seat trim
-    const trim=new THREE.Mesh(new THREE.BoxGeometry(0.64,0.05,0.62),std(0x48e0ff,{e:0x48e0ff,ei:1.3})); trim.position.set(0,0.44,0.18); s.add(trim);
+    const silver=std(0xd6dbe2,{m:0.95,r:0.25,e:0x3a3f47,ei:0.3});   // brushed silver that still reads in the dim cockpit
+    const OY=0.42;                                              // oval centre (seat-local) — sits over the alien's torso
+    // concave oval pocket behind the alien (the bucket the alien nestles into)
+    const bucket=new THREE.Mesh(new THREE.SphereGeometry(0.5,22,16,0,Math.PI*2,0,Math.PI*0.5),seatMat);
+    bucket.material.side=THREE.BackSide; bucket.scale.set(0.62,0.62,0.4); bucket.rotation.x=-Math.PI/2;   // mouth opens toward the alien/camera (-z)
+    bucket.position.set(0,OY,0.46); s.add(bucket);
+    // raised oval ridge framing the pocket (the cutout rim)
+    const ridge=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.05,14,30),seatMat); ridge.scale.set(1.0,1.45,0.75); ridge.position.set(0,OY,0.26); s.add(ridge);
+    // silver lining on the bucket rim
+    const lining=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.03,14,30),silver); lining.scale.set(1.0,1.45,0.75); lining.position.set(0,OY,0.23); s.add(lining);
+    // glowing seat trim across the base of the cutout
+    const trim=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.014,10,24,Math.PI),std(0x48e0ff,{e:0x48e0ff,ei:1.3})); trim.scale.set(1.0,1.45,0.75); trim.rotation.z=Math.PI; trim.position.set(0,OY,0.225); s.add(trim);
     s.position.set(x,0,0); cockpit.add(s);
   }
   seat(-0.66); seat(0.66);
@@ -1286,37 +1297,41 @@ function regenTerrain(B){
   const isPyramids = B && B.key==='PYRAMIDS';
   if(isOcean){
     _oceanBase=7;   // deep ocean floor subtracted from base height so most of the map is water
+    const isleScale=clamp(WORLD/BASE_WORLD,0.6,1.05);           // smaller biomes → proportionally smaller islands (leaves open water for the volcanoes)
     const nI=2;                                                  // exactly two main islands for a guaranteed road bridge in the middle
     for(let i=0;i<nI;i++){
       let tries=0, ix, iz, ir, ih;
       do{
-        ix=rand(-WORLD*0.55,WORLD*0.55); iz=rand(-WORLD*0.55,WORLD*0.55); ih=rand(16,22); ir=rand(36,58);
+        ix=rand(-WORLD*0.55,WORLD*0.55); iz=rand(-WORLD*0.55,WORLD*0.55); ih=rand(16,22); ir=rand(36,58)*isleScale;
         let ok=true;
         for(const p of _islands){ const d=Math.hypot(ix-p.x,iz-p.z); if(d<(ir+p.r)*1.5){ ok=false; break; } }
         if(ok||++tries>40) break;
       }while(true);
       _islands.push({x:ix,z:iz,h:ih,r:ir});
     }
-    // add 2-3 volcano/mountain peaks sprouting from ocean floor — avoid the road corridor between islands
+    // MICRO VOLCANOES: small cones that just breach the surface, always placed in open water clear of the islands AND
+    // the whole island-to-island road line (the road must never climb them). Footprint scales down on small biomes.
     const nVolcanoes=randInt(2,3);
+    const wScale=clamp(WORLD/BASE_WORLD,0.45,1.05);
     const isleRoad = _islands.length>=2 ? {ax:_islands[0].x, az:_islands[0].z, bx:_islands[1].x, bz:_islands[1].z} : null;
+    let roadN=null;
+    if(isleRoad){ const rdx=isleRoad.bx-isleRoad.ax, rdz=isleRoad.bz-isleRoad.az, rl=Math.hypot(rdx,rdz)||1; roadN={nx:-rdz/rl, nz:rdx/rl}; }
     for(let v=0;v<nVolcanoes;v++){
-      let tries=0, vx, vz;
-      do{
-        vx=rand(-WORLD*0.6,WORLD*0.6); vz=rand(-WORLD*0.6,WORLD*0.6);
+      const r=Math.max(6, rand(9,15)*wScale);                  // micro footprint
+      let bestSpot=null, bestDepth=Infinity;
+      for(let tries=0;tries<70;tries++){
+        const vx=rand(-WORLD*0.62,WORLD*0.62), vz=rand(-WORLD*0.62,WORLD*0.62);
+        let clear=true;
+        for(const p of _islands){ if(Math.hypot(vx-p.x,vz-p.z) < p.r + r + 20){ clear=false; break; } }   // clear of every island/volcano skirt
+        if(!clear) continue;
+        if(roadN && Math.abs((vx-isleRoad.ax)*roadN.nx+(vz-isleRoad.az)*roadN.nz) < r+30) continue;        // off the entire road line (not just the span)
         const hHere=heightAt(vx,vz);
-        let far=hHere<WATER_LEVEL-3;
-        for(const p of _islands){ if(Math.hypot(vx-p.x,vz-p.z)<p.r*2.5){ far=false; break; } }
-        // keep volcanoes out of the road corridor between the two main islands
-        if(isleRoad){
-          const rdx=isleRoad.bx-isleRoad.ax, rdz=isleRoad.bz-isleRoad.az, rl=Math.hypot(rdx,rdz)||1;
-          const t=clamp(((vx-isleRoad.ax)*rdx+(vz-isleRoad.az)*rdz)/(rl*rl),0,1);
-          const px=isleRoad.ax+rdx*t, pz=isleRoad.az+rdz*t;
-          if(Math.hypot(vx-px,vz-pz)<40) far=false;
-        }
-        if(far||++tries>50) break;
-      }while(true);
-      _islands.push({x:vx,z:vz,h:rand(44,64),r:rand(14,26)});
+        if(hHere>WATER_LEVEL-3) continue;                       // must sit on genuinely submerged seabed
+        if(hHere<bestDepth){ bestDepth=hHere; bestSpot={x:vx,z:vz}; }   // prefer the deepest open water
+      }
+      if(!bestSpot) continue;   // no clean water spot this map → skip rather than misplace one on land/road
+      const h=rand(11,17)+ (WATER_LEVEL+3);   // peak pokes ~5-11 above the waterline regardless of map size (stays a visible micro-volcano)
+      _islands.push({x:bestSpot.x,z:bestSpot.z,h,r,volcano:true});
     }
   } else if(B.key==='FARMLANDS'){
     // flat farmland: gentle rolling hills, small ponds
@@ -1663,9 +1678,10 @@ function buildTarget(kind, biome, forceMale){
 let waterMesh=null;
 /* ISLES: pick a coastal position near an island shoreline */
 function randomCoastalPos(minDist=3,maxDist=14){
-  if(_islands.length>0){
+  const coastIsles=_islands.filter(p=>!p.volcano);   // people live on the real islands, never the micro volcanoes
+  if(coastIsles.length>0){
     for(let t=0;t<30;t++){
-      const isl=_islands[randInt(0,_islands.length-1)];
+      const isl=coastIsles[randInt(0,coastIsles.length-1)];
       const ang=rand(0,TAU);
       for(let d=isl.r*0.35;d<isl.r*1.2;d+=2.5){
         const x=isl.x+Math.cos(ang)*d, z=isl.z+Math.sin(ang)*d;
@@ -2775,16 +2791,18 @@ function buildRoadsAndPower(){
     [-0.45,0,0.45].forEach(f=>lines.push({a:V(WORLD*f,-WORLD*0.86), b:V(WORLD*f,WORLD*0.86)}));     // N-S
   } else if(B.water && _islands.length>=2){
     // ocean biome: find flattest road across two islands, avoiding volcano peaks
-    let regIsles = _islands.filter(p=>p.h<=30);
-    const volcs = _islands.filter(p=>p.h>30);
+    let regIsles = _islands.filter(p=>!p.volcano);
+    const volcs = _islands.filter(p=>p.volcano);
+    if(regIsles.length<2) regIsles=[...regIsles, ..._islands].filter((p,i,a)=>a.indexOf(p)===i && !p.volcano).sort((a,b)=>b.r-a.r).slice(0,2);
     if(regIsles.length<2) regIsles=[..._islands].sort((a,b)=>b.r-a.r).slice(0,2);
     // score a candidate road path: lower = flatter + volcano-free
     function scorePath(sx,sz,ex,ez){
       const dx=ex-sx, dz=ez-sz, dist=Math.hypot(dx,dz)||1, nx=dx/dist, nz=dz/dist;
       let slopeSum=0, n=0, prevH=null, volcPen=0;
       for(const v of volcs){
+        const keep=Math.max(v.r*2.5, v.r+ROAD_HALF+14);          // wide berth so the deck never rides up a cone, even a micro one
         const d=Math.abs((v.x-sx)*nz-(v.z-sz)*nx);
-        if(d<v.r*2.5) volcPen+=100000*(1-d/(v.r*2.5));
+        if(d<keep) volcPen+=100000*(1-d/keep);
       }
       for(let t=0;t<=dist;t+=2){ const h=heightAt(sx+nx*t,sz+nz*t); if(prevH!==null) slopeSum+=Math.abs(h-prevH); prevH=h; n++; }
       return slopeSum/n*100+volcPen;
@@ -3199,22 +3217,28 @@ function _stopSignTex(){
   x.fillStyle='#ffffff'; x.font='bold 78px Arial'; x.textAlign='center'; x.textBaseline='middle'; x.fillText('STOP',128,138);
   const t=new THREE.CanvasTexture(c); t.anisotropy=8; return t;
 }
-// a person-height kerbside STOP sign: shiny red octagon on the front, silvery plate + mounting post visible on the back
+// a person-height kerbside STOP sign set into a poured-concrete footing: shiny red octagon (reads upright/level) facing traffic
 function buildStopSign(){
   const g=new THREE.Group();
-  const pr=0.34, plateY=1.5, POLEZ=-0.12, TOP=1.66;          // sized to stand about as tall as a person
-  // galvanised post (mounted behind the sign so it shows on the back, hidden from the front)
-  const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.058,TOP,10),mat('#9aa0a8',{m:0.85,r:0.4})); pole.position.set(0,TOP/2,POLEZ); pole.userData.noEm=true; g.add(pole);
-  const cap=new THREE.Mesh(new THREE.SphereGeometry(0.052,10,8),mat('#aab0b8',{m:0.85,r:0.4})); cap.position.set(0,TOP,POLEZ); cap.userData.noEm=true; g.add(cap);
-  // silvery octagon back-plate (thin extruded octagon)
-  const body=new THREE.Mesh(new THREE.CylinderGeometry(pr,pr,0.05,8),mat('#cdd2d8',{m:0.9,r:0.32})); body.rotation.x=Math.PI/2; body.rotation.z=Math.PI/8; body.position.set(0,plateY,POLEZ+0.085); body.userData.noEm=true; g.add(body);
-  // mounting strap + two bolts clamping the plate to the post (visible from behind)
-  const strap=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.46,0.05),mat('#b4bac2',{m:0.85,r:0.45})); strap.position.set(0,plateY,POLEZ+0.03); strap.userData.noEm=true; g.add(strap);
-  [0.13,-0.13].forEach(dy=>{ const bolt=new THREE.Mesh(new THREE.CylinderGeometry(0.022,0.022,0.16,6),mat('#5e646c',{m:0.95,r:0.3})); bolt.rotation.x=Math.PI/2; bolt.position.set(0,plateY+dy,POLEZ+0.085); bolt.userData.noEm=true; g.add(bolt); });
-  // front face: shiny red STOP octagon
-  const fmat=new THREE.MeshStandardMaterial({map:_stopSignTex(),transparent:true,metalness:0.35,roughness:0.3,emissive:0x3a0000,emissiveIntensity:0.2});
-  const face=new THREE.Mesh(new THREE.CircleGeometry(pr+0.01,8),fmat); face.rotation.z=Math.PI/8; face.position.set(0,plateY,POLEZ+0.115); face.userData.noEm=true; g.add(face);
+  const pr=0.34, plateY=1.6, POLEZ=-0.10, TOP=1.78;          // sign-plate height + the post length rising out of the footing
+  // POURED CONCRETE FOOTING — the post is set into it; it sinks slightly into the ground so the sign always reads grounded + level
+  const cmat=mat('#b8b4ac',{m:0,r:0.96});
+  const foot =new THREE.Mesh(new THREE.CylinderGeometry(0.17,0.23,0.5,12), cmat); foot.position.set(0,0.13,POLEZ);  foot.userData.noEm=true;  g.add(foot);
+  const skirt=new THREE.Mesh(new THREE.CylinderGeometry(0.23,0.30,0.12,12),cmat); skirt.position.set(0,-0.05,POLEZ); skirt.userData.noEm=true; g.add(skirt);  // the spread where the pour met the kerb
+  // galvanised post rising out of the concrete
+  const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.05,TOP,10),mat('#9aa0a8',{m:0.85,r:0.4})); pole.position.set(0,0.2+TOP/2,POLEZ); pole.userData.noEm=true; g.add(pole);
+  const cap=new THREE.Mesh(new THREE.SphereGeometry(0.05,10,8),mat('#aab0b8',{m:0.85,r:0.4})); cap.position.set(0,0.2+TOP,POLEZ); cap.userData.noEm=true; g.add(cap);
+  // silver octagon back-plate (flat-top) sits a touch behind the red face; mounting strap + bolts on the back, toward the post
+  const bodyGeo=new THREE.CylinderGeometry(pr,pr,0.05,8); bodyGeo.rotateY(Math.PI/8);   // flat-top spin baked into the geometry so the plate stays PARALLEL to the face (mesh tilt below would otherwise skew it)
+  const body=new THREE.Mesh(bodyGeo,mat('#cdd2d8',{m:0.9,r:0.32})); body.rotation.x=Math.PI/2; body.position.set(0,plateY,POLEZ+0.05); body.userData.noEm=true; g.add(body);
+  const strap=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.46,0.05),mat('#b4bac2',{m:0.85,r:0.45})); strap.position.set(0,plateY,POLEZ-0.01); strap.userData.noEm=true; g.add(strap);
+  [0.13,-0.13].forEach(dy=>{ const bolt=new THREE.Mesh(new THREE.CylinderGeometry(0.022,0.022,0.12,6),mat('#5e646c',{m:0.95,r:0.3})); bolt.rotation.x=Math.PI/2; bolt.position.set(0,plateY+dy,POLEZ-0.01); bolt.userData.noEm=true; g.add(bolt); });
+  // FRONT FACE: red STOP on a SQUARE plane (the texture's corners are transparent) → NO mesh roll, so STOP reads perfectly upright.
+  // Held clear in front of the back-plate + polygonOffset so it always wins the depth test (no z-fighting half-and-half).
+  const fmat=new THREE.MeshStandardMaterial({map:_stopSignTex(),transparent:true,metalness:0.35,roughness:0.3,emissive:0x3a0000,emissiveIntensity:0.2,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  const face=new THREE.Mesh(new THREE.PlaneGeometry(pr*2,pr*2),fmat); face.position.set(0,plateY,POLEZ+0.11); face.userData.noEm=true; g.add(face);
   g.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
+  face.castShadow=false;   // transparent square → let the octagon back-plate cast the sign's shadow instead
   return g;
 }
 // stand up the 2-way stop on one road at the most central crossing, with a sign on each approach kerb
@@ -3230,7 +3254,7 @@ function placeStopSigns(){
   const pts=best.pts, a=pts[Math.max(0,bi-1)], b=pts[Math.min(pts.length-1,bi+1)];
   let ax=b.x-a.x, az=b.z-a.z; const al=Math.hypot(ax,az)||1; ax/=al; az/=al;
   _stopX=it.x; _stopZ=it.z; _stopAx=ax; _stopAz=az;
-  const back=ROAD_HALF+2.4, kerb=ROAD_HALF+1.0;
+  const back=ROAD_HALF+2.4, kerb=ROAD_HALF+1.5;   // sit the poured footing off the road side, clear of the tarmac
   for(const sgn of [1,-1]){
     // car on this approach travels toward the crossing in dir (ax,az)*sgn; sign sits back on its right kerb, facing it
     const tx=ax*sgn, tz=az*sgn, rgtx=tz, rgtz=-tx;     // right of travel
@@ -3892,7 +3916,7 @@ function genBiome(idx){
   }
   // ISLES: decorate large island centers with no nearby targets (bald spots)
   if(B.water){
-    const regIsles = _islands.filter(p=>p.h<=30 && p.r>=35);
+    const regIsles = _islands.filter(p=>!p.volcano && p.r>=20);   // real islands only (never the micro volcanoes)
     for(const isl of regIsles){
       let occupied=false;
       for(const t of targets){ if(Math.hypot(t.position.x-isl.x,t.position.z-isl.z)<isl.r*0.4){ occupied=true; break; } }
@@ -5212,6 +5236,12 @@ function updateAliens(dt){
       targZ+shake+Math.sin(T*0.9+ph)*(inDamage?0:0.04) - leanK*(i?0.5:-0.5), inDamage?0.15:0.08);
     a.userData.arm.rotation.x=lerp(a.userData.arm.rotation.x,
       targX+Math.sin(T*1.1+ph)*(inDamage?0:0.04) - leanK*0.3, inDamage?0.15:0.08);
+    // arm on the other side: a mirror of the action arm's resting flight pose — never lifts on its own (only at the high-five)
+    const a2=a.userData.arm2;
+    if(a2){
+      a2.rotation.z=lerp(a2.rotation.z, (i?-0.8:0.8)+Math.sin(T*0.9+ph)*0.04 + leanK*(i?0.5:-0.5), 0.08);
+      a2.rotation.x=lerp(a2.rotation.x, -1.6+Math.sin(T*1.1+ph)*0.04 - leanK*0.3, 0.08);
+    }
     const idleYaw=Math.sin(T*0.5+i*1.7)*0.18;
     const lookOther=i?0.95:-0.95;
     const lookFirst=_damageFirst===0?-0.95:0.95;  // look at the first raiser
@@ -5239,6 +5269,12 @@ function updateClear(dt){
   a0.position.x=lerp(-0.66,-0.42,k); a1.position.x=lerp(0.66,0.42,k);
   a0.userData.arm.rotation.z=lerp(-0.6,-2.0,k)+bounce*0.2;
   a1.userData.arm.rotation.z=lerp(0.6,2.0,k)-bounce*0.2;
+  // throw the OTHER arm up too — mirror of the action arm's slap (z flipped) on the other shoulder, a beat later
+  if(a0.userData.arm2){
+    const k2=clamp((highFiveT-0.2)*2.2,0,1), bounce2=Math.abs(Math.cos(highFiveT*6))*(highFiveT<2?1:0.3);
+    a0.userData.arm2.rotation.z=lerp( 0.8, 2.0,k2)+bounce2*0.18;
+    a1.userData.arm2.rotation.z=lerp(-0.8,-2.0,k2)-bounce2*0.18;
+  }
   a0.position.y=1.55+bounce*0.12; a1.position.y=1.55+bounce*0.12;
   a0.rotation.z=lerp(0,0.3,k); a1.rotation.z=lerp(0,-0.3,k);
   a0.userData.head.rotation.y=lerp(a0.userData.head.rotation.y,-0.8,0.15); // look at each other
@@ -5312,7 +5348,7 @@ function updateFade(dt,T){
     // updateCamera is skipped during FADE, so the camera is close in the cockpit but the shell would keep its flight value (off)
     // → the old/finished biome shows behind the aliens. Force the opaque shell on for the whole close-up cruise.
     Saucer.cockpitShell.visible=true; Saucer.holo.visible=true;
-    Saucer.aliens.forEach((a,i)=>{ a.position.x=i?0.66:-0.66; a.rotation.z=0; a.userData.arm.rotation.z=i?0.6:-0.6; a.userData.head.rotation.set(0,0,0); });
+    Saucer.aliens.forEach((a,i)=>{ a.position.x=i?0.66:-0.66; a.rotation.z=0; a.userData.arm.rotation.z=i?0.6:-0.6; if(a.userData.arm2) a.userData.arm2.rotation.set(-1.6,0,i?-0.8:0.8); a.userData.head.rotation.set(0,0,0); });
     hoverShip(dt,0);
     Saucer.group.rotation.x=lerp(Saucer.group.rotation.x,-0.16,0.05);
     camera.position.copy(shipLocal(0,1.9,-1.8)); camera.lookAt(shipLocal(0,1.7,0.25));
