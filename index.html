@@ -2966,35 +2966,59 @@ function buildChaser(kind, spawn){
   g.userData.groundY=g.position.y;
   scene.add(g); targets.push(g); chasers.push(g); return g;
 }
-// big black NPC enforcer humvee — built on the cop chaser (so updateChasers drives it for free), scaled up + a turret.
+// THE enforcer humvee — wears the exact same detailed rig the player drives, and shells the saucer with rockets.
+// Built like a chaser (pushed into targets/chasers) so updateChasers steers it for free.
 function buildEnforcer(spawn){
+  const parts=buildHumveeMesh(); const g=parts.group; g.visible=true;
+  g.traverse(o=>{ if(o.isMesh && o.material && o.material.color && !o.userData.noEm) o.material.color.multiplyScalar(0.72); });   // a shade meaner than the player's
+  let x,z;
+  if(spawn){ x=spawn.x; z=spawn.z; }
+  else { const edge=randInt(0,3), m=WORLD*0.8; const p=[[rand(-m,m),-m],[rand(-m,m),m],[-m,rand(-m,m)],[m,rand(-m,m)]][edge]; x=p[0]; z=p[1]; }
+  g.position.set(x, heightAt(x,z), z);
+  g.userData={ kind:'fbi', size:2.4, points:240, beamed:false, absorb:0, wobble:rand(0,TAU),
+    label:'ENFORCER', alive:true, walker:false, isVehicle:true, chaser:true, category:'cop',
+    noQuota:true, speed:rand(14,18), faceY:2.4, groundY:g.position.y, lr:parts.lr, lb:parts.lb, rev:parts.rev,
+    hd:null, spd:0, vx:0, vz:0, enforcer:true, _rocketCD:2.2, _parts:parts };
+  scene.add(g); targets.push(g); chasers.push(g);
+  _enforcer=g; return g;
+}
+// small escort humvees — the old compact enforcer, demoted to a pair of BACKUP units (heat only, no rockets)
+function buildBackupHumvee(spawn){
   const g=buildChaser('fbi', spawn); const u=g.userData;
-  u.enforcer=true; u.label='ENFORCER'; u.speed=rand(15,19); u.points=200; u._rocketCD=2.2; u.size=2.6; u.noQuota=true;
-  g.scale.set(1.45,1.55,1.45);
-  g.traverse(o=>{ if(o.isMesh && o.material && o.material.color && !o.userData.noEm) o.material.color.multiplyScalar(0.45); });   // darker than a cop car
-  // rocket turret on the roof
+  u.backup=true; u.label='BACKUP'; u.speed=rand(17,21); u.points=120; u.size=2.0; u.noQuota=true;
+  g.scale.set(1.3,1.4,1.3);
+  g.traverse(o=>{ if(o.isMesh && o.material && o.material.color && !o.userData.noEm) o.material.color.multiplyScalar(0.5); });
   const turret=new THREE.Group(); turret.position.set(-0.1,1.15,0); g.add(turret);
   turret.add(new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.36,0.22,10),mat('#2a2f38',{m:0.6})));
   const barrel=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,1.1,8),mat('#15151a')); barrel.rotation.z=Math.PI/2; barrel.position.set(0.55,0.16,0); barrel.userData.noEm=true; turret.add(barrel);
   u._turret=turret;
-  _enforcer=g; return g;
+  _backups.push(g); return g;
+}
+// aim the enforcer's 4-tube launcher at the saucer, in its own (possibly tilted) body frame
+function aimEnforcerTurret(h,k=0.12){
+  const parts=h.userData._parts; if(!parts) return; const s=Saucer.group.position;
+  const tp=new THREE.Vector3(); parts.turret.getWorldPosition(tp);
+  const aimL=new THREE.Vector3(s.x-tp.x,s.y-tp.y,s.z-tp.z).normalize().applyQuaternion(h.quaternion.clone().invert());
+  parts.turret.rotation.y=lerp(parts.turret.rotation.y, Math.atan2(aimL.x,aimL.z), k);
+  parts.barrel.rotation.x=lerp(parts.barrel.rotation.x, -Math.asin(clamp(aimL.y,-1,1)), k);
 }
 function spawnEnforcerRocket(){
-  const h=_enforcer; if(!h) return; const s=Saucer.group.position;
+  const h=_enforcer; if(!h||!h.userData._parts) return; const s=Saucer.group.position, parts=h.userData._parts;
+  aimEnforcerTurret(h,1);                                          // snap the pods dead-on for the shot
+  const from=new THREE.Vector3(); parts.muzzle.getWorldPosition(from);
   const m=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.13,0.9,8), new THREE.MeshStandardMaterial({color:0x333842,emissive:0xff6a2a,emissiveIntensity:0.8,metalness:0.4,roughness:0.5}));
-  const from=new THREE.Vector3(h.position.x, h.position.y+1.6, h.position.z);
   m.position.copy(from);
-  // aim at the saucer with a touch of lead
   const dir=new THREE.Vector3(s.x-from.x, s.y-from.y, s.z-from.z).normalize();
   m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir);
-  scene.add(m); _enfRockets.push({m, vel:dir.multiplyScalar(48), life:3.2});
-  if(h.userData._turret) h.userData._turret.rotation.y=Math.atan2(s.x-h.position.x, s.z-h.position.z);
-  Audio.sfx.pop&&Audio.sfx.pop(1);
+  scene.add(m); _enfRockets.push({m, vel:dir.multiplyScalar(48), life:3.6});
+  if(parts.flash) parts.flash.material.opacity=1;
+  Particles.burst(from,0xffd27a,8,4,2); Audio.sfx.whoosh&&Audio.sfx.whoosh();
 }
 function enforcerHitSaucer(){
   _enforcerHits++;
   const s=Saucer.group.position.clone(); s.y-=1.0;
   Particles.burst(s,0xff7a2a,16,4,4); Particles.burst(s,0xffe08a,10,3,3);
+  Shield.hit();   // flash the saucer's force-field bubble on every enforcer rocket strike
   saucerHitT=Math.max(saucerHitT,0.55); addShake(0.7); vibrate(0.6*settings.shake,0.4*settings.shake,200);
   if(_enforcerHits>=ENFORCER_HITS_NEEDED){ startEnforcerAbduct(); }
   else if(_enforcerHits===1) toast('🚨 ENFORCER HUMVEE: it\'s firing on us! ('+_enforcerHits+'/'+ENFORCER_HITS_NEEDED+')','#ff7a7a');
@@ -3006,16 +3030,21 @@ function updateEnforcer(dt,T){
   if(chasersSpawned && !_reinforced){ _reinforceT-=dt;
     if(_reinforceT<=0){ _reinforced=true;
       const s=Saucer.group.position, nr=BIOMES[curBiomeIdx].water?nearestRoadPoint(s.x,s.z):null;
-      for(let i=0;i<4;i++) buildChaser(i<2?'police':'fbi', nr?{x:nr.p.x+rand(-4,4),z:nr.p.z+rand(-4,4)}:null);   // bigger cop group
-      buildEnforcer(nr?{x:nr.p.x+rand(-3,3),z:nr.p.z+rand(-3,3)}:null);
-      Audio.sfx.siren(); toast('🚓 REINFORCEMENTS: an ENFORCER HUMVEE joins the chase!','#ff7a7a');
+      for(let i=0;i<2;i++) buildChaser('police', nr?{x:nr.p.x+rand(-4,4),z:nr.p.z+rand(-4,4)}:null);   // a couple of squad cars
+      for(let i=0;i<2;i++) buildBackupHumvee(nr?{x:nr.p.x+rand(-4,4),z:nr.p.z+rand(-4,4)}:null);        // two compact BACKUP humvees
+      buildEnforcer(nr?{x:nr.p.x+rand(-3,3),z:nr.p.z+rand(-3,3)}:null);                                  // the detailed rocket ENFORCER
+      Audio.sfx.siren(); toast('🚓 REINFORCEMENTS: an ENFORCER HUMVEE + 2 backups join the chase!','#ff7a7a');
     }
   }
-  // enforcer fires rockets at the saucer when alive + in range
+  // backup humvees track the saucer with their cosmetic turrets (yaw only)
+  for(const b of _backups){ const u=b.userData; if(!u.alive||u.beamed) continue;
+    if(u._turret){ const s=Saucer.group.position; u._turret.rotation.y=lerp(u._turret.rotation.y, Math.atan2(s.x-b.position.x, s.z-b.position.z)-b.rotation.y, 0.1); } }
+  // the enforcer aims its 4-tube launcher and fires rockets when alive + in range
   const h=_enforcer;
   if(h && h.userData.alive && !h.userData.beamed && _enfAbductT<=0){
     const s=Saucer.group.position; const d=Math.hypot(s.x-h.position.x, s.z-h.position.z);
-    if(h.userData._turret) h.userData._turret.rotation.y=lerp(h.userData._turret.rotation.y, Math.atan2(s.x-h.position.x, s.z-h.position.z), 0.1);
+    aimEnforcerTurret(h,0.12);
+    if(h.userData._parts && h.userData._parts.flash) h.userData._parts.flash.material.opacity=lerp(h.userData._parts.flash.material.opacity,0,0.25);
     h.userData._rocketCD-=dt;
     if(d<80 && h.userData._rocketCD<=0){ h.userData._rocketCD=2.2+rand(-0.3,0.3); spawnEnforcerRocket(); }
   } else if(!h || !h.userData.alive){ if(_enforcer && !_enforcer.userData.alive){ _enforcer=null; } }
@@ -3046,6 +3075,11 @@ function updateEnforcerAbduct(dt,T){
   h.position.x=lerp(h.position.x,s.position.x,0.05); h.position.z=lerp(h.position.z,s.position.z,0.05);
   h.position.y=lerp(h.userData._abY||h.position.y, s.position.y-1.5, e*e);
   h.scale.setScalar(lerp(h.userData._abS0||1.45, 0.05, e)); h.rotation.y+=dt*(3+e*7);
+  // no stray muzzle-flash ball while it's hauled up — just keep its strobes alternating like normal
+  const _p=h.userData._parts; if(_p&&_p.flash) _p.flash.material.opacity=0;
+  if(_p&&_p.turret) _p.turret.rotation.y+=dt*1.2;   // cannon idly sweeps as it's reeled in
+  const _strobe=Math.sin(T*16)>0; const _u=h.userData;
+  if(_u.lr) _u.lr.material.emissiveIntensity=_strobe?3.0:0.15; if(_u.lb) _u.lb.material.emissiveIntensity=_strobe?0.15:3.0;
   const _bl=Math.max(1,(s.position.y-h.position.y)/16);
   Beam.cone.scale.set(1,_bl,1); Beam.core.scale.set(1,_bl,1); Beam.cone.rotation.set(0,0,0); Beam.core.rotation.set(0,0,0);
   Beam.mat.opacity=0.5; Beam.core.material.opacity=0.4; Saucer.beamLight.intensity=5;
@@ -3085,6 +3119,7 @@ function farRoadEdge(sx,sz){
 let _bigLevel=false, _enforcer=null, _enforcerHits=0, _reinforced=false, _reinforceT=0, _enfAbductT=0;
 const ENFORCER_HITS_NEEDED=24;
 const _enfRockets=[];   // {m, vel, life} simple PLAY-mode projectiles from the enforcer toward the saucer
+let _backups=[];        // the 2 small BACKUP escort humvees riding with the enforcer
 let _sunkCops=[];    // flipped cop cars bobbing on the water line
 let _wreckSmoke=[];   // flipped-car positions for persistent smoke in FBI mode {x,y,z,target}
 
@@ -3192,7 +3227,8 @@ function spawnPanicHumans(){
 }
 
 /* ---- FBI HUMVEE: black SUV with FBI livery + a cool 4-tube rocket launcher turret ---- */
-const Humvee=(()=>{
+/* reusable model builder → the player drives one; NPC enforcers wear the very same rig */
+function buildHumveeMesh(){
   const group=new THREE.Group();
   const box=(w,h,d,c,y=0,x=0,z=0,o={})=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c,o));m.position.set(x,y,z);m.castShadow=true;group.add(m);return m;};
   // body (forward = +X)
@@ -3230,10 +3266,10 @@ const Humvee=(()=>{
   const muzzle=new THREE.Object3D();muzzle.position.set(0,0,1.45);barrel.add(muzzle);
   const flash=new THREE.Mesh(new THREE.SphereGeometry(0.35,10,10),new THREE.MeshBasicMaterial({color:0xffd27a,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending}));
   flash.position.set(0,0,1.5);barrel.add(flash);
-  group.visible=false; scene.add(group);
   group.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
   return {group, turret, barrel, muzzle, flash, lr, lb, rev, wheels};
-})();
+}
+const Humvee=(()=>{ const p=buildHumveeMesh(); p.group.visible=false; scene.add(p.group); return p; })();
 
 /* ---- progression + persistence (high-score level, enabled biomes, per-biome scaling) ---- */
 let biomeSeen={};                        // idx -> times cleared (drives per-biome size/object scaling)
@@ -3471,7 +3507,7 @@ function genBiome(idx){
   _townKind=null;        // walker→taxi pickup is TOWNSHIP-only; re-enabled in that biome's block below
   // enforcer-humvee encounter resets per biome
   if(_enforcer){ scene.remove(_enforcer); const ei=targets.indexOf(_enforcer); if(ei>=0)targets.splice(ei,1); const ci=chasers.indexOf(_enforcer); if(ci>=0)chasers.splice(ci,1); }
-  _enforcer=null; _enforcerHits=0; _reinforced=false; _reinforceT=0; _enfAbductT=0;
+  _enforcer=null; _enforcerHits=0; _reinforced=false; _reinforceT=0; _enfAbductT=0; _backups.length=0;
   for(const r of _enfRockets){ if(r.m) scene.remove(r.m); } _enfRockets.length=0;
   _totalFishCaught=0; _fishermenLeaving=false;
   // spawn fish in water bodies proportional to lake size
@@ -4801,6 +4837,7 @@ function updatePlay(dt){
   Saucer.lens.material.opacity=lerp(Saucer.lens.material.opacity, on?(0.5+_pos*0.15+Math.sin(T*4)*0.12):0, 0.2);
   Audio.beamOn(on && state===ST.PLAY); if(on && state===ST.PLAY) Audio.beamCharge(_beamThrottle);
 
+  Shield.update(dt,T);   // force-field bubble flashes when the enforcer's rockets connect
   updateAliens(dt);
   // transition camera into thirdperson at launch: descend into map center, slow 180 pan from aliens to rear
   if(state===ST.TRANSITION){
@@ -5976,7 +6013,11 @@ function defenseCamera(dt,T){
   }
   const cy=Math.cos(camPitch);
   const aim=new THREE.Vector3(Math.sin(camYaw)*cy, Math.sin(camPitch), Math.cos(camYaw)*cy);
-  Humvee.turret.rotation.y=camYaw-h.rotation.y; Humvee.barrel.rotation.x=-camPitch;
+  // aim the launcher exactly down the crosshair ray: bring the view direction into the body's local
+  // frame so the pods stay dead-on even when the rig is pitched/rolled on a slope
+  { const aimL=aim.clone().applyQuaternion(h.quaternion.clone().invert());
+    Humvee.turret.rotation.y=Math.atan2(aimL.x, aimL.z);
+    Humvee.barrel.rotation.x=-Math.asin(clamp(aimL.y,-1,1)); }
   // manual brake: smooth zoom in for precision aiming — reload pushes zoom out
   const reloadZoom=fbiReload>0?16:0;
   _brakeZoom=lerp(_brakeZoom, _humveeBrake?5:(reloadZoom||_humveeCamDist), 1-Math.pow(0.02,dt));
