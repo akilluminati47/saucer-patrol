@@ -1154,12 +1154,6 @@ const Saucer = (()=>{
     const base=new THREE.Mesh(new THREE.BoxGeometry(0.62,0.18,0.6),seatMat); base.position.set(0,0.34,0.18); s.add(base);
     const backrest=new THREE.Mesh(new THREE.BoxGeometry(0.62,0.95,0.16),seatMat); backrest.position.set(0,0.85,0.46); backrest.rotation.x=-0.12; s.add(backrest);
     const head=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.26,0.16),seatMat); head.position.set(0,1.38,0.5); s.add(head);
-    // sculpted seat well + back hollow: concave dishes carved where the alien's body meets the seat, so it nestles into a contoured surface instead of clipping a flat pan/backrest
-    const hollow=std(0x16223a,{e:0x0c1a30,ei:0.35,m:0.4,r:0.6}); hollow.side=THREE.BackSide;
-    const pan=new THREE.Mesh(new THREE.SphereGeometry(0.3,20,14,0,Math.PI*2,Math.PI*0.5,Math.PI*0.5),hollow);  // bowl, opening up
-    pan.scale.set(1.05,0.75,1.05); pan.position.set(0,0.45,0.1); s.add(pan);
-    const backWell=new THREE.Mesh(new THREE.SphereGeometry(0.32,20,16,0,Math.PI*2,0,Math.PI*0.55),hollow);     // vertical hollow cradling the back
-    backWell.rotation.x=Math.PI/2-0.12; backWell.scale.set(0.95,0.5,1.2); backWell.position.set(0,0.86,0.42); s.add(backWell);
     // glowing seat trim
     const trim=new THREE.Mesh(new THREE.BoxGeometry(0.64,0.05,0.62),std(0x48e0ff,{e:0x48e0ff,ei:1.3})); trim.position.set(0,0.44,0.18); s.add(trim);
     s.position.set(x,0,0); cockpit.add(s);
@@ -5232,11 +5226,19 @@ function updateAliens(dt){
       targZ+shake+Math.sin(T*0.9+ph)*(inDamage?0:0.04) - leanK*(i?0.5:-0.5), inDamage?0.15:0.08);
     a.userData.arm.rotation.x=lerp(a.userData.arm.rotation.x,
       targX+Math.sin(T*1.1+ph)*(inDamage?0:0.04) - leanK*0.3, inDamage?0.15:0.08);
-    // arm on the other side: a mirror of the action arm's resting flight pose — never lifts on its own (only at the high-five)
+    // arm on the other side: mirrors the action arm's tucked resting pose, but every so often relaxes straight DOWN
+    // (hand-down) for a few seconds before tucking back. Never lifts on its own (only at the high-five).
     const a2=a.userData.arm2;
     if(a2){
-      a2.rotation.z=lerp(a2.rotation.z, (i?-0.8:0.8)+Math.sin(T*0.9+ph)*0.04 + leanK*(i?0.5:-0.5), 0.08);
-      a2.rotation.x=lerp(a2.rotation.x, -1.6+Math.sin(T*1.1+ph)*0.04 - leanK*0.3, 0.08);
+      const u=a.userData;
+      if(u.armDropNext===undefined){ u.armDropNext=rand(5,12); u.armDropT=0; }
+      if(u.armDropT>0) u.armDropT-=dt;
+      else { u.armDropNext-=dt; if(u.armDropNext<=0){ u.armDropT=rand(1.6,3.8); u.armDropNext=rand(7,15); } }
+      const down=u.armDropT>0;
+      const tz=(down?(i?0.1:-0.1):(i?-0.8:0.8))+Math.sin(T*0.9+ph)*0.04 + leanK*(i?0.5:-0.5);   // hand-down ≈ vertical; tucked = ±0.8
+      const tx=(down?0.05:-1.6)+Math.sin(T*1.1+ph)*0.04 - leanK*0.3;                              // hand-down hangs in the front plane; tucked swings back
+      a2.rotation.z=lerp(a2.rotation.z, tz, 0.06);
+      a2.rotation.x=lerp(a2.rotation.x, tx, 0.06);
     }
     const idleYaw=Math.sin(T*0.5+i*1.7)*0.18;
     const lookOther=i?0.95:-0.95;
