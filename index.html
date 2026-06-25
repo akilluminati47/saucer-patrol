@@ -500,7 +500,7 @@
       <div class="settingRow"><span>Camera Sway</span><input id="swayAmt" type="range" min="0" max="1.5" step="0.01" value="0.75"></div>
       <div class="settingRow"><span>Motion Blur</span><input id="mblurAmt" type="range" min="0" max="2" step="0.05" value="1"></div>
       <div class="settingRow"><span>Fog</span><input id="fog" type="range" min="0" max="1" step="0.01" value="0.2"></div>
-      <div class="settingRow"><span>Biome Size</span><input id="biomeSize" type="range" min="0" max="1" step="0.25" value="0.5"></div>
+      <div class="settingRow"><span>Biome Size</span><input id="biomeSize" type="range" min="0" max="1" step="0.5" value="0.5"></div>
       <div class="settingRow"><span>Toggle Fullscreen</span><input id="fullscreenChk" type="range" min="0" max="1" step="1" value="0"></div>
     </div>
     <div class="row">
@@ -3218,9 +3218,9 @@ function _stopSignTex(){
 // a person-height kerbside STOP sign set into a poured-concrete footing: shiny red octagon (reads upright/level) facing traffic
 function buildStopSign(){
   const g=new THREE.Group();
-  const pr=0.34, plateY=1.6, POLEZ=-0.10, TOP=1.78;          // sign-plate height + the post length rising out of the footing
-  // POURED CONCRETE FOOTING — same grey deep-pour style as the powerline-pole footings (poured deep, top flush at grade)
-  const foot=new THREE.Mesh(new THREE.BoxGeometry(0.5,1.4,0.5), mat('#9a958c',{r:0.9})); foot.position.set(0,-0.6,POLEZ); foot.userData.noEm=true; foot.castShadow=true; g.add(foot);
+  const pr=0.34, plateY=2.26, POLEZ=-0.10, TOP=2.6;          // ~half the 5.2-tall lampposts; octagon sits at the top of the post
+  // POURED CONCRETE FOOTING — exact same grey deep-pour box as the lamp/powerline footings (0.8×1.4×0.8, top flush at grade)
+  const foot=new THREE.Mesh(new THREE.BoxGeometry(0.8,1.4,0.8), mat('#9a958c',{r:0.9})); foot.position.set(0,-0.6,POLEZ); foot.userData.noEm=true; foot.castShadow=true; g.add(foot);
   // galvanised post rising out of the concrete (base set into the footing at grade)
   const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.05,TOP,10),mat('#9aa0a8',{m:0.85,r:0.4})); pole.position.set(0,TOP/2,POLEZ); pole.userData.noEm=true; g.add(pole);
   const cap=new THREE.Mesh(new THREE.SphereGeometry(0.05,10,8),mat('#aab0b8',{m:0.85,r:0.4})); cap.position.set(0,TOP,POLEZ); cap.userData.noEm=true; g.add(cap);
@@ -3250,7 +3250,7 @@ function placeStopSigns(){
   const pts=best.pts, a=pts[Math.max(0,bi-1)], b=pts[Math.min(pts.length-1,bi+1)];
   let ax=b.x-a.x, az=b.z-a.z; const al=Math.hypot(ax,az)||1; ax/=al; az/=al;
   _stopX=it.x; _stopZ=it.z; _stopAx=ax; _stopAz=az;
-  const back=ROAD_HALF+2.4, kerb=ROAD_HALF+0.6;   // sit the poured footing right up against the tarmac edge, like the powerline-pole pours
+  const back=ROAD_HALF+2.4, kerb=ROAD_HALF+0.4;   // 0.8-wide footing → inner edge butts the tarmac edge, like the lamp/pole pours
   for(const sgn of [1,-1]){
     // car on this approach travels toward the crossing in dir (ax,az)*sgn; sign sits back on its right kerb, facing it
     const tx=ax*sgn, tz=az*sgn, rgtx=tz, rgtz=-tx;     // right of travel
@@ -3714,7 +3714,7 @@ function genBiome(idx){
   // BIOME SIZE is player-controlled via the pause-menu slider — boundaries no longer grow with level.
   // Mid-slider (0.5) = the old level-1 boundary knocked down 25%; left = compact (best perf), right = sprawling.
   // Empty/left still yields a fully scaled, playable map (object density tracks the size), just smaller and lighter.
-  const sizeFactor=lerp(0.7, 1.4, clamp(settings.biomeSize??0.5, 0, 1));
+  const sizeFactor=lerp(0.875, 1.225, clamp(settings.biomeSize??0.5, 0, 1));   // 3 stops: small / medium / large (old extreme min+max dropped)
   WORLD=BASE_WORLD*0.75*sizeFactor*(B.key==='METROPOLIS'?0.7:1);   // 0.75 = the 25% reduction from the old level-1 size; METROPOLIS stays a tighter, denser downtown
   // structures/foliage counts follow the chosen map size → a smaller world genuinely spawns fewer objects (the perf win)
   const objScale =Math.max(0.5, 0.75*sizeFactor);
