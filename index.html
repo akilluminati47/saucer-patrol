@@ -768,6 +768,10 @@ const Audio = (()=> {
   // SFX
   const sfx = {
     ui(){ tone(660,0.08,'square',0.18); tone(990,0.08,'square',0.12,null,0.04); },
+    // soft menu-navigation bloop — pitch climbs a pentatonic scale with focus position (t∈[0,1]) so scrolling rows up/down sounds musical
+    nav(t){ const scale=[392,440,523,587,659,784,880,1046]; const f=scale[Math.round(clamp(t||0,0,1)*(scale.length-1))];
+      tone(f,0.11,'sine',0.13,f*1.06);            // gentle body with a tiny upward lilt
+      tone(f*2,0.05,'sine',0.045,null,0.015); },  // soft sparkle harmonic
     lock(){ tone(880,0.06,'sine',0.15,1320); },
     abduct(size){ // bigger = lower
       const base=520 - size*120;
@@ -6936,8 +6940,7 @@ function adjustFocus(dir){
   if(el.tagName==='INPUT' && el.type==='range'){
     const min=+el.min||0, max=(el.max!==''?+el.max:1), step=+el.step||0, notch=Math.max((max-min)/10, step);  // step floor so a binary 0/1 slider actually flips
     el.value=clamp((+el.value)+dir*notch, min, max);
-    el.dispatchEvent(new Event('input',{bubbles:true}));        // run its oninput handler
-    Audio.sfx.ui();
+    el.dispatchEvent(new Event('input',{bubbles:true}));        // run its oninput handler — which plays the slider's own tone (no extra ui ping)
   } else if(el.tagName==='INPUT' && el.type==='checkbox'){
     el.checked=!el.checked; el.dispatchEvent(new Event('change',{bubbles:true})); Audio.sfx.ui();
   } else { moveFocus(dir); }                                    // buttons/chips: keep navigating with left/right
@@ -6945,7 +6948,8 @@ function adjustFocus(dir){
 function moveFocus(d){ if(!focusList.length) return;
   focusIndex=(focusIndex+d+focusList.length)%focusList.length; refreshFocus();
   const r=focusList[focusIndex].getBoundingClientRect();
-  cursorX=r.right-22; cursorY=r.top+r.height/2; placeCursor(); setHover(true); Audio.sfx.ui();
+  cursorX=r.right-22; cursorY=r.top+r.height/2; placeCursor(); setHover(true);
+  Audio.sfx.nav(focusList.length>1?focusIndex/(focusList.length-1):0.5);   // pitched bloop tracks where you are in the list
 }
 function activateFocus(){ if(_gateCooldown) return; const b=focusList[focusIndex]; if(b){
   cursorEl.classList.add('click'); setTimeout(()=>cursorEl.classList.remove('click'),300); b.click(); } }
