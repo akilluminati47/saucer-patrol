@@ -56,6 +56,8 @@
     backdrop-filter:blur(6px);
   }
   .glow{text-shadow:0 0 8px var(--neon),0 0 22px rgba(124,255,178,.6)}
+  a.creditlink{transition:color .2s, text-shadow .2s, opacity .2s}
+  a.creditlink:hover{opacity:1!important;color:#fff;text-shadow:0 0 8px var(--neon),0 0 20px rgba(72,224,255,.8)}
   .btn{
     font:700 15px/1 "JetBrains Mono","Courier New",monospace;font-variant-emoji:text;letter-spacing:.5px;color:#06121a;
     background:linear-gradient(180deg,var(--neon),#36c98a);
@@ -420,7 +422,7 @@
   </div>
   <div class="row"><button class="btn" id="gateBtn">START GAME</button></div>
   <div id="gateHint" style="margin-top:12px;font-size:12px;letter-spacing:2px;opacity:.6">click &nbsp;·&nbsp; press SPACE &nbsp;·&nbsp; ENTER &nbsp;·&nbsp; or any controller button</div>
-  <div style="position:absolute;bottom:16px;right:20px;color:#ffffff;font-family:'JetBrains Mono','Courier New',monospace;font-size:13px;letter-spacing:1px;opacity:0.7">&copy; 2026 &bull; <a href="policies.html" style="color:inherit;text-decoration:underline;text-underline-offset:2px;pointer-events:auto;cursor:pointer">AK &amp; Co.</a></div>
+  <a href="policies.html" class="creditlink" style="position:absolute;bottom:16px;right:20px;color:#ffffff;font-family:'JetBrains Mono','Courier New',monospace;font-size:13px;letter-spacing:1px;opacity:0.7;text-decoration:none;pointer-events:auto;cursor:pointer">&copy; 2026 &bull; AK &amp; Co.</a>
 </div>
 
 <!-- MENU (cockpit) -->
@@ -6678,8 +6680,8 @@ function preloadAssets(){
   }catch(e){ DBG.err('preloadAssets',e); }
 }
 $('#gateBtn').onclick=enterFromGate;
-$('#audioGate').onclick=enterFromGate;
-addEventListener('pointerdown',()=>{ if(!gateDone) enterFromGate(); }, true);
+$('#audioGate').onclick=e=>{ if(e.target&&e.target.closest&&e.target.closest('a')) return; enterFromGate(); };
+addEventListener('pointerdown',e=>{ if(!gateDone){ if(e.target&&e.target.closest&&e.target.closest('a')) return; enterFromGate(); } }, true);
 addEventListener('keydown',e=>{ if(!gateDone && !e.repeat){
   enterFromGate(); e.stopImmediatePropagation(); e.preventDefault();
 } }, true);
