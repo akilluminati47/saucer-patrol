@@ -6,3 +6,5 @@
 # Binary assets — never convert their bytes.
 *.png binary
 *.ico binary
+*.woff2 binary
+*.woff binary
