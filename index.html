@@ -1801,8 +1801,9 @@ function buildStructure(kind){
   const r=structRadius(kind);
   let sp=null;
   if(BIOMES[curBiomeIdx].key==='METROPOLIS'){
-    const spot=placeBuildingNearRoad(r);
+    const spot=placeBuildingNearRoad(r,80);            // dense grid → give it plenty of tries to find a road-free, non-overlapping spot
     if(spot){ sp=new THREE.Vector3(spot.x,spot.h,spot.z); }
+    else return null;                                  // none found → SKIP this building entirely; never fall through to the unchecked scatter that can dump a tower on the tarmac
   } else if(kind==='dock' && BIOMES[curBiomeIdx].water){
     // find a coastline: land just above water with deeper water adjacent → pier extends out over water
     for(let i=0;i<40;i++){
@@ -2277,20 +2278,34 @@ function metropolisParkRect(){   // the largest city block (between crossroads),
     if(!best||score>best.score) best={cx,cz,w,h,score};
   }
   if(!best) return null;
-  const margin=ROAD_HALF+3, hw=Math.max(14,best.w/2-margin), hl=Math.max(14,best.h/2-margin);
+  // bigger minimum park (was 14) — small/cramped blocks gave a postage-stamp lawn; never let the floor exceed the block (keeps grass off the tar)
+  const margin=ROAD_HALF+3, blockHW=best.w/2-margin, blockHL=best.h/2-margin;
+  const hw=Math.min(Math.max(20,blockHW), best.w/2-2), hl=Math.min(Math.max(20,blockHL), best.h/2-2);
   return {x:best.cx, z:best.cz, hw, hl};
 }
 function buildPark(p){
   buildParkGrass(p); buildParkSpikes(p);
-  // sample uniformly across the whole lawn (rr=sqrt → even area spread); the park rect already sits ROAD_HALF+3 off the road,
-  // so an 8-unit road keep-out (vs the default 14) only trims the tarmac edge instead of collapsing everything to the centre
-  const placeAt=(kind,sc)=>{ for(let t=0;t<24;t++){ const a=rand(0,TAU), rr=Math.sqrt(Math.random()), x=p.x+Math.cos(a)*p.hw*rr*0.94, z=p.z+Math.sin(a)*p.hl*rr*0.94;
-    const f=buildFoliage(kind,0,new THREE.Vector3(x,0,z),8); if(f){ if(sc){ f.scale.multiplyScalar(sc); f.userData.collR*=sc; } return f; } } return null; };
-  for(let i=0;i<10;i++) placeAt('bush');   // the park is the city's only greenery → plant it fuller
-  for(let i=0;i<6;i++) placeAt('tree');
-  const big=randInt(1,2); for(let i=0;i<big;i++) placeAt('tree', rand(1.8,2.3));   // one or two large trees
-  placeAt('rock',2.0); placeAt('rock',2.0);                                        // two rocks at 2x size
-  for(let i=0;i<3;i++) placeAt('rock');
+  // landscaped layout: lay the greenery out on a SHUFFLED, jittered grid so it covers the whole lawn evenly instead of
+  // collapsing into a central clump. The park rect already sits ROAD_HALF+3 off the tar, so a small 4-unit road keep-out
+  // (vs the old 8) only trims the very edge and lets foliage reach right out toward the lawn borders.
+  const NX=6, NZ=5, cells=[];
+  for(let i=0;i<NX;i++) for(let j=0;j<NZ;j++) cells.push({gx:(i+0.5)/NX*2-1, gz:(j+0.5)/NZ*2-1});   // cell centres in [-1,1]
+  for(let i=cells.length-1;i>0;i--){ const k=randInt(0,i); const t=cells[i]; cells[i]=cells[k]; cells[k]=t; }   // shuffle so kinds interleave
+  const plan=[];
+  const big=randInt(1,2); for(let i=0;i<big;i++) plan.push(['tree',rand(1.8,2.3)]);   // one or two showpiece trees
+  for(let i=0;i<6;i++) plan.push(['tree',0]);
+  plan.push(['rock',2.0]); plan.push(['rock',2.0]);                                    // two boulders at 2x
+  for(let i=0;i<3;i++) plan.push(['rock',0]);
+  for(let i=0;i<10;i++) plan.push(['bush',0]);   // the park is the city's only greenery → plant it fuller
+  let ci=0;
+  for(const [kind,sc] of plan){
+    for(let t=0;t<cells.length;t++){
+      const c=cells[(ci+t)%cells.length];
+      const x=p.x+(c.gx+rand(-1,1)/NX*0.85)*p.hw*0.92, z=p.z+(c.gz+rand(-1,1)/NZ*0.85)*p.hl*0.92;   // jitter within the cell
+      const f=buildFoliage(kind,0,new THREE.Vector3(x,0,z),4);
+      if(f){ if(sc){ f.scale.multiplyScalar(sc); f.userData.collR*=sc; } ci++; break; }
+    }
+  }
 }
 function spawnSquirrels(p){
   const n=randInt(3,6);
@@ -3720,6 +3735,9 @@ function genBiome(idx){
   if(_enforcer){ scene.remove(_enforcer); const ei=targets.indexOf(_enforcer); if(ei>=0)targets.splice(ei,1); const ci=chasers.indexOf(_enforcer); if(ci>=0)chasers.splice(ci,1); }
   _enforcer=null; _enforcerHits=0; _reinforced=false; _reinforceT=0; _enfAbductT=0; _backups.length=0;
   for(const r of _enfRockets){ if(r.m) scene.remove(r.m); } _enfRockets.length=0;
+  // park the singleton player-humvee out of sight + reset its transform: a biome rebuild (e.g. restart after a
+  // size change) must never leave the old rig floating over the new map if defense mode left it visible.
+  if(Humvee&&Humvee.group){ Humvee.group.visible=false; Humvee.group.scale.setScalar(1); Humvee.group.rotation.set(0,0,0); _abductT=0; if(_tumble){_tumble.active=false; _tumble.t=0;} }
   _totalFishCaught=0; _fishermenLeaving=false;
   // spawn fish in water bodies proportional to lake size
   for(const l of lakes){
@@ -3751,7 +3769,10 @@ function genBiome(idx){
   // Mid-slider (0.5) = the old level-1 boundary knocked down 25%; left = compact (best perf), right = sprawling.
   // Empty/left still yields a fully scaled, playable map (object density tracks the size), just smaller and lighter.
   const sizeFactor=lerp(0.875, 1.225, clamp(settings.biomeSize??0.5, 0, 1));   // 3 stops: small / medium / large (old extreme min+max dropped)
-  WORLD=BASE_WORLD*0.75*sizeFactor*(B.key==='METROPOLIS'?0.7:1);   // 0.75 = the 25% reduction from the old level-1 size; METROPOLIS stays a tighter, denser downtown
+  // METROPOLIS small = the old medium map (its fixed 3×3 grid + park got far too cramped below that); medium/large
+  // rescale so METROPOLIS medium sits halfway between this new small and large (small 1.05 → large 1.225)
+  const cityFactor=B.key==='METROPOLIS'?lerp(1.05,1.225,clamp(settings.biomeSize??0.5,0,1)):sizeFactor;
+  WORLD=BASE_WORLD*0.75*cityFactor*(B.key==='METROPOLIS'?0.7:1);   // 0.75 = the 25% reduction from the old level-1 size; METROPOLIS stays a tighter, denser downtown
   // structures/foliage counts follow the chosen map size → a smaller world genuinely spawns fewer objects (the perf win)
   const objScale =Math.max(0.5, 0.75*sizeFactor);
   // late-game encounters are now gated on LEVEL (decoupled from map size), preserving their old level thresholds
@@ -6339,52 +6360,59 @@ function startDefense(){
     clearTraffic(); _wreckSmoke=[];
   const jamRoad=nearestRoadPoint(Humvee.group.position.x,Humvee.group.position.z);
   if(jamRoad){
-    const jp=jamRoad.pts; const jLen=jp.length;
-    // place jam in the middle of the road with enough room for all cars/wrecks (~90 units)
-    const minIdx=8, maxIdx=Math.max(9, jLen-24);
-    const jamBase=Math.floor(lerp(minIdx, maxIdx, 0.5));
-    const jamY=jp[jamBase].y;  // 100% on the tar — road path height includes surface offset
-    // helper: get road position + direction at a given offset (in world units) ahead of jamBase
-    function jamPos(off){
-      let dist=0, idx=jamBase;
-      while(idx<jLen-1&&dist<off){ dist+=Math.hypot(jp[idx+1].x-jp[idx].x,jp[idx+1].z-jp[idx].z); idx++; }
-      const a=jp[Math.min(idx,jLen-1)], b=jp[Math.min(idx+1,jLen-1)];
-      const t=clamp(dist>off?(dist-off)/Math.max(1,Math.hypot(b.x-a.x,b.z-a.z)):0,0,1);
-      return {x:lerp(a.x,b.x,t), z:lerp(a.z,b.z,t), y:lerp(a.y,b.y,t), dx:b.x-a.x, dz:b.z-a.z};
-    }
-    // 6 jammed cars — staggered along the lane, varied angles
-    for(let k=0;k<6;k++){
-      const off=55+k*2.8;
-      const vkind=k<2?'taxi':'car';
-      const v=buildTarget(vkind,_B);
-      const pos=jamPos(off); const rdx=pos.dx, rdz=pos.dz, rl=Math.hypot(rdx,rdz)||1;
-      const ang=k<2?0:rand(-0.35,0.35);
-      v.position.set(pos.x-rdz/rl*1.4, pos.y, pos.z+rdx/rl*1.4);
-      v.rotation.y=Math.atan2(-rdz,rdx)+ang;     // headlights point UP the road toward the wreck (stopped on arrival)
-      v.userData.groundY=pos.y; v.userData.traffic=true; v.userData.alive=true;
-      targets.push(v); scene.add(v);
-    }
-    // 2 alarm cars near the jam ends
-    for(let k=0;k<2;k++){
-      const v=buildChaser('police');
-      const off=k===0?52.5:70; const side=k===0?-2.8:2.8;
-      const pos=jamPos(off); const rdx=pos.dx, rdz=pos.dz, rl=Math.hypot(rdx,rdz)||1;
-      v.position.set(pos.x-rdz/rl*side, pos.y, pos.z+rdx/rl*side);
-      v.rotation.y=Math.atan2(-rdz,rdx)+rand(-0.05,0.05);     // arriving units also face the wreck
-      v.userData.groundY=pos.y; v.userData.chaser=false; v.userData.traffic=true; v.userData.alive=true;
-      const ci=chasers.indexOf(v); if(ci>=0) chasers.splice(ci,1);
-    }
-    // 2 flipped wrecks further down — one on the tar, one slightly off
-    for(let k=0;k<2;k++){
-      const v=buildTarget('car',_B);
-      const off=76+k*6; const sideOff=k===0?0:4.5;
-      const pos=jamPos(off); const rdx=pos.dx, rdz=pos.dz, rl=Math.hypot(rdx,rdz)||1;
-      v.position.set(pos.x-rdz/rl*sideOff, pos.y+0.6, pos.z+rdx/rl*sideOff);
-      v.rotation.z=Math.PI; v.rotation.y=Math.atan2(-rdz,-rdx);
-      v.userData.groundY=pos.y; v.userData.alive=true; v.userData.isWreck=true; v.userData.traffic=true;
-      targets.push(v); scene.add(v);
-      _wreckSmoke.push({x:v.position.x, y:pos.y+1.2, z:v.position.z, target:v});
-    }
+    // one full crash scene (jam + alarm cars + 2 flipped wrecks) staged along a road, centred at baseFrac of its length
+    const buildJam=(jp, baseFrac)=>{
+      const jLen=jp.length; if(jLen<10) return;
+      const minIdx=8, maxIdx=Math.max(9, jLen-24);
+      const jamBase=Math.floor(lerp(minIdx, maxIdx, baseFrac));
+      // helper: get road position + direction at a given offset (in world units) ahead of jamBase
+      const jamPos=(off)=>{
+        let dist=0, idx=jamBase;
+        while(idx<jLen-1&&dist<off){ dist+=Math.hypot(jp[idx+1].x-jp[idx].x,jp[idx+1].z-jp[idx].z); idx++; }
+        const a=jp[Math.min(idx,jLen-1)], b=jp[Math.min(idx+1,jLen-1)];
+        const t=clamp(dist>off?(dist-off)/Math.max(1,Math.hypot(b.x-a.x,b.z-a.z)):0,0,1);
+        return {x:lerp(a.x,b.x,t), z:lerp(a.z,b.z,t), y:lerp(a.y,b.y,t), dx:b.x-a.x, dz:b.z-a.z};
+      };
+      // 6 jammed cars — staggered along the lane, varied angles
+      for(let k=0;k<6;k++){
+        const off=55+k*2.8;
+        const vkind=k<2?'taxi':'car';
+        const v=buildTarget(vkind,_B);
+        const pos=jamPos(off); const rdx=pos.dx, rdz=pos.dz, rl=Math.hypot(rdx,rdz)||1;
+        const ang=k<2?0:rand(-0.35,0.35);
+        v.position.set(pos.x-rdz/rl*1.4, pos.y, pos.z+rdx/rl*1.4);
+        v.rotation.y=Math.atan2(-rdz,rdx)+ang;     // headlights point UP the road toward the wreck (stopped on arrival)
+        v.userData.groundY=pos.y; v.userData.traffic=true; v.userData.alive=true;
+        targets.push(v); scene.add(v);
+      }
+      // 2 alarm cars near the jam ends
+      for(let k=0;k<2;k++){
+        const v=buildChaser('police');
+        const off=k===0?52.5:70; const side=k===0?-2.8:2.8;
+        const pos=jamPos(off); const rdx=pos.dx, rdz=pos.dz, rl=Math.hypot(rdx,rdz)||1;
+        v.position.set(pos.x-rdz/rl*side, pos.y, pos.z+rdx/rl*side);
+        v.rotation.y=Math.atan2(-rdz,rdx)+rand(-0.05,0.05);     // arriving units also face the wreck
+        v.userData.groundY=pos.y; v.userData.chaser=false; v.userData.traffic=true; v.userData.alive=true;
+        const ci=chasers.indexOf(v); if(ci>=0) chasers.splice(ci,1);
+      }
+      // 2 flipped wrecks further down — one on the tar, one slightly off
+      for(let k=0;k<2;k++){
+        const v=buildTarget('car',_B);
+        const off=76+k*6; const sideOff=k===0?0:4.5;
+        const pos=jamPos(off); const rdx=pos.dx, rdz=pos.dz, rl=Math.hypot(rdx,rdz)||1;
+        v.position.set(pos.x-rdz/rl*sideOff, pos.y+0.6, pos.z+rdx/rl*sideOff);
+        v.rotation.z=Math.PI; v.rotation.y=Math.atan2(-rdz,-rdx);
+        v.userData.groundY=pos.y; v.userData.alive=true; v.userData.isWreck=true; v.userData.traffic=true;
+        targets.push(v); scene.add(v);
+        _wreckSmoke.push({x:v.position.x, y:pos.y+1.2, z:v.position.z, target:v});
+      }
+    };
+    const road1=jamRoad.pts;
+    buildJam(road1, 0.5);
+    // a SECOND crash scene — on a different road if the biome has one (e.g. the METROPOLIS grid), else further down the same road
+    let road2=null;
+    for(const rp of _roadPaths){ if(rp.pts && rp.pts!==road1 && rp.pts.length>12){ road2=rp.pts; break; } }
+    if(road2) buildJam(road2, 0.5); else buildJam(road1, 0.17);
   }
   } // end jam scene (skipped on retry — persists until biome clear)
   _fbiIntroT=4.0; _humveeIntro=99;    // cinematic intro: camera pans 180 from headlights to behind humvee, cops ride in
