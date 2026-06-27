@@ -1880,6 +1880,14 @@ function buildFoliage(kind,rc=8,pos,roadClr=14){
   function blob(r,c,y,x=0,z=0){const m=new THREE.Mesh(new THREE.IcosahedronGeometry(r,0),mat(c));m.position.set(x,y,z);m.castShadow=true;g.add(m);return m;}
   switch(kind){
     case 'tree': trunk(0.22,1.6,'#6b4a2a'); blob(1.0,'#2f6b34',2.2); blob(0.7,'#357a3c',2.7,0.4,0.3); blob(0.6,'#2a5f30',2.4,-0.5,-0.2); break;
+    case 'evergreen': {                                // spikey conical pine: bare trunk + stacked angular cone tiers
+      trunk(0.16,1.0,'#5a4226');
+      const tiers=[[1.02,1.4],[0.80,2.1],[0.58,2.75],[0.34,3.35]];   // [radius, centre-y] — heavily overlapped, tapering to a point
+      const cols=['#1d5429','#236331','#1a4d27','#286a35'];
+      tiers.forEach((t,i)=>{ const c=new THREE.Mesh(new THREE.ConeGeometry(t[0],1.4,7),mat(cols[i%cols.length]));
+        c.position.y=t[1]; c.rotation.y=rand(0,TAU); c.castShadow=true; g.add(c); });
+      break;
+    }
     case 'bush': blob(0.55,'#3a7a3e',0.5); blob(0.45,'#449a48',0.6,0.4,0.1); blob(0.4,'#357036',0.45,-0.35,0.25); break;
     case 'palm': { trunk(0.16,3.2,'#9a7a4a'); const top=buildPalmCrown(); top.position.y=3.2; g.add(top); break; }
     case 'cactus': trunk(0.3,1.8,'#3f7d4a'); const a1=new THREE.Mesh(new THREE.CapsuleGeometry(0.16,0.5,4,8),mat('#3f7d4a'));a1.position.set(0.4,1.1,0);a1.rotation.z=-0.6;g.add(a1);
@@ -1888,9 +1896,10 @@ function buildFoliage(kind,rc=8,pos,roadClr=14){
   }
   const isIsles=BIOMES[curBiomeIdx].water;
   let sp;
+  const _isEver = kind==='evergreen';
   if(pos){
     const h=heightAt(pos.x,pos.z);
-    if(h<0.3||h>9) return null;
+    if(h<0.3||h>(_isEver?28:9)) return null;          // evergreens are allowed up onto the hills
     if(nearRoad(pos.x,pos.z,roadClr)) return null;
     if(inCornField(pos.x,pos.z,1.5)) return null;
     sp=new THREE.Vector3(pos.x,h,pos.z);
@@ -1902,9 +1911,32 @@ function buildFoliage(kind,rc=8,pos,roadClr=14){
   g.position.copy(sp).setY(sp.y-0.15);
   g.rotation.y=rand(0,TAU); g.scale.setScalar(rand(1.07,1.73));
   // tight ground-collision radius from the kind's base (trunk/body) scaled by this instance — not the high canopy bbox
-  const _folCollR={tree:0.42,bush:0.6,palm:0.3,cactus:0.5,rock:1.0}[kind]||0.5;
+  const _folCollR={tree:0.42,bush:0.6,palm:0.3,cactus:0.5,rock:1.0,evergreen:0.34}[kind]||0.5;
   g.userData.folKind=kind; g.userData.collR=_folCollR*g.scale.x;
   scene.add(g); decor.push(g); return g;
+}
+
+/* close bunches of 3 spikey evergreens at varied heights — favour the hill flanks, with some out on the flat land.
+   Used by TOWNSHIP & VILLAGE to dress the hills (and, for villages, scatter extra clumps across the open ground). */
+function plantEvergreenClumps(n){
+  let made=0;
+  for(let i=0;i<n;i++){
+    let cx,cz;
+    if(mtPeaks.length && Math.random()<0.65){          // most clumps climb a hill's flank
+      const p=pick(mtPeaks), a=rand(0,TAU), d=rand(0.15,0.85)*p.r;
+      cx=p.x+Math.cos(a)*d; cz=p.z+Math.sin(a)*d;
+    } else {                                            // the rest sit out on the flat land
+      cx=rand(-WORLD,WORLD); cz=rand(-WORLD,WORLD);
+    }
+    let planted=0;
+    for(let k=0;k<3;k++){                               // a tight bunch of three, each a different height
+      const ja=rand(0,TAU), jr=rand(0.7,2.6);
+      const ev=buildFoliage('evergreen',8,new THREE.Vector3(cx+Math.cos(ja)*jr,0,cz+Math.sin(ja)*jr));
+      if(ev){ const s=rand(0.8,1.95); ev.scale.setScalar(s); ev.userData.collR=0.34*s; planted++; }
+    }
+    if(planted) made++;
+  }
+  return made;
 }
 
 /* orient a thin cylinder between two world points (for power wires) */
@@ -3815,6 +3847,8 @@ function genBiome(idx){
     for(let i=0;i<randInt(4,6);i++){ const pg=buildFoliage('palm',16);
       if(pg){ const s=rand(1.9,2.7); pg.scale.setScalar(s); pg.userData.collR=0.3*s; } } }
   if(B.key==='VILLAGE'){ for(let i=0;i<12;i++){ const tr=buildFoliage('tree',18); if(tr){ tr.scale.multiplyScalar(rand(1.5,2.0)); tr.userData.collR*=1.75; } } }   // VILLAGE owns the tallest trees
+  if(B.key==='TOWNSHIP') plantEvergreenClumps(Math.round(randInt(10,14)*objScale));   // spikey evergreen bunches up on the hills
+  if(B.key==='VILLAGE')  plantEvergreenClumps(Math.round(randInt(18,24)*objScale));   // village: hill bunches + more scattered across the flat land
   if(B.key==='VILLAGE') spawnVillageBirds();   // yellow mini birds + one blue, homing on the tree clusters
   // PYRAMIDS: extra foliage along the river valley slopes
   if(B.key==='PYRAMIDS' && _riverPts.length>1){
