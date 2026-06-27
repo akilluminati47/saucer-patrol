@@ -556,13 +556,24 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 /* ── Discord Activity handshake (no-op in a normal browser) ── */
 if (new URLSearchParams(location.search).has('frame_id')) {
-  // carry the Discord session params to the policies page so it can detect the
-  // Activity too and route its own external links through the SDK
+  // The Activity is a single-page app: navigating the iframe to policies.html
+  // would permanently sever Discord's postMessage connection (so that page's
+  // links would die). Point the credit link at the PUBLIC policies URL and open
+  // it — and any external link — in the user's real browser via the SDK.
   const ps = document.querySelector('.creditlink');
-  if (ps) ps.href = 'policies.html' + location.search;
+  if (ps) ps.href = 'https://saucer-patrol.pages.dev/policies.html';
   try {
     const { DiscordSDK } = await import('@discord/embedded-app-sdk');
     const discordSdk = new DiscordSDK('1520108541631926372'); // Saucer Patrol
+    // capture phase + BEFORE ready() so a slow/failed handshake can't leave
+    // external links un-intercepted (the sandboxed iframe blocks target=_blank)
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest?.('a[href^="http"]');
+      if (!a) return;
+      e.preventDefault();
+      discordSdk.commands.openExternalLink({ url: a.href })
+        .catch(err => console.error('[discord] openExternalLink failed', err));
+    }, true);
     await discordSdk.ready();
   } catch (e) { console.error('[discord] handshake failed', e); }
 }
