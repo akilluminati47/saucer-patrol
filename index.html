@@ -6413,7 +6413,7 @@ function startDefense(){
         const ci=chasers.indexOf(v); if(ci>=0) chasers.splice(ci,1);
         const bi=_backups.indexOf(v); if(bi>=0) _backups.splice(bi,1);
         v.userData.chaser=false; v.userData.backup=false; v.userData.enforcer=false;
-        v.scale.setScalar(0.82);                          // the smaller one
+        // keep its native 1.3,1.4,1.3 — same size as the level-31+ NPC backups that join the chase
         flipWreck(v, 90, -3.6);                           // just past the car wrecks, on the far shoulder
       }
     };
