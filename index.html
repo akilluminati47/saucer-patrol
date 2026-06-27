@@ -6360,8 +6360,10 @@ function startDefense(){
     clearTraffic(); _wreckSmoke=[];
   const jamRoad=nearestRoadPoint(Humvee.group.position.x,Humvee.group.position.z);
   if(jamRoad){
-    // one full crash scene (jam + alarm cars + 2 flipped wrecks) staged along a road, centred at baseFrac of its length
-    const buildJam=(jp, baseFrac)=>{
+    // one crash scene (jam + alarm cars + flipped wrecks) staged along a road, centred at baseFrac of its length.
+    // opts: jamCars / alarmCars tune the size; backupWreck adds a small flipped, smoking police-humvee backup as a 3rd wreck.
+    const buildJam=(jp, baseFrac, opts={})=>{
+      const jamCars=opts.jamCars??6, alarmCars=opts.alarmCars??2;
       const jLen=jp.length; if(jLen<10) return;
       const minIdx=8, maxIdx=Math.max(9, jLen-24);
       const jamBase=Math.floor(lerp(minIdx, maxIdx, baseFrac));
@@ -6373,8 +6375,8 @@ function startDefense(){
         const t=clamp(dist>off?(dist-off)/Math.max(1,Math.hypot(b.x-a.x,b.z-a.z)):0,0,1);
         return {x:lerp(a.x,b.x,t), z:lerp(a.z,b.z,t), y:lerp(a.y,b.y,t), dx:b.x-a.x, dz:b.z-a.z};
       };
-      // 6 jammed cars — staggered along the lane, varied angles
-      for(let k=0;k<6;k++){
+      // jammed cars — staggered along the lane, varied angles
+      for(let k=0;k<jamCars;k++){
         const off=55+k*2.8;
         const vkind=k<2?'taxi':'car';
         const v=buildTarget(vkind,_B);
@@ -6385,8 +6387,8 @@ function startDefense(){
         v.userData.groundY=pos.y; v.userData.traffic=true; v.userData.alive=true;
         targets.push(v); scene.add(v);
       }
-      // 2 alarm cars near the jam ends
-      for(let k=0;k<2;k++){
+      // alarm cars near the jam ends
+      for(let k=0;k<alarmCars;k++){
         const v=buildChaser('police');
         const off=k===0?52.5:70; const side=k===0?-2.8:2.8;
         const pos=jamPos(off); const rdx=pos.dx, rdz=pos.dz, rl=Math.hypot(rdx,rdz)||1;
@@ -6395,24 +6397,34 @@ function startDefense(){
         v.userData.groundY=pos.y; v.userData.chaser=false; v.userData.traffic=true; v.userData.alive=true;
         const ci=chasers.indexOf(v); if(ci>=0) chasers.splice(ci,1);
       }
-      // 2 flipped wrecks further down — one on the tar, one slightly off
-      for(let k=0;k<2;k++){
-        const v=buildTarget('car',_B);
-        const off=76+k*6; const sideOff=k===0?0:4.5;
+      // make a flipped, smoking wreck out of an arbitrary vehicle group at offset `off`, side `sideOff`
+      const flipWreck=(v, off, sideOff)=>{
         const pos=jamPos(off); const rdx=pos.dx, rdz=pos.dz, rl=Math.hypot(rdx,rdz)||1;
         v.position.set(pos.x-rdz/rl*sideOff, pos.y+0.6, pos.z+rdx/rl*sideOff);
-        v.rotation.z=Math.PI; v.rotation.y=Math.atan2(-rdz,-rdx);
+        v.rotation.set(0,0,0); v.rotation.z=Math.PI; v.rotation.y=Math.atan2(-rdz,-rdx);
         v.userData.groundY=pos.y; v.userData.alive=true; v.userData.isWreck=true; v.userData.traffic=true;
-        targets.push(v); scene.add(v);
         _wreckSmoke.push({x:v.position.x, y:pos.y+1.2, z:v.position.z, target:v});
+      };
+      // 2 flipped car wrecks further down — one on the tar, one slightly off
+      for(let k=0;k<2;k++){ const v=buildTarget('car',_B); flipWreck(v, 76+k*6, k===0?0:4.5); targets.push(v); scene.add(v); }
+      // 3rd wreck (opt-in): a smaller flipped, smoking police-HUMVEE backup that got caught in the pile-up
+      if(opts.backupWreck){
+        const v=buildBackupHumvee({x:0,z:0});           // built live → strip it back to a static wreck
+        const ci=chasers.indexOf(v); if(ci>=0) chasers.splice(ci,1);
+        const bi=_backups.indexOf(v); if(bi>=0) _backups.splice(bi,1);
+        v.userData.chaser=false; v.userData.backup=false; v.userData.enforcer=false;
+        v.scale.setScalar(0.82);                          // the smaller one
+        flipWreck(v, 90, -3.6);                           // just past the car wrecks, on the far shoulder
       }
     };
     const road1=jamRoad.pts;
     buildJam(road1, 0.5);
-    // a SECOND crash scene — on a different road if the biome has one (e.g. the METROPOLIS grid), else further down the same road
+    // a SECOND crash scene — on a different road if the biome has one (e.g. the METROPOLIS grid), else further down the same road.
+    // METROPOLIS gets the leaner variant: fewer cars + a 3rd flipped smoking police-humvee backup.
+    const secondOpts = _B.key==='METROPOLIS' ? {jamCars:3, alarmCars:1, backupWreck:true} : {};
     let road2=null;
     for(const rp of _roadPaths){ if(rp.pts && rp.pts!==road1 && rp.pts.length>12){ road2=rp.pts; break; } }
-    if(road2) buildJam(road2, 0.5); else buildJam(road1, 0.17);
+    if(road2) buildJam(road2, 0.5, secondOpts); else buildJam(road1, 0.17, secondOpts);
   }
   } // end jam scene (skipped on retry — persists until biome clear)
   _fbiIntroT=4.0; _humveeIntro=99;    // cinematic intro: camera pans 180 from headlights to behind humvee, cops ride in
