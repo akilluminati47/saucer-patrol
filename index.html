@@ -222,18 +222,17 @@
   .tBtn:active,.tBtn.held{transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.45),0 0 16px 4px rgba(255,255,255,.9);border-color:#fff;color:#fff}
   /* per-shot white burst flashed on the ROCKET button on each auto/manual fire */
   .tBtn.flash{background:rgba(255,255,255,.6)!important;border-color:#fff!important;box-shadow:0 0 24px 7px rgba(255,255,255,.95)!important;color:#0a0f14!important}
-  /* saucer touch cluster (bottom-right 2x2): UP/DOWN leftmost column (blue), BEAM green beside down, BOOST yellow beside up */
-  .tBtn.rise{background:rgba(72,224,255,.4);border-color:rgba(72,224,255,.7);right:110px;bottom:190px}    /* ▲ UP */
-  .tBtn.dive{background:rgba(72,224,255,.4);border-color:rgba(72,224,255,.7);right:110px;bottom:110px}    /* ▼ DOWN */
-  .tBtn.shoot{background:rgba(124,255,178,.35);border-color:rgba(124,255,178,.7);right:30px;bottom:110px} /* BEAM (green) beside DOWN */
+  /* saucer touch cluster (bottom-right column): BEAM green (lower), BOOST yellow (upper). Altitude is now fully automatic — no ▲/▼ */
+  .tBtn.shoot{background:rgba(124,255,178,.35);border-color:rgba(124,255,178,.7);right:30px;bottom:110px} /* BEAM (green) */
   .tBtn.beam{background:rgba(255,224,102,.4);border-color:rgba(255,224,102,.78);right:30px;bottom:190px}  /* BOOST (yellow) beside UP */
   /* FBI defense touch buttons — 2×2 corner grid matching saucer spacing, ROCKET on 3rd row above right column */
   .tBtn.fbi{padding:4px}
   .tBtn.strafeL{background:rgba(124,255,178,.3);right:105px;bottom:25px;font-size:16px}
   .tBtn.strafeR{background:rgba(124,255,178,.3);right:25px;bottom:25px;font-size:16px}
-  .tBtn.brake{background:rgba(255,94,184,.3);border-color:rgba(255,94,184,.7);right:105px;bottom:105px;font-size:10px}
-  .tBtn.reloadR{background:rgba(72,224,255,.3);border-color:rgba(72,224,255,.7);right:25px;bottom:105px;font-size:10px}
   .tBtn.fireR{background:rgba(255,224,102,.35);border-color:rgba(255,224,102,.7);right:25px;bottom:185px;font-size:10px}
+  /* ROCKET button as the lock-on indicator: filling (acquiring) → solid green (locked & auto-firing) */
+  .tBtn.fireR.acquiring{border-color:#ffe066;box-shadow:0 0 14px 3px rgba(255,224,102,.7)}
+  .tBtn.fireR.locked{background:rgba(60,230,120,.6)!important;border-color:#3cff7a!important;color:#04140a!important;box-shadow:0 0 22px 6px rgba(60,255,140,.85)!important}
   .tBtn.boostR{background:rgba(124,255,178,.38);border-color:rgba(124,255,178,.8);right:105px;bottom:185px;font-size:10px}  /* BOOST (green): above BRAKE, beside ROCKET → dual-LB/RB boost + camera centering */
   /* responsive HUD scale: top groups scale by --uiScale so they hold their 1440p proportions on any screen (1 on desktop, smaller on phones) */
   #topbar{transform:scale(var(--uiScale,1));transform-origin:top center}
@@ -270,15 +269,11 @@
   /* ---- portrait touch: buttons to bottom-right corner, joystick to bottom-left, badges to edges ---- */
   @media (orientation:portrait){
     /* saucer buttons */
-    body.touch .tBtn.rise{right:105px;bottom:105px}
-    body.touch .tBtn.dive{right:105px;bottom:25px}
     body.touch .tBtn.shoot{right:25px;bottom:25px}
     body.touch .tBtn.beam{right:25px;bottom:105px}
     /* fbi buttons — same 2×2 grid + ROCKET 3rd row */
     body.touch .tBtn.strafeL{right:105px;bottom:25px}
     body.touch .tBtn.strafeR{right:25px;bottom:25px}
-    body.touch .tBtn.brake{right:105px;bottom:105px}
-    body.touch .tBtn.reloadR{right:25px;bottom:105px}
     body.touch .tBtn.fireR{right:25px;bottom:185px}
     body.touch #tMove{left:10px;bottom:10px}
     body.touch #topbar{transform:scale(1)!important;padding:0 6px!important;gap:2px!important}
@@ -303,15 +298,11 @@
   }
   /* ---- landscape touch: larger top badges, buttons and joystick stay as-is with slight edge nudge ---- */
   @media (orientation:landscape){
-    body.touch .tBtn.rise{right:110px;bottom:180px}
-    body.touch .tBtn.dive{right:110px;bottom:100px}
     body.touch .tBtn.shoot{right:28px;bottom:100px}
     body.touch .tBtn.beam{right:28px;bottom:180px}
     /* fbi buttons landscape — same positions as default */
     body.touch .tBtn.strafeL{right:105px;bottom:25px}
     body.touch .tBtn.strafeR{right:25px;bottom:25px}
-    body.touch .tBtn.brake{right:105px;bottom:105px}
-    body.touch .tBtn.reloadR{right:25px;bottom:105px}
     body.touch .tBtn.fireR{right:25px;bottom:185px}
     body.touch #tMove{left:10px;bottom:10px}
     body.touch #topbar{transform:scale(1)!important;padding:0 10px!important}
@@ -440,7 +431,7 @@
     <div class="ctrlGrid" id="saucerCtrls">
       <div class="ctrlRow"><b>Fly / Steer</b><span class="key"><span class="kc">W</span><span class="kc">A</span><span class="kc">S</span><span class="kc">D</span><span class="kc pad">L-Stick</span></span></div>
       <div class="ctrlRow"><b>Turn Left / Right</b><span class="key"><span class="kc">Q</span><span class="kc">E</span><span class="kc pad">LB</span><span class="kc pad">RB</span></span></div>
-      <div class="ctrlRow"><b>Ascend / Descend</b><span class="key"><span class="kc">R</span><span class="kc">F</span><span class="kc pad">Y</span><span class="kc pad">X</span></span></div>
+      <div class="ctrlRow"><b>Altitude</b><span class="key"><span class="kc">AUTO</span></span></div>
       <div class="ctrlRow"><b>Supercharge Beam</b><span class="key"><span class="kc">SPACE</span><span class="kc">L-CLICK</span><span class="kc pad">RT</span><span class="kc pad">A</span></span></div>
       <div class="ctrlRow"><b>Boost (motion blur)</b><span class="key"><span class="kc">SHIFT</span><span class="kc pad">LT</span></span></div>
       <div class="ctrlRow"><b>Camera</b><span class="key"><span class="kc">R-DRAG</span><span class="kc pad">R-Stick</span></span></div>
@@ -452,9 +443,9 @@
     <div class="ctrlGrid" id="fbiCtrls" style="display:none">
       <div class="ctrlRow"><b>Steer / Drive</b><span class="key"><span class="kc">W</span><span class="kc">A</span><span class="kc">S</span><span class="kc">D</span><span class="kc pad">L-Stick</span></span></div>
       <div class="ctrlRow"><b>Look / Aim</b><span class="key"><span class="kc">MOUSE</span><span class="kc pad">R-Stick</span></span></div>
-      <div class="ctrlRow"><b>Fire Rocket</b><span class="key"><span class="kc">SPACE</span><span class="kc">L-CLICK</span><span class="kc pad">RT</span><span class="kc pad">A</span></span></div>
+      <div class="ctrlRow"><b>Fire Rocket (hold = auto)</b><span class="key"><span class="kc">SPACE</span><span class="kc">L-CLICK</span><span class="kc pad">RT</span><span class="kc pad">A</span></span></div>
+      <div class="ctrlRow"><b>Brake → Lock-On Auto-Fire</b><span class="key"><span class="kc">RMB</span><span class="kc pad">LT</span><span class="kc pad">+ AIM 2s</span></span></div>
       <div class="ctrlRow"><b>Strafe Left / Right</b><span class="key"><span class="kc">Q</span><span class="kc">E</span><span class="kc pad">LB</span><span class="kc pad">RB</span></span></div>
-      <div class="ctrlRow"><b>Brake (steady aim)</b><span class="key"><span class="kc pad">LT</span></span></div>
       <div class="ctrlRow"><b>Rocket Reload</b><span class="key"><span class="kc">R</span><span class="kc pad">B</span></span></div>
       <div class="ctrlRow"><b>Debug Log</b><span class="key"><span class="kc">TAB</span></span></div>
       <div class="ctrlRow"><b>Pause Game</b><span class="key"><span class="kc">ESC</span><span class="kc">ENTER</span><span class="kc pad">START</span></span></div>
@@ -462,7 +453,7 @@
     <div class="ctrlGrid" id="touchCtrls">
       <div class="ctrlRow"><b>Fly / Steer</b><span class="key"><span class="kc pad">L-THUMB</span></span></div>
       <div class="ctrlRow"><b>Look / Aim</b><span class="key"><span class="kc pad">SWIPE R</span></span></div>
-      <div class="ctrlRow"><b>▲ Ascend / ▼ Descend</b><span class="key"><span class="kc pad">BTN ▲▼</span></span></div>
+      <div class="ctrlRow"><b>Altitude</b><span class="key"><span class="kc pad">AUTO</span></span></div>
       <div class="ctrlRow"><b>Abduct Beam</b><span class="key"><span class="kc pad">BEAM</span></span></div>
       <div class="ctrlRow"><b>Boost Speed</b><span class="key"><span class="kc pad">BOOST</span></span></div>
       <div class="ctrlRow"><b>Pause Game</b><span class="key"><span class="kc pad">TAP ABDUCT</span></span></div>
@@ -537,7 +528,13 @@
 
 <!-- LEVEL CLEAR -->
 <div id="clear" class="overlay lower hidden">
-  <div class="big-emoji" id="clearEmoji">🛸✋👽</div>
+  <div class="big-emoji" id="clearEmoji">🛸<span style="filter:hue-rotate(78deg) saturate(2) brightness(.92)">🖖</span><svg width="60" height="66" viewBox="0 0 36 40" style="vertical-align:middle;filter:drop-shadow(0 0 10px rgba(124,255,178,.7))" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="18" cy="21" rx="14" ry="16" fill="#8fd95f" stroke="#5fae3f" stroke-width="1.2"/>
+    <ellipse cx="11.5" cy="21" rx="3.6" ry="5.6" fill="#05060a" transform="rotate(-20 11.5 21)"/>
+    <ellipse cx="24.5" cy="21" rx="3.6" ry="5.6" fill="#05060a" transform="rotate(20 24.5 21)"/>
+    <circle cx="13" cy="18" r="1.1" fill="#fff"/><circle cx="26" cy="18" r="1.1" fill="#fff"/>
+    <path d="M14 31 Q18 34 22 31" stroke="#3f7d2f" stroke-width="1.4" fill="none"/>
+  </svg></div>
   <div class="title glow" style="font-size:46px">BIOME CLEARED!</div>
   <div id="clearStats" class="panel holo" style="padding:18px 30px"></div>
   <div class="row"><button class="btn" id="nextBtn">FLY TO NEXT BIOME</button></div>
@@ -997,6 +994,90 @@ const skyMat=new THREE.ShaderMaterial({ side:THREE.BackSide, depthWrite:false, f
     }`});
 const skyDome=new THREE.Mesh(new THREE.SphereGeometry(1000,32,16), skyMat);
 skyDome.frustumCulled=false; skyDome.renderOrder=-1000; scene.add(skyDome);
+
+/* ---- biome-specific parallax horizon silhouette + drifting clouds (blue-sky biomes) ---- */
+let HorizonBand=null, CloudLayer=null, _cloudTex=null;
+function _cloudTexture(){
+  if(_cloudTex) return _cloudTex;
+  const c=document.createElement('canvas'); c.width=c.height=128; const x=c.getContext('2d');
+  // a few overlapping soft lobes → a fluffy cumulus puff
+  [[64,72,46],[40,80,30],[90,82,30],[64,58,34]].forEach(([cx,cy,r])=>{
+    const g=x.createRadialGradient(cx,cy,2,cx,cy,r);
+    g.addColorStop(0,'rgba(255,255,255,0.95)'); g.addColorStop(0.6,'rgba(255,255,255,0.45)'); g.addColorStop(1,'rgba(255,255,255,0)');
+    x.fillStyle=g; x.beginPath(); x.arc(cx,cy,r,0,TAU); x.fill();
+  });
+  _cloudTex=new THREE.CanvasTexture(c); return _cloudTex;
+}
+function disposeBackgrounds(){
+  if(HorizonBand){ scene.remove(HorizonBand); if(HorizonBand.geometry)HorizonBand.geometry.dispose();
+    if(HorizonBand.material){ if(HorizonBand.material.map)HorizonBand.material.map.dispose(); HorizonBand.material.dispose(); } HorizonBand=null; }
+  if(CloudLayer){ scene.remove(CloudLayer); CloudLayer.traverse(n=>{ if(n.material)n.material.dispose(); }); CloudLayer=null; }   // sprites share _cloudTex (kept cached)
+}
+function _horizonTexture(B,weather){
+  const W=2048,H=320, c=document.createElement('canvas'); c.width=W;c.height=H; const x=c.getContext('2d');
+  x.clearRect(0,0,W,H);
+  const night=weather==='night', sunset=weather==='sunset';
+  // silhouette shades — darker, sky-aware so it reads as far distance
+  const dark = night?'#070d1c' : sunset?'#3a1f2e' : '#2c3a4c';
+  const mid  = night?'#0b1428' : sunset?'#4c2c3a' : '#39495d';
+  const lite = night?'#101d38' : sunset?'#5e3a44' : '#46586e';
+  const ground=H;                          // canvas bottom = horizon base (cylinder bottom → world y≈0)
+  const fillTo=(yTop)=>{ x.lineTo(W,ground); x.lineTo(0,ground); x.closePath(); };
+  const ridge=(amp,base,step,col,jitter)=>{ x.fillStyle=col; x.beginPath(); x.moveTo(0,ground);
+    let first=true;
+    for(let px=0;px<=W;px+=step){ const n=Math.sin(px*0.011+amp)*0.5+Math.sin(px*0.027+amp*2)*0.3+Math.sin(px*0.061)*0.2;
+      const y=ground-base-(n*0.5+0.5)*amp - (jitter?Math.random()*jitter:0);
+      if(first){ x.lineTo(0,y); first=false; } x.lineTo(px,y); }
+    fillTo(); x.fill(); };
+  const key=B?B.key:'FARMLANDS';
+  if(key==='METROPOLIS'){
+    // city skyline: blocky towers (lit windows at night)
+    x.fillStyle=dark; let px=0;
+    while(px<W){ const w=24+Math.random()*70, h=40+Math.random()*210; const tx=px, ty=ground-h;
+      x.fillStyle=Math.random()<0.5?dark:mid; x.fillRect(tx,ty,w,h);
+      if(night){ x.fillStyle='rgba(255,224,120,0.85)'; for(let wy=ty+6; wy<ground-4; wy+=10){ for(let wx=tx+4; wx<tx+w-4; wx+=9){ if(Math.random()<0.5) x.fillRect(wx,wy,4,5); } } }
+      px+=w+4+Math.random()*10; }
+  } else if(key==='PYRAMIDS'){
+    ridge(70,10,16,mid,0);                                   // soft dune ridge
+    // a couple of faint pyramid triangles
+    x.fillStyle=dark;
+    [[W*0.32,150],[W*0.5,210],[W*0.66,170]].forEach(([cx,ph])=>{ x.beginPath(); x.moveTo(cx,ground-ph); x.lineTo(cx-ph*0.95,ground); x.lineTo(cx+ph*0.95,ground); x.closePath(); x.fill(); });
+  } else if(key==='ISLES'){
+    // distant islands: rounded humps separated by sea gaps (transparent water between)
+    x.fillStyle=mid; let ix=40;
+    while(ix<W){ const w=120+Math.random()*220, h=30+Math.random()*70; x.beginPath();
+      x.moveTo(ix,ground); x.quadraticCurveTo(ix+w*0.5,ground-h*1.4, ix+w,ground); x.closePath(); x.fill();
+      ix+=w+120+Math.random()*220; }
+  } else if(key==='TOWNSHIP'){
+    ridge(40,8,14,mid,0);                                    // low hills
+    // low-rise rooftops + a water tower
+    x.fillStyle=dark; let px=0; while(px<W){ const w=30+Math.random()*50, h=24+Math.random()*46; x.fillRect(px,ground-h,w,h);
+      if(Math.random()<0.4){ x.beginPath(); x.moveTo(px,ground-h); x.lineTo(px+w/2,ground-h-14); x.lineTo(px+w,ground-h); x.fill(); } px+=w+18+Math.random()*30; }
+  } else {
+    // FARMLANDS / VILLAGE → rolling hills + a tree line
+    ridge(120,4,18,dark,0);
+    ridge(70,4,16,mid,0);
+    x.fillStyle=lite; for(let px=0;px<W;px+=14){ const h=18+Math.random()*26; x.beginPath(); x.arc(px,ground-h*0.4,h*0.5,Math.PI,0); x.fill(); x.fillRect(px-1,ground-h*0.4,2,h*0.4); }   // little trees
+  }
+  const t=new THREE.CanvasTexture(c); t.wrapS=THREE.RepeatWrapping; t.repeat.x=2; return t;
+}
+function buildBackgrounds(B,weather){
+  disposeBackgrounds();
+  // horizon silhouette band — a wide BackSide cylinder centred on the world (subtle parallax as you cross the map)
+  const tex=_horizonTexture(B,weather);
+  const geo=new THREE.CylinderGeometry(900,900,200,64,1,true);
+  const matH=new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.BackSide,depthWrite:false,fog:false});
+  HorizonBand=new THREE.Mesh(geo,matH); HorizonBand.position.y=100; HorizonBand.renderOrder=-999; HorizonBand.frustumCulled=false; scene.add(HorizonBand);
+  // clouds — only in blue-sky (day) biomes
+  if(weather==='day'){
+    CloudLayer=new THREE.Group(); CloudLayer.frustumCulled=false;
+    const tx=_cloudTexture();
+    for(let i=0;i<14;i++){ const m=new THREE.SpriteMaterial({map:tx,transparent:true,depthWrite:false,fog:false,opacity:rand(0.3,0.6)});
+      const s=new THREE.Sprite(m); const sc=rand(120,260); s.scale.set(sc,sc*0.6,1);
+      s.position.set(rand(-720,720), rand(120,205), rand(-720,720)); s.userData.spd=rand(3,8); s.renderOrder=-998; CloudLayer.add(s); }
+    scene.add(CloudLayer);
+  }
+}
 
 let curWeather='night';
 function setTimeOfDay(mode, B){
@@ -1581,6 +1662,18 @@ function buildTarget(kind, biome, forceMale){
       case 'turtle': const sh=sph(0.5,'#3f7d4f',0.4);sh.scale.set(1,0.6,1); sph(0.18,'#6fae5f',0.42,0.5,0);
         [[-0.32,0.26],[0.32,0.26],[-0.32,-0.26],[0.32,-0.26]].forEach(p=>cyl(0.08,0.08,0.16,'#5a9a4a',0.18,p[0],p[1]));
         size=1.0;points=14;faceY=0.62;faceScale=0.7;faceX=0.5;break;
+      case 'swan': {   // graceful mute swan — plump white body, S-curved neck, orange beak; built facing +z
+        const wh='#f4f4f8';
+        const bd=sph(0.4,wh,0.5); bd.scale.set(1,0.78,1.55);                 // oval body (long axis +z = forward)
+        const tl=sph(0.18,wh,0.6,0,-0.55); tl.scale.set(1,0.9,1.2);          // raised tail tuft
+        [0.28,-0.28].forEach(wx=>{ const wing=sph(0.3,'#fbfbff',0.58,wx,-0.02); wing.scale.set(0.6,0.95,1.35); });   // folded wings
+        const n1=cyl(0.07,0.1,0.55,wh,0.85,0,0.4); n1.rotation.x=-0.45;      // S-neck: lower segment leans forward
+        const n2=cyl(0.055,0.07,0.4,wh,1.18,0,0.62); n2.rotation.x=0.5;      // upper segment curves back over
+        sph(0.12,wh,1.32,0,0.74);                                           // head
+        const knob=sph(0.05,'#1a1a1a',1.4,0,0.66); knob.userData.noEm=true; // mute-swan black knob
+        box(0.09,0.07,0.2,'#e8902a',1.3,0,0.9);                            // orange beak
+        [-0.07,0.07].forEach(ex=>{ const e=sph(0.025,'#0a0a0a',1.36,ex,0.78); e.userData.noEm=true; });   // eyes
+        size=1.3;points=18;faceY=0.55;faceScale=0.7;faceX=0;break; }
       case 'squirrel': {   // small flat-blocky squirrel (red or grey); built facing +z so it runs the way it heads; curved bushy swirl tail
         const red=Math.random()<0.5, fur=red?'#a5532a':'#8d9098', belly=red?'#ecd9b6':'#dadde2';
         box(0.22,0.26,0.36,fur,0.24);                       // blocky body (long axis = forward +z)
@@ -2028,25 +2121,42 @@ function buildFishingPedestrian(x,y,z,outX,outZ){
 
 /* a simple fish that swims near fishermen in the water */
 function buildFish(x,y,z){
+  // Three refined species share the same forward-+z layout & tailPivot contract the swim/hook animation relies on.
   const g=new THREE.Group();
-  const cols=[0xb0c4de,0xe8a840,0x7b9eb3]; const col=pick(cols);
-  const body=new THREE.Mesh(new THREE.SphereGeometry(0.18,10,8),
-    new THREE.MeshStandardMaterial({color:col,roughness:0.3,metalness:0.55}));
-  body.scale.set(0.7,0.35,1.2); body.castShadow=true; g.add(body);
-  const tailPivot=new THREE.Group(); tailPivot.position.set(0,0,-0.22);
-  const tail=new THREE.Mesh(new THREE.BoxGeometry(0.04,0.16,0.12),
-    new THREE.MeshStandardMaterial({color:col,roughness:0.3,metalness:0.5}));
-  tail.position.set(0,0,-0.06); tail.castShadow=true; tailPivot.add(tail); g.add(tailPivot);
-  const dorsal=new THREE.Mesh(new THREE.BoxGeometry(0.02,0.09,0.06),
-    new THREE.MeshStandardMaterial({color:col,roughness:0.25,metalness:0.35}));
-  dorsal.position.set(0,0.12,0.02); dorsal.castShadow=true; g.add(dorsal);
-  [-0.09,0.09].forEach(sx=>{
-    const eye=new THREE.Mesh(new THREE.SphereGeometry(0.03,6,6),
-      new THREE.MeshStandardMaterial({color:0x111111,roughness:0.1}));
-    eye.position.set(sx,0.02,0.15); g.add(eye);
-  });
+  const tailPivot=new THREE.Group();
+  const M=(geo,col,opts)=>{ const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial(Object.assign({color:col,roughness:0.3,metalness:0.5},opts||{}))); m.castShadow=true; return m; };
+  const eyes=(ex,ey,ez,er=0.028)=>{ [-1,1].forEach(s=>{ const e=M(new THREE.SphereGeometry(er,6,6),0x0a0a0a,{roughness:0.1,metalness:0}); e.position.set(s*ex,ey,ez); g.add(e); }); };
+  const sp=randInt(0,2);
+  let sizeRange;
+  if(sp===0){            // KOI — round & tall body, broad fan tail, warm orange/white
+    const col=pick([0xe8772a,0xf0a050,0xf2e2d0]);
+    const body=M(new THREE.SphereGeometry(0.2,12,10),col); body.scale.set(0.85,0.6,1.15); g.add(body);
+    const belly=M(new THREE.SphereGeometry(0.2,10,8),0xf6ead8,{metalness:0.2}); belly.scale.set(0.6,0.34,1.0); belly.position.y=-0.06; g.add(belly);
+    const dorsal=M(new THREE.BoxGeometry(0.02,0.12,0.16),col); dorsal.position.set(0,0.16,0.0); g.add(dorsal);
+    tailPivot.position.set(0,0,-0.22);
+    const fan=M(new THREE.ConeGeometry(0.15,0.16,4),col); fan.rotation.x=-Math.PI/2; fan.scale.set(1.5,1,1); fan.position.z=-0.08; tailPivot.add(fan);
+    [0.13,-0.13].forEach(px=>{ const pf=M(new THREE.BoxGeometry(0.02,0.05,0.1),col); pf.position.set(px,-0.02,0.05); pf.rotation.z=px>0?-0.4:0.4; g.add(pf); });   // pectoral fins
+    eyes(0.1,0.04,0.17); sizeRange=[0.55,1.05];
+  } else if(sp===1){     // MINNOW/TROUT — slim & elongated, silver/olive
+    const col=pick([0x9fb0bb,0x7d8e6a,0xb8c4cc]);
+    const body=M(new THREE.SphereGeometry(0.16,10,8),col); body.scale.set(0.55,0.42,1.65); g.add(body);
+    const belly=M(new THREE.SphereGeometry(0.16,8,6),0xe8eef0,{metalness:0.3}); belly.scale.set(0.42,0.28,1.4); belly.position.y=-0.05; g.add(belly);
+    const dorsal=M(new THREE.BoxGeometry(0.015,0.07,0.1),col); dorsal.position.set(0,0.1,0.0); g.add(dorsal);
+    tailPivot.position.set(0,0,-0.26);
+    const tail=M(new THREE.BoxGeometry(0.02,0.14,0.1),col); tail.position.set(0,0,-0.05); tailPivot.add(tail);
+    eyes(0.07,0.02,0.2,0.024); sizeRange=[0.5,0.95];
+  } else {               // BASS/PERCH — deep stocky body, spiny dorsal, green/bronze (bigger)
+    const col=pick([0x5f7a3c,0x7a6a3a,0x4a6a48]);
+    const body=M(new THREE.SphereGeometry(0.22,12,10),col); body.scale.set(0.72,0.66,1.25); g.add(body);
+    const belly=M(new THREE.SphereGeometry(0.22,10,8),0xe8e0c0,{metalness:0.15}); belly.scale.set(0.5,0.36,0.95); belly.position.y=-0.09; g.add(belly);
+    for(let i=0;i<4;i++){ const spine=M(new THREE.ConeGeometry(0.03,0.1,4),col); spine.position.set(0,0.18,0.09-i*0.06); g.add(spine); }   // spiny dorsal ridge
+    tailPivot.position.set(0,0,-0.27);
+    const tail=M(new THREE.BoxGeometry(0.03,0.18,0.12),col); tail.position.set(0,0,-0.07); tailPivot.add(tail);
+    eyes(0.11,0.05,0.18,0.032); sizeRange=[0.7,1.15];
+  }
+  g.add(tailPivot);
   g.position.set(x,y,z);
-  g.scale.setScalar(rand(0.5,1.0));   // size variation: smaller by default, max-size occasional
+  g.scale.setScalar(rand(sizeRange[0],sizeRange[1]));   // per-species size variation
   const angle=rand(0,TAU);
   g.rotation.y=angle;
   g.userData={tailPivot,tailPhase:rand(0,TAU),speed:rand(1.6,3.5),dirAngle:angle,
@@ -3807,6 +3917,7 @@ function genBiome(idx){
     weatherVisited=[]; weatherCycleIdx=(weatherCycleIdx+1)%WEATHER_CYCLE.length;
   }
   regenTerrain(B);
+  buildBackgrounds(B, weather);   // per-biome parallax horizon silhouette + day-sky clouds
 
   // ground (height-mapped: hills, mountains, lake basins)
   const gGeo=new THREE.PlaneGeometry(WORLD*2.2,WORLD*2.2,120,120);
@@ -3844,9 +3955,14 @@ function genBiome(idx){
   if(B.key==='FARMLANDS' && lakes.length){ const lk=lakes[0];   // one turtle paddling on the farmland lake
     const a=rand(0,TAU), d=rand(0,lk.r*0.45), tx=lk.x+Math.cos(a)*d, tz=lk.z+Math.sin(a)*d;
     const tg=buildTarget('turtle',B); tg.position.set(tx, Math.max(heightAt(tx,tz), WATER_LEVEL+0.05), tz);
-    tg.userData.groundY=tg.position.y; tg.userData.walker=false; }
+    tg.userData.groundY=tg.position.y; tg.userData.walker=false;
+    // …and a swan gliding on the same lake
+    const sa=rand(0,TAU), sd=rand(lk.r*0.25,lk.r*0.55), sx=lk.x+Math.cos(sa)*sd, sz=lk.z+Math.sin(sa)*sd;
+    const sw=buildTarget('swan',B); sw.position.set(sx, Math.max(heightAt(sx,sz), WATER_LEVEL+0.05), sz);
+    sw.userData.groundY=sw.position.y; sw.userData.walker=false; }
   // pick saucer landing spot BEFORE targets spawn so they avoid it
-  const saAng=rand(0,TAU), saDist=WORLD*rand(0.35,0.55);
+  // spawn out near a corner of the map so the opening view sweeps across the whole biome (more to see)
+  const saAng=[Math.PI*0.25,Math.PI*0.75,Math.PI*1.25,Math.PI*1.75][randInt(0,3)]+rand(-0.3,0.3), saDist=WORLD*rand(0.72,0.86);
   _saucerSpot={x:Math.cos(saAng)*saDist, z:Math.sin(saAng)*saDist};
   _spawnIdx=0; _recentSpawns.length=0;  // reset road-point distribution + spacing for targets
   // ISLES: guarantee at least 2 fishermen on bridge spans (disabled — no fishermen on ISLES)
@@ -4664,7 +4780,7 @@ function frame(){
     // touch aim → camera (match the mouse/gamepad pitch range per mode: PLAY -0.12..1.15, DEFENSE -0.5..0.95)
     if(_touchAimDx||_touchAimDy){
       const _pMin = state===ST.DEFENSE ? -0.5 : -0.12, _pMax = state===ST.DEFENSE ? 0.95 : 1.15;
-      camYaw-=_touchAimDx*0.003; camPitch=clamp(camPitch-_touchAimDy*0.0025,_pMin,_pMax);
+      camYaw-=_touchAimDx*0.0061; camPitch=clamp(camPitch-_touchAimDy*0.0051,_pMin,_pMax);   // +33% pan sensitivity (both modes)
       _touchAimDx=0;_touchAimDy=0;
     }
   }
@@ -4852,6 +4968,7 @@ function frame(){
   if(state!==ST.DEFENSE && state!==ST.FADE && _enfAbductT<=0) updateCamera(dt,T);   // defense/fade hold their own camera; the enforcer-abduct cutscene owns the camera too
   if(!usingPad && state!==ST.DEFENSE){ _cursorIdleT+=dt; if(_cursorIdleT>3.0) showCursor(false); }  // auto-fade cursor after 3s idle
   skyDome.position.copy(camera.position);                 // keep the gradient sky infinitely far
+  if(CloudLayer){ for(const s of CloudLayer.children){ s.position.x+=(s.userData.spd||4)*dt; if(s.position.x>760) s.position.x-=1520; } }   // slow cloud drift (wraps)
   const _lowFar=camera.far<560;                           // low draw distance → pull the sky bodies inside the far plane so they don't clip
   [sunHalo,sunDisc,moonHalo,moonDisc].forEach(d=>{ if(!d.visible) return;
     if(_lowFar && d.userData.skyDir) d.position.copy(camera.position).addScaledVector(d.userData.skyDir, camera.far*0.8);
@@ -4897,9 +5014,13 @@ function updatePlay(dt){
   if(_isTouchDevice){
     const _mx=(_touchMoveX||0)+_touchSideStrafe;             // joystick X + the 3rd-zone hard strafe
     inp.mx=_mx!==0?clamp(_mx,-1,1):inp.mx; inp.my=_touchMoveY||inp.my;  // touch: push-up = forward
-    if(_touchRise) inp.alt=1; else if(_touchDive) inp.alt=-1;
     if(_touchShoot) inp.beam=true;
     if(_touchBeam) inp.boost=true;
+    // snappy camera: while steering on the L-thumb and NOT actively aiming the look finger, swing the
+    // camera back behind the saucer so it faces the direction of travel (touch only)
+    if((_touchMoveX||_touchMoveY) && _tAimId===null && !_touchAimDx && !_touchAimDy){
+      camYaw=lerp(camYaw,0,1-Math.pow(0.06,dt));
+    }
   }
   const s=Saucer.group;
 
@@ -4927,6 +5048,10 @@ function updatePlay(dt){
   // strafe-free: also allow side via mx small drift handled by yaw
   vel.multiplyScalar(Math.pow(0.86,dt*60));
   s.position.x+=vel.x*dt; s.position.z+=vel.z*dt;
+  // cushioned map edge: ease the saucer off the wall instead of a dead stop (hard clamp stays as a backstop)
+  const _edge=WORLD-14;
+  if(Math.abs(s.position.x)>_edge){ vel.x*=Math.pow(0.84,dt*60); vel.x-=Math.sign(s.position.x)*(Math.abs(s.position.x)-_edge)*5*dt; }
+  if(Math.abs(s.position.z)>_edge){ vel.z*=Math.pow(0.84,dt*60); vel.z-=Math.sign(s.position.z)*(Math.abs(s.position.z)-_edge)*5*dt; }
   s.position.x=clamp(s.position.x,-WORLD,WORLD); s.position.z=clamp(s.position.z,-WORLD,WORLD);
   // altitude — follow the terrain, hovering a clearance above it (climbs mountains, dips in valleys)
   const sp2=vel.lengthSq();
@@ -4940,20 +5065,17 @@ function updatePlay(dt){
   if(state!==ST.TRANSITION){
     const minY = Math.max(gH + ALT_MIN, WATER_LEVEL+8);          // always clear the terrain ahead
     const maxY = gH + ALT_MAX;                                   // true ceiling (relative to terrain peak ahead)
-    if(inp.alt > 0.02){                                          // RAISE → manual absolute climb
-      _altHold = Math.max(_altHold, s.position.y) + inp.alt*30*dt; _manualAlt = true;
-    } else if(inp.alt < -0.02){                                  // LOWER → drop back to terrain auto-follow
-      if(_manualAlt) altClearance = clamp(s.position.y - gH, ALT_MIN, ALT_MAX);
-      _manualAlt = false; altClearance = clamp(altClearance + inp.alt*30*dt, ALT_MIN, ALT_MAX);
-    }
-    let altTarget;
-    if(_manualAlt){
-      _altHold = clamp(_altHold, minY, maxY);                    // hold absolute; auto-rise over hills; capped at true max
-      altTarget = _altHold; altClearance = clamp(_altHold - gH, ALT_MIN, ALT_MAX);   // sync for the alt/altK double-boost calc
-    } else {
-      altTarget = Math.max(gH + altClearance, WATER_LEVEL+8);    // AUTO: hug the terrain at the locked clearance
-      _altHold = altTarget;
-    }
+    // AUTOMATIC altitude — no manual up/down. Boost climbs out into hyperspeed (altK double-boost);
+    // releasing boost settles back into the tractor-beam "goldilocks" band so cruising over any target
+    // reliably begins the abduction. (minY/maxY kept as terrain-clear references.)
+    void minY; void maxY;
+    const GOLDI = 11;                                            // beam-range clearance: low enough to abduct, still clears terrain/buildings
+    const altGoal = inp.boost ? ALT_MAX : GOLDI;
+    const altRate = inp.boost ? 60 : 26;                         // units/sec: climb fast on boost, ease back down gently
+    altClearance += clamp(altGoal - altClearance, -altRate*dt, altRate*dt);
+    altClearance = clamp(altClearance, ALT_MIN, ALT_MAX);
+    let altTarget = Math.max(gH + altClearance, WATER_LEVEL+8);  // hug the terrain at the auto clearance
+    _altHold = altTarget;
     altTarget += Math.sin(T*0.9)*0.35;
     s.position.y = lerp(s.position.y, altTarget, 1-Math.pow(0.006,dt));
     collideBuildings(s.position, vel, SAUCER_R);                 // can't fly through buildings (slide around them)
@@ -5103,7 +5225,8 @@ function updatePlay(dt){
     const t=clamp(_transT/4.5,0,1);
     s.position.set(_saucerSpot.x, lerp(startY, targetY, easeInOutCubic(t)), _saucerSpot.z);
     vel.set(0,0,0);
-    s.rotation.set(0,0,0);
+    s.rotation.set(0, Math.atan2(_saucerSpot.x, _saucerSpot.z), 0);   // face the map centre so the opening view overlooks the whole biome
+    camYaw=0;                                                          // start behind the saucer, looking inward across the biome
     camTarget=1;
     camMode=lerp(0,1,easeInOutCubic(clamp(_transT/4.8,0,1))); // slow 180� pan � cockpit to rear
     // aliens glance at each other twice during arrival
@@ -5485,6 +5608,8 @@ const _hdir=new THREE.Vector3(1,0,0);
 let _hspeed=0;        // smoothed humvee ground speed (ramps, never hard-stops → no stutter)
 let _humveeIntro=0;   // seconds left of the straight launch run before full pathing kicks in
 let _humveeBrake=false;  // player brake (RMB / LT / X) — stop the rig for steady aim
+// rocket lock-on: hold the crosshair on the saucer ~2s → green LOCKED auto-fire that tracks it while you drive
+let _lockT=0, _locked=false, _lockOffT=0, _lockBeepT=0, _lockFireT=0, _heldFireT=0;
 let _brakeZoom=12;           // camera zoom: 12=normal, 5=scoped when braking — stop the rig for steady aim
 // humvee chase-cam distance: small close→far range (12 is the CLOSEST; only builds outward), scroll/pinch/Select
 const HUMVEE_ZOOM=[12,16,20]; let _humveeZoomIdx=0; let _humveeCamDist=12;
@@ -5523,14 +5648,18 @@ function flashRocketBtn(){   // white burst on the touch ROCKET button per shot 
   const el=_tEl&&_tEl.firer; if(!_isTouchDevice||!el) return;
   el.classList.add('flash'); clearTimeout(flashRocketBtn._t); flashRocketBtn._t=setTimeout(()=>el.classList.remove('flash'),110);
 }
-function fireRocket(){
+function fireRocket(aimPos){
   if(fbiCooldown>0 || fbiReload>0 || fbiAmmo<=0) return;
   flashRocketBtn();
   fbiAmmo--; fbiCooldown=FBI_SHOT_COOLDOWN; if(fbiAmmo<=0) fbiReload=FBI_RELOAD_TIME;
-  const dir=new THREE.Vector3(); camera.getWorldDirection(dir);
   const start=new THREE.Vector3(); Humvee.muzzle.getWorldPosition(start);
+  const dir=new THREE.Vector3();
+  if(aimPos){ dir.subVectors(aimPos,start).normalize(); }   // lock-on: fly straight at the saucer regardless of look dir
+  else { camera.getWorldDirection(dir); }
   const r=buildRocket();
-  r.g.position.copy(start); r.g.quaternion.copy(camera.quaternion);   // rocket +Z aligned to flight dir
+  r.g.position.copy(start);
+  if(aimPos){ r.g.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), dir); }   // point the mesh +Z down the flight dir
+  else { r.g.quaternion.copy(camera.quaternion); }
   r.vel.copy(dir).multiplyScalar(150);
   rockets.push(r);
   Humvee.flash.material.opacity=1; addShake(0.5); fbiVibrate(0.85,0.5,130);
@@ -6351,6 +6480,7 @@ function startDefense(){
   Audio.init(); Audio.resume();
   state=ST.DEFENSE; _defenseLocked=false; fbiHits=0; fbiHitsNeeded=Math.min(40,20+Math.floor((level-1)/12)*10); _abductT=0; fbiAbducted=0; fbiLoseAbduct=40; fbiTimer=90; _boostCharge=0; Audio.setAmbientActive(false);
   fbiAmmoMax=FBI_AMMO_MAX; fbiAmmo=fbiAmmoMax; fbiReload=0; fbiCooldown=0; aiTarget=null; aiBeamTurbo=false; saucerHitT=0; clearRockets(); _wreckSmoke=[]; _sunkCops=[];
+  _locked=false; _lockT=0; _lockOffT=0; _lockBeepT=0; _lockFireT=0;   // reset rocket lock-on each round
   Audio.beamSpatial(true);    // the NPC saucer's beam pans in 3D this mode
   // park the saucer over a built-up spot FAR out on the map (somewhere worth finding, not an empty field)
   const s=Saucer.group.position;
@@ -6639,14 +6769,52 @@ function updateDefense(dt,T){
     if(Math.random()<0.18) Particles.burst(new THREE.Vector3(w.x+rand(-0.8,0.8),w.y,w.z+rand(-0.8,0.8)),0x555555,3,1.2,4,2.5,4.5,-0.5);
     if(Math.random()<0.12) Particles.burst(new THREE.Vector3(w.x+rand(-0.4,0.4),w.y+rand(0,1),w.z+rand(-0.4,0.4)),0x444444,2,0.6,3.5,2,4,-0.4);
   }
-  // aim + fire (gamepad right-stick + RT/A; mouse/space handled by _fireHeld / keys)
+  // aim (gamepad right-stick) — brake is computed next so it can gate the lock-on acquisition
   const g=activePad();
-  if(g){ const dz=v=>Math.abs(v)<0.16?0:v; camYaw-=dz(g.axes[2]||0)*dt*2.6; camPitch=clamp(camPitch-dz(g.axes[3]||0)*dt*1.8,-0.5,0.95);
-    const fp=(g.buttons[7]&&g.buttons[7].value>0.3)||(g.buttons[0]&&g.buttons[0].pressed);
-    if(fp && !_padFireWasDown) fireRocket(); _padFireWasDown=fp; }    // semi-auto: fire on the press edge
-  if(Input.keys['Space'] && !_spaceWasDown) fireRocket(); _spaceWasDown=!!Input.keys['Space'];
-  // brake the rig for steady aim: right mouse, LT trigger — also touch brake button
-  _humveeBrake = _rmb || (g && g.buttons[6]&&g.buttons[6].value>0.3) || (_isTouchDevice&&_touchBrake);
+  if(g){ const dz=v=>Math.abs(v)<0.16?0:v; camYaw-=dz(g.axes[2]||0)*dt*2.6; camPitch=clamp(camPitch-dz(g.axes[3]||0)*dt*1.8,-0.5,0.95); }
+  // brake the rig for steady aim: right mouse, LT trigger — ALSO enables lock-on acquisition (desktop/pad)
+  _humveeBrake = _rmb || (g && g.buttons[6]&&g.buttons[6].value>0.3);
+  // HOLD the trigger (RT/A) or SHOOT key (Space) to auto-fire like the touch ROCKET button. Suppressed while LOCKED (the lock auto-fires for you).
+  const triggerHeld = (g && ((g.buttons[7]&&g.buttons[7].value>0.3)||(g.buttons[0]&&g.buttons[0].pressed))) || !!Input.keys['Space'];
+  if(triggerHeld && !_locked){
+    _heldFireT-=dt;
+    if(_heldFireT<=0){
+      if(fbiReload<=0&&fbiCooldown<=0&&fbiAmmo>0){ fireRocket(); _heldFireT=0.35; }
+      else if(fbiAmmo<=0&&fbiReload<=0){ fbiReload=FBI_RELOAD_TIME; _heldFireT=FBI_RELOAD_TIME; }
+      else { _heldFireT=0.15; }
+    }
+  } else if(!triggerHeld){ _heldFireT=0; }   // released → fresh press fires immediately
+  _padFireWasDown=triggerHeld; _spaceWasDown=!!Input.keys['Space'];
+  // ---- ROCKET LOCK-ON: hold the crosshair on the saucer ~2s (BRAKE to acquire on desktop/pad; touch acquires on aim) → green LOCKED auto-fire that tracks the saucer while you drive ----
+  {
+    const aimDir=new THREE.Vector3(); camera.getWorldDirection(aimDir);
+    const muz=Humvee.muzzle.getWorldPosition(new THREE.Vector3());
+    const toS=new THREE.Vector3().subVectors(Saucer.group.position, muz);
+    const sDist=toS.length(); if(sDist>0.001) toS.normalize();
+    const onTarget = sDist>1 && aimDir.dot(toS) > 0.985;   // ~10° acquisition cone
+    const canAcquire = _isTouchDevice || _humveeBrake;     // the brake enables the lock-on feature on desktop/pad
+    if(_locked){
+      if(onTarget) _lockOffT=0;
+      else { _lockOffT+=dt; if(_lockOffT>0.4){ _locked=false; _lockT=0; } }   // aimed away too long → drop to re-acquire
+    } else if(onTarget && canAcquire){
+      _lockT+=dt;
+      _lockBeepT-=dt; if(_lockBeepT<=0){ _lockBeepT=0.28; Audio.tone(520+_lockT*280,0.05,'sine',0.16); }   // ascending boop-beep while acquiring
+      if(_lockT>=2.0){ _locked=true; _lockOffT=0; _lockFireT=0; if(Audio.sfx&&Audio.sfx.lock)Audio.sfx.lock(); Audio.tone(1320,0.09,'sine',0.2,1760); }   // LOCKED confirm
+    } else { _lockT=Math.max(0,_lockT-dt*2); _lockBeepT=0; }
+    if(_locked){   // auto-fire + auto-reload straight at the saucer while you drive freely
+      _lockFireT-=dt;
+      if(_lockFireT<=0){
+        if(fbiReload<=0&&fbiCooldown<=0&&fbiAmmo>0){ fireRocket(Saucer.group.position); _lockFireT=FBI_SHOT_COOLDOWN+0.06; }
+        else if(fbiAmmo<=0&&fbiReload<=0){ fbiReload=FBI_RELOAD_TIME; _lockFireT=FBI_RELOAD_TIME; }
+        else { _lockFireT=0.08; }
+      }
+    }
+    if(_isTouchDevice && _tEl.firer){
+      _tEl.firer.classList.toggle('locked', _locked);
+      _tEl.firer.classList.toggle('acquiring', !_locked && _lockT>0.05);
+      _tEl.firer.textContent = _locked ? 'LOCKED' : 'ROCKET';
+    }
+  }
   // manual drive: WASD keys or left stick steer the humvee, brake 2s before auto-path resumes
   let mx=0, my=0;
   if(Input.keys['KeyW']||Input.keys['ArrowUp']) my+=1;
@@ -6662,8 +6830,7 @@ function updateDefense(dt,T){
   if(_isTouchDevice){
     if(_touchMoveY||_touchMoveX){ mx+=_touchMoveX; my-=_touchMoveY; }
     if(_touchStrafe!==0) sd+=_touchStrafe;
-    if(_touchReload){ _touchReload=false; if(fbiAmmo<fbiAmmoMax&&fbiReload<=0){ fbiAmmo++; _manualReloadCooldown=0.3; updateFbiHud(); Audio.tone(330*Math.pow(2,randInt(0,15)/16),0.07,'square',0.14); } }
-    if(_touchFireR){
+    if(_touchFireR && !_locked){   // manual hold-to-fire when NOT in lock-on auto mode
       _touchAutoFireT-=dt;
       if(_touchAutoFireT<=0){
         if(fbiReload<=0&&fbiCooldown<=0&&fbiAmmo>0){ fireRocket(); _touchAutoFireT=0.35; }
@@ -7163,8 +7330,8 @@ function genBiomePreview(){ // light preview behind menu (farm) without targets 
 
 /* ==================== TOUCH CONTROLS ==================== */
 let _isTouchDevice=false,_touchMoveX=0,_touchMoveY=0,_touchAimDx=0,_touchAimDy=0;
-let _touchBeam=false,_touchShoot=false,_touchRise=false,_touchDive=false;
-let _touchStrafe=0,_touchBrake=false,_touchFireR=false,_touchReload=false,_touchBoost=false;
+let _touchBeam=false,_touchShoot=false;
+let _touchStrafe=0,_touchFireR=false,_touchBoost=false;
 let _touchStrafeLHeld=false,_touchStrafeRHeld=false;
 let _touchAutoFireT=0;
 let _tMoveId=null,_tAimId=null,_tMoveCX=0,_tMoveCY=0,_tAimLX=0,_tAimLY=0;
@@ -7178,7 +7345,7 @@ function initTouch(){
   document.body.classList.add('touch');
   // swap beam hint for touch players
   const bhText=$('#beamHintText'); if(bhText) bhText.innerHTML='⚡ PRESS <b>BEAM</b> TO SUPERCHARGE';
-  ['Move','Beam','Fire','Rise','Dive','StrafeL','StrafeR','Brake','FireR','Boost','Reload'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
+  ['Move','Beam','Fire','StrafeL','StrafeR','FireR','Boost'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
   _tEl.overlay=$('#touchOverlay');   // element id is #touchOverlay, NOT #tOverlay — query it explicitly (this was the bug that kept the overlay hidden)
   // tap the quest/ABDUCT box (saucer) or the FBI center badge to pause — use pointerdown for instant touch response
   const _tapPause=e=>{ e.preventDefault(); if(state===ST.PLAY||state===ST.DEFENSE) togglePause(); };
@@ -7212,8 +7379,8 @@ function initTouch(){
   document.head.appendChild(_style);
   function _showTouchMode(mode){
     const isFbi=mode==='fbi';
-    ['beam','fire','rise','dive'].forEach(b=>_tEl[b].style.display=isFbi?'none':'');
-    ['strafel','strafer','brake','firer','boost','reload'].forEach(b=>_tEl[b].style.display=isFbi?'':'none');
+    ['beam','fire'].forEach(b=>_tEl[b].style.display=isFbi?'none':'');
+    ['strafel','strafer','firer','boost'].forEach(b=>_tEl[b].style.display=isFbi?'':'none');
   }
   window._showTouchMode=_showTouchMode;
   // bind hold buttons
@@ -7224,14 +7391,10 @@ function initTouch(){
   }
   bindHold(_tEl.beam,v=>_touchBeam=v);
   bindHold(_tEl.fire,v=>_touchShoot=v);
-  bindHold(_tEl.rise,v=>_touchRise=v);
-  bindHold(_tEl.dive,v=>_touchDive=v);
   bindHold(_tEl.strafel,v=>{_touchStrafeLHeld=v;_touchStrafe=v?-1:(_touchStrafeRHeld?1:0);});
   bindHold(_tEl.strafer,v=>{_touchStrafeRHeld=v;_touchStrafe=v?1:(_touchStrafeLHeld?-1:0);});
-  bindHold(_tEl.brake,v=>_touchBrake=v);
   bindHold(_tEl.boost,v=>_touchBoost=v);   // dual-LB/RB boost + behind-rig camera centering (hold BOOST + push L-thumb forward)
   bindHold(_tEl.firer,v=>{_touchFireR=v;if(v)_touchAutoFireT=0;});   // fire immediately on press so a quick tap shoots
-  _tEl.reload.addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();_touchReload=true;});
   // let all sliders & checkboxes work on touch: stop propagation so the window handler never sees them
   document.querySelectorAll('input[type=range], input[type=checkbox]').forEach(inp=>{
     inp.addEventListener('touchstart',e=>{e.stopPropagation();},{passive:true});
@@ -7260,7 +7423,7 @@ function initTouch(){
     for(const t of e.changedTouches){
       const el=document.elementFromPoint(t.clientX,t.clientY);
       if(el&&el.closest&&el.closest('.tBtn, input, .settingRow, .segbtn, .selarrow, #pause, #menu, #levels, #audioGate, #questBox, #fbiCenter, #timer, #fbiTimer')) continue;
-      const left=t.clientX<window.innerWidth*0.4 && t.clientY>window.innerHeight*0.5;  // bottom-left 40%×50% = L-thumb zone; rest = camera
+      const left=t.clientX<window.innerWidth*0.4 && t.clientY>window.innerHeight-270;  // bottom-left 40% wide, up to the button-cluster top edge = L-thumb zone; rest = camera
       if(left){
         if(_tMoveId===null){                       // L-thumb joystick (movement)
           _tMoveId=t.identifier;_tMoveCX=t.clientX;_tMoveCY=t.clientY;
@@ -7392,15 +7555,11 @@ frame();
   <!-- saucer mode -->
   <div id="tBeam" class="tBtn beam" style="display:none">BOOST</div>
   <div id="tFire" class="tBtn shoot" style="display:none">BEAM</div>
-  <div id="tRise" class="tBtn rise" style="display:none">▲</div>
-  <div id="tDive" class="tBtn dive" style="display:none">▼</div>
   <!-- fbi mode -->
   <div id="tStrafeL" class="tBtn strafeL fbi" style="display:none">◀</div>
   <div id="tStrafeR" class="tBtn strafeR fbi" style="display:none">▶</div>
-   <div id="tBrake" class="tBtn brake fbi" style="display:none">BRAKE</div>
   <div id="tFireR" class="tBtn fireR fbi" style="display:none">ROCKET</div>
   <div id="tBoost" class="tBtn boostR fbi" style="display:none">BOOST</div>
-  <div id="tReload" class="tBtn reloadR fbi" style="display:none">RELOAD</div>
 </div>
 
 </body>
