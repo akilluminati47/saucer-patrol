@@ -1429,7 +1429,8 @@ function regenTerrain(B){
     let roadN=null;
     if(isleRoad){ const rdx=isleRoad.bx-isleRoad.ax, rdz=isleRoad.bz-isleRoad.az, rl=Math.hypot(rdx,rdz)||1; roadN={nx:-rdz/rl, nz:rdx/rl}; }
     for(let v=0;v<nVolcanoes;v++){
-      const r=Math.max(6, rand(9,15)*wScale);                  // micro footprint
+      const tallSpike=(v===0);                                 // ONE dramatic tall, skinny spire that breaches into the rock-cap height
+      const r=tallSpike ? Math.max(8, rand(8,11)*wScale) : Math.max(6, rand(9,15)*wScale);   // skinny footprint for the spike
       let bestSpot=null, bestDepth=Infinity;
       for(let tries=0;tries<70;tries++){
         const vx=rand(-WORLD*0.62,WORLD*0.62), vz=rand(-WORLD*0.62,WORLD*0.62);
@@ -1442,8 +1443,9 @@ function regenTerrain(B){
         if(hHere<bestDepth){ bestDepth=hHere; bestSpot={x:vx,z:vz}; }   // prefer the deepest open water
       }
       if(!bestSpot) continue;   // no clean water spot this map → skip rather than misplace one on land/road
-      const h=rand(11,17)+ (WATER_LEVEL+3);   // peak pokes ~5-11 above the waterline regardless of map size (stays a visible micro-volcano)
-      _islands.push({x:bestSpot.x,z:bestSpot.z,h,r,volcano:true});
+      const h=tallSpike ? rand(30,38)             // tall spire: peaks ~24-32 → high enough for the grey rock-cap colour to kick in
+                        : rand(11,17)+ (WATER_LEVEL+3);   // micro-volcano: peak pokes ~5-11 above the waterline
+      _islands.push({x:bestSpot.x,z:bestSpot.z,h,r,volcano:true,spike:tallSpike});
     }
   } else if(B.key==='FARMLANDS'){
     // flat farmland: gentle rolling hills, small ponds
@@ -3953,9 +3955,32 @@ function genBiome(idx){
 
   // water (always present — fills lakes / coast)
   const wCol=B.waterColor||(B.water?0x2f8f8a:0x244a6a);
-  waterMesh=new THREE.Mesh(new THREE.PlaneGeometry(WORLD*2.6,WORLD*2.6,1,1),
-    new THREE.MeshStandardMaterial({color:wCol,transparent:true,opacity:B.waterOpacity??0.45,roughness:0.6,metalness:0.0,
-    polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1}));
+  if(B.water){
+    // OCEAN: depth-graded surface — clear aqua over the island shallows → deeper, more OPAQUE blue offshore
+    // (per-vertex colour + per-vertex alpha via a tiny shader patch) so the shoreline fades instead of an instant drop-off
+    const seg=72, wg=new THREE.PlaneGeometry(WORLD*2.6,WORLD*2.6,seg,seg);
+    const wp=wg.attributes.position, wcol=[], walpha=[];
+    const shallow=new THREE.Color(0x66cfc6), deep=new THREE.Color(0x0e2f5e);
+    for(let i=0;i<wp.count;i++){
+      const X=wp.getX(i), Y=wp.getY(i);                                   // plane→world: x=X, z=-Y (matches the ground build)
+      const t=Math.pow(clamp((WATER_LEVEL-heightAt(X,-Y))/6, 0, 1), 0.7); // 0 at the shore → 1 in deep open water
+      const c=shallow.clone().lerp(deep,t); wcol.push(c.r,c.g,c.b);
+      walpha.push(lerp(0.20,0.86,t));                                     // clear shallows → opaque depths
+    }
+    wg.setAttribute('color', new THREE.Float32BufferAttribute(wcol,3));
+    wg.setAttribute('aAlpha', new THREE.Float32BufferAttribute(walpha,1));
+    const wmat=new THREE.MeshStandardMaterial({vertexColors:true,transparent:true,opacity:1,roughness:0.5,metalness:0.0,
+      polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1});
+    wmat.onBeforeCompile=(sh)=>{
+      sh.vertexShader='attribute float aAlpha;\nvarying float vA;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n  vA=aAlpha;');
+      sh.fragmentShader='varying float vA;\n'+sh.fragmentShader.replace('#include <opaque_fragment>','#include <opaque_fragment>\n  gl_FragColor.a *= vA;');
+    };
+    waterMesh=new THREE.Mesh(wg, wmat);
+  } else {
+    waterMesh=new THREE.Mesh(new THREE.PlaneGeometry(WORLD*2.6,WORLD*2.6,1,1),
+      new THREE.MeshStandardMaterial({color:wCol,transparent:true,opacity:B.waterOpacity??0.45,roughness:0.6,metalness:0.0,
+      polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1}));
+  }
   waterMesh.rotation.x=-Math.PI/2; waterMesh.position.y=WATER_LEVEL-0.05; scene.add(waterMesh);
 
   // volumetric-style fog over water / mountain tops (and eerie night haze)
