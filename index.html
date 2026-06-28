@@ -1014,10 +1014,10 @@ let HorizonBand=null, CloudLayer=null, _cloudTex=null;
 function _cloudTexture(){
   if(_cloudTex) return _cloudTex;
   const c=document.createElement('canvas'); c.width=c.height=128; const x=c.getContext('2d');
-  // a few overlapping soft lobes → a fluffy cumulus puff
-  [[64,72,46],[40,80,30],[90,82,30],[64,58,34]].forEach(([cx,cy,r])=>{
+  // soft cotton blob, feathered on EVERY side incl. the bottom (no flat cumulus base)
+  [[64,60,38],[42,62,24],[86,62,24],[54,48,24],[76,48,24],[64,76,22]].forEach(([cx,cy,r])=>{
     const g=x.createRadialGradient(cx,cy,2,cx,cy,r);
-    g.addColorStop(0,'rgba(255,255,255,0.95)'); g.addColorStop(0.6,'rgba(255,255,255,0.45)'); g.addColorStop(1,'rgba(255,255,255,0)');
+    g.addColorStop(0,'rgba(255,255,255,0.82)'); g.addColorStop(0.55,'rgba(255,255,255,0.38)'); g.addColorStop(1,'rgba(255,255,255,0)');
     x.fillStyle=g; x.beginPath(); x.arc(cx,cy,r,0,TAU); x.fill();
   });
   _cloudTex=new THREE.CanvasTexture(c); return _cloudTex;
@@ -1087,8 +1087,8 @@ function buildBackgrounds(B,weather){
     CloudLayer=new THREE.Group(); CloudLayer.frustumCulled=false;
     const tx=_cloudTexture();
     for(let i=0;i<14;i++){ const m=new THREE.SpriteMaterial({map:tx,transparent:true,depthWrite:false,fog:false,opacity:rand(0.3,0.6)});
-      const s=new THREE.Sprite(m); const sc=rand(120,260); s.scale.set(sc,sc*0.6,1);
-      s.position.set(rand(-720,720), rand(120,205), rand(-720,720)); s.userData.spd=rand(3,8); s.renderOrder=-998; CloudLayer.add(s); }
+      const s=new THREE.Sprite(m); const sc=rand(120,260); s.scale.set(sc,sc*0.62,1);
+      s.position.set(rand(-720,720), rand(160,250), rand(-720,720)); s.userData.spd=rand(3,8); s.renderOrder=-998; CloudLayer.add(s); }   // sit well above the horizon line
     scene.add(CloudLayer);
   }
 }
@@ -1366,7 +1366,7 @@ const Blob=(()=>{
   const p=geo.attributes.position, bx=[], bz=[];
   for(let i=0;i<p.count;i++){ bx.push(p.getX(i)); bz.push(p.getZ(i)); }
   const mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:0.5,depthWrite:false}));
-  mesh.renderOrder=2; scene.add(mesh);
+  mesh.renderOrder=2;   // removed: the grey terrain-conforming blob-shadow decal under the saucer (tented over buildings = "weird collision"; no longer wanted)
   function update(){ const s=Saucer.group; mesh.position.set(s.position.x,0,s.position.z);
     const alt=Math.max(0, s.position.y-heightAt(s.position.x,s.position.z));
     const scale=clamp(0.85+alt*0.05,0.85,2.6);
@@ -3880,7 +3880,7 @@ function genBiome(idx){
   _totalFishCaught=0; _fishermenLeaving=false;
   // spawn fish in water bodies proportional to lake size
   for(const l of lakes){
-    const nFish=Math.max(3,Math.ceil(l.r/8));
+    const nFish=Math.max(2,Math.ceil(l.r/16));   // ~50% fewer fish (perf)
     for(let i=0;i<nFish;i++){
       let fx,fz,ok=false;
       for(let t=0;t<5;t++){ const ang=rand(0,TAU), d=rand(0,l.r*0.7); fx=l.x+Math.cos(ang)*d; fz=l.z+Math.sin(ang)*d; if(!onLand(fx,fz)){ ok=true; break; } }
@@ -4002,7 +4002,7 @@ function genBiome(idx){
   for(let i=0;i<nStruct;i++) buildStructure(pick(B.structures));
 
   const foliageMap={FARMLANDS:['tree','bush','bush'],TOWNSHIP:['tree','bush'],VILLAGE:['tree','bush','bush'],
-    ISLES:['palm','palm','rock','bush'],METROPOLIS:['tree','bush'],PYRAMIDS:['cactus','rock','rock']};
+    ISLES:['palm','rock','bush','bush'],METROPOLIS:['tree','bush'],PYRAMIDS:['cactus','rock','rock']};   // halved palm frequency on isles (perf)
   const fol=foliageMap[B.key]||['tree','bush'];
   if(B.key!=='METROPOLIS'){   // METROPOLIS greenery lives ONLY in the central park (planted by buildPark) — no street/backyard trees
     const nFol=Math.round(104*objScale);
@@ -4121,8 +4121,8 @@ function genBiome(idx){
       let occupied=false;
       for(const t of targets){ if(Math.hypot(t.position.x-isl.x,t.position.z-isl.z)<isl.r*0.4){ occupied=true; break; } }
       if(occupied) continue;
-      // place 1-2 palm trees near island center
-      for(let p=0;p<randInt(1,2);p++){
+      // place 0-1 palm trees near island center (halved for perf)
+      for(let p=0;p<randInt(0,1);p++){
         const a=rand(0,TAU), d=rand(0,isl.r*0.25), px=isl.x+Math.cos(a)*d, pz=isl.z+Math.sin(a)*d;
         if(!onLand(px,pz)) continue;
         const ph=heightAt(px,pz); const pg=new THREE.Group();
@@ -4771,7 +4771,6 @@ function frame(){
     const waterBlock=clamp(alt/10,0,1);
     Saucer.holoLight.intensity=lerp(Saucer.holoLight.intensity,(1.0+Math.sin(T*5)*0.4)*(1-clamp(camMode,0,0.8))*waterBlock,0.2); }
   updateBackLines(dt);
-  Blob.update();
   Particles.update(dt);
 
   // ship idle bob/sway always
@@ -5028,7 +5027,8 @@ function updatePlay(dt){
   if(_isTouchDevice){
     const _mx=(_touchMoveX||0)+_touchSideStrafe;             // joystick X + the 3rd-zone hard strafe
     inp.mx=_mx!==0?clamp(_mx,-1,1):inp.mx; inp.my=_touchMoveY||inp.my;  // touch: push-up = forward
-    if(_touchShoot) inp.beam=true;
+    if(_touchShoot || _beamTapMin>0) inp.beam=true;
+    if(_beamTapMin>0) _beamTapMin-=dt;
     if(_touchBeam) inp.boost=true;
     // snappy camera: while steering on the L-thumb and NOT actively aiming the look finger, swing the
     // camera back behind the saucer so it faces the direction of travel (touch only)
@@ -5493,6 +5493,7 @@ let _escaping=false, _escapeT=0, _escapeCamSet=false;
 const CRUISE_MS=2200;   // saucer→saucer: cockpit cruise cutscene length before the screen fades to black
 let _cruising=false;
 const _escDir=new THREE.Vector3(), _escCamPos=new THREE.Vector3();   // escape heading + fixed cinematic vantage
+const _escCamA=new THREE.Vector3(), _escZoomTo=new THREE.Vector3();   // ground-level humvee vantage + slow dolly-in target
 function fade(op,ms){ const f=$('#fade'); f.style.transition=`opacity ${ms}ms ease`; f.style.opacity=String(op); }
 // after a biome (re)build, draw the new world ONCE while the screen is black so every program links and every
 // texture uploads now — the cutscene/fade-in then resumes with zero asset hitch. Hidden behind the fade overlay.
@@ -5558,12 +5559,25 @@ function updateFade(dt,T){
   }
   if(_escaping){ _escapeT+=dt; const s=Saucer.group;
     Saucer.cockpitShell.visible=false;                          // external chase view → never show the cockpit shell
-    if(!_escapeCamSet){                                          // first frame: pick the long heading + a fixed vantage
+    if(!_escapeCamSet){                                          // first frame: pick the long heading + a ground-level vantage
       const x=s.position.x, z=s.position.z;
       if(Math.abs(x)>=Math.abs(z)) _escDir.set(x>=0?-1:1,0,0); else _escDir.set(0,0,z>=0?-1:1);   // head to the far edge
-      const perp=new THREE.Vector3(-_escDir.z,0,_escDir.x);
-      _escCamPos.copy(s.position).addScaledVector(perp,62).addScaledVector(_escDir,-34); _escCamPos.y+=72;   // higher angle
-      const mY=heightAt(_escCamPos.x,_escCamPos.z)+8; if(_escCamPos.y<mY)_escCamPos.y=mY;
+      const h=Humvee&&Humvee.group;
+      if(h && h.visible!==false){
+        // watch the getaway from the RIG: camera just above/behind the cannon, looking up at the saucer.
+        // low + tight frustum → far cheaper than the old map-wide overhead vantage (no page-lag), and reads as "from the humvee".
+        const muz=new THREE.Vector3(); (Humvee.muzzle||h).getWorldPosition(muz);
+        const away=new THREE.Vector3(h.position.x-s.position.x,0,h.position.z-s.position.z);
+        if(away.lengthSq()<1e-4) away.set(0,0,1); away.normalize();
+        _escCamPos.copy(muz).addScaledVector(away,3.4); _escCamPos.y=Math.max(muz.y+2.6, heightAt(_escCamPos.x,_escCamPos.z)+2.2);
+        _escCamA.copy(_escCamPos);
+        _escZoomTo.copy(muz).addScaledVector(away,-1.0); _escZoomTo.y=_escCamPos.y;   // creep toward the cannon/saucer = gentle zoom-in
+      } else {
+        const perp=new THREE.Vector3(-_escDir.z,0,_escDir.x);
+        _escCamPos.copy(s.position).addScaledVector(perp,62).addScaledVector(_escDir,-34); _escCamPos.y+=72;
+        const mY=heightAt(_escCamPos.x,_escCamPos.z)+8; if(_escCamPos.y<mY)_escCamPos.y=mY;
+        _escCamA.copy(_escCamPos); _escZoomTo.copy(_escCamPos);
+      }
       camera.position.copy(_escCamPos); _escapeCamSet=true;
     }
     const t=_escapeT;
@@ -5583,7 +5597,8 @@ function updateFade(dt,T){
     s.position.x+=_escDir.x*speed*dt; s.position.z+=_escDir.z*speed*dt;
     Shield.hit(); Shield.update(dt,T);                           // keep the force-field bubble lit the whole escape
     if(Math.random()<0.7){ const p=s.position.clone().addScaledVector(_escDir,-4).add(new THREE.Vector3(rand(-2,2),rand(-2,2),rand(-2,2))); Particles.burst(p,0x9effff,2,1,0); }
-    camera.lookAt(s.position);                                   // fixed vantage tracks the saucer → we see it go far
+    camera.position.lerpVectors(_escCamA,_escZoomTo, clamp(_escapeT/3.0,0,1));   // slow dolly-in from the rig (zoom)
+    camera.lookAt(s.position);                                   // track the saucer as it lifts & races to the far edge
   }
 }
 
@@ -7344,7 +7359,7 @@ function genBiomePreview(){ // light preview behind menu (farm) without targets 
 
 /* ==================== TOUCH CONTROLS ==================== */
 let _isTouchDevice=false,_touchMoveX=0,_touchMoveY=0,_touchAimDx=0,_touchAimDy=0;
-let _touchBeam=false,_touchShoot=false;
+let _touchBeam=false,_touchShoot=false,_beamTapMin=0;   // _beamTapMin: latch a beam tap for ≥1 frame so a quick tap registers even when a laggy portrait frame is long
 let _touchStrafe=0,_touchFireR=false,_touchBoost=false;
 let _touchStrafeLHeld=false,_touchStrafeRHeld=false;
 let _touchAutoFireT=0;
@@ -7404,7 +7419,7 @@ function initTouch(){
     el.addEventListener('touchcancel',()=>{el.classList.remove('held');setter(false);});
   }
   bindHold(_tEl.beam,v=>_touchBeam=v);
-  bindHold(_tEl.fire,v=>_touchShoot=v);
+  bindHold(_tEl.fire,v=>{_touchShoot=v; if(v)_beamTapMin=0.13;});   // press latches the beam ON for at least ~130ms so a tap always fires
   bindHold(_tEl.strafel,v=>{_touchStrafeLHeld=v;_touchStrafe=v?-1:(_touchStrafeRHeld?1:0);});
   bindHold(_tEl.strafer,v=>{_touchStrafeRHeld=v;_touchStrafe=v?1:(_touchStrafeLHeld?-1:0);});
   bindHold(_tEl.boost,v=>_touchBoost=v);   // dual-LB/RB boost + behind-rig camera centering (hold BOOST + push L-thumb forward)
