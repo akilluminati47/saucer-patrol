@@ -528,27 +528,7 @@
 
 <!-- LEVEL CLEAR -->
 <div id="clear" class="overlay lower hidden">
-  <div class="big-emoji" id="clearEmoji"><svg width="178" height="126" viewBox="0 0 220 160" style="vertical-align:middle" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <g id="ahand">
-        <!-- thumb (out to the side) -->
-        <rect x="2" y="86" width="15" height="44" rx="7.5" transform="rotate(-46 22 112)"/>
-        <!-- palm -->
-        <path d="M18 94 C13 124 26 148 47 149 C68 148 80 124 75 94 C71 83 58 86 47 86 C36 86 22 83 18 94 Z"/>
-        <!-- index + middle (left pair) -->
-        <rect x="23"   y="40" width="13" height="56" rx="6.5" transform="rotate(-6 29.5 96)"/>
-        <rect x="35.5" y="34" width="13" height="62" rx="6.5" transform="rotate(-4 42 96)"/>
-        <!-- … Vulcan gap … ring + pinky (right pair), pinky angled in a bit -->
-        <rect x="50.5" y="34" width="13" height="62" rx="6.5" transform="rotate(6 57 96)"/>
-        <rect x="63"   y="42" width="12" height="54" rx="6"   transform="rotate(0 69 96)"/>
-      </g>
-    </defs>
-    <g fill="#edf7e2" stroke="#b6d9a4" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"
-       style="filter:drop-shadow(0 0 9px rgba(160,240,190,.55))">
-      <use href="#ahand" transform="translate(6,2)"/>
-      <use href="#ahand" transform="translate(214,2) scale(-1,1)"/>
-    </g>
-  </svg></div>
+  <div class="big-emoji" id="clearEmoji"><img src="assets/clear.png" alt="biome cleared" style="height:108px;width:auto;vertical-align:middle"></div>
   <div class="title glow" style="font-size:46px">BIOME CLEARED!</div>
   <div id="clearStats" class="panel holo" style="padding:18px 30px"></div>
   <div class="row"><button class="btn" id="nextBtn">FLY TO NEXT BIOME</button></div>
@@ -1683,9 +1663,14 @@ function buildTarget(kind, biome, forceMale){
         const bd=sph(0.4,wh,0.5); bd.scale.set(1,0.78,1.55);                 // oval body (long axis +z = forward)
         const tl=sph(0.18,wh,0.6,0,-0.55); tl.scale.set(1,0.9,1.2);          // raised tail tuft
         [0.28,-0.28].forEach(wx=>{ const wing=sph(0.3,'#fbfbff',0.58,wx,-0.02); wing.scale.set(0.6,0.95,1.35); });   // folded wings
-        const n1=cyl(0.07,0.1,0.55,wh,0.85,0,0.4); n1.rotation.x=-0.45;      // S-neck: lower segment leans forward
-        const n2=cyl(0.055,0.07,0.4,wh,1.18,0,0.62); n2.rotation.x=0.5;      // upper segment curves back over
-        sph(0.12,wh,1.32,0,0.74);                                           // head
+        // smooth S-curve neck — one continuous tube (no broken segments)
+        const neckCurve=new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0,0.58,0.30), new THREE.Vector3(0,0.84,0.40),
+          new THREE.Vector3(0,1.05,0.44), new THREE.Vector3(0,1.20,0.56),
+          new THREE.Vector3(0,1.30,0.72)]);
+        const neck=new THREE.Mesh(new THREE.TubeGeometry(neckCurve,24,0.078,8,false), mat(wh));
+        neck.castShadow=true; body.add(neck);
+        sph(0.12,wh,1.32,0,0.74);                                           // head (sits at the tube's tip)
         const knob=sph(0.05,'#1a1a1a',1.4,0,0.66); knob.userData.noEm=true; // mute-swan black knob
         box(0.09,0.07,0.2,'#e8902a',1.3,0,0.9);                            // orange beak
         [-0.07,0.07].forEach(ex=>{ const e=sph(0.025,'#0a0a0a',1.36,ex,0.78); e.userData.noEm=true; });   // eyes
@@ -1999,10 +1984,13 @@ function buildPalmCrown(){
 }
 
 /* ---- foliage: trees, bushes, palms, cactus, rocks ---- */
+// One shared unit-blob geometry for ALL foliage lobes (scaled per instance) — saves hundreds of geometry
+// allocations + GPU uploads per biome regen (and the churn that fed the old context-loss crashes). Kept across biomes.
+const _BLOB_GEO=new THREE.IcosahedronGeometry(1,0); _BLOB_GEO.userData.keep=true;
 function buildFoliage(kind,rc=8,pos,roadClr=14){
   const g=new THREE.Group();
   function trunk(r,h,c){const m=new THREE.Mesh(new THREE.CylinderGeometry(r*0.7,r,h,7),mat(c));m.position.y=h/2;m.castShadow=true;g.add(m);return m;}
-  function blob(r,c,y,x=0,z=0){const m=new THREE.Mesh(new THREE.IcosahedronGeometry(r,0),mat(c));m.position.set(x,y,z);m.castShadow=true;g.add(m);return m;}
+  function blob(r,c,y,x=0,z=0){const m=new THREE.Mesh(_BLOB_GEO,mat(c));m.scale.setScalar(r);m.position.set(x,y,z);m.castShadow=true;g.add(m);return m;}
   switch(kind){
     case 'tree': trunk(0.22,1.6,'#6b4a2a'); blob(1.0,'#2f6b34',2.2); blob(0.7,'#357a3c',2.7,0.4,0.3); blob(0.6,'#2a5f30',2.4,-0.5,-0.2); break;
     case 'evergreen': {                                // spikey conical pine: bare trunk + stacked angular cone tiers
@@ -2038,6 +2026,7 @@ function buildFoliage(kind,rc=8,pos,roadClr=14){
   // tight ground-collision radius from the kind's base (trunk/body) scaled by this instance — not the high canopy bbox
   const _folCollR={tree:0.42,bush:0.6,palm:0.3,cactus:0.5,rock:1.0,evergreen:0.34}[kind]||0.5;
   g.userData.folKind=kind; g.userData.collR=_folCollR*g.scale.x;
+  if(kind==='bush'||kind==='rock'||kind==='cactus') g.traverse(o=>{ if(o.isMesh) o.castShadow=false; });   // ground-hugging decor: skip the shadow pass (perf, negligible visual loss)
   scene.add(g); decor.push(g); return g;
 }
 
@@ -3742,7 +3731,7 @@ let curBiomeIdx=0, level=1, score=0, quota=0, abducted=0;
 let _mapMaxed=false;   // true once the biome can't grow any further → buffs the FBI-mode AI saucer
 // free GPU buffers from the previous biome so memory doesn't pile up over many levels (→ context-loss crash)
 function disposeObj(o){ if(!o) return; o.traverse(n=>{
-  if(n.geometry && !n.isSprite) n.geometry.dispose();   // NB: all Sprites share one module geometry — never dispose it
+  if(n.geometry && !n.isSprite && !n.geometry.userData.keep) n.geometry.dispose();   // NB: Sprites + keep-flagged shared geometries are reused across biomes — never dispose them
   const m=n.material; if(m){ (Array.isArray(m)?m:[m]).forEach(mm=>{ if(mm&&mm.dispose) mm.dispose(); }); }   // textures are shared/cached → leave them
 }); }
 /* find an empty land spot with no structures/targets nearby for saucer spawning */
@@ -5519,6 +5508,7 @@ const CRUISE_MS=2200;   // saucer→saucer: cockpit cruise cutscene length befor
 let _cruising=false;
 const _escDir=new THREE.Vector3(), _escCamPos=new THREE.Vector3();   // escape heading + fixed cinematic vantage
 const _escCamA=new THREE.Vector3(), _escZoomTo=new THREE.Vector3();   // ground-level humvee vantage + slow dolly-in target
+const _escLook=new THREE.Vector3();   // clamped look target so the grounded cannon-cam never cranes up to the sky
 function fade(op,ms){ const f=$('#fade'); f.style.transition=`opacity ${ms}ms ease`; f.style.opacity=String(op); }
 // after a biome (re)build, draw the new world ONCE while the screen is black so every program links and every
 // texture uploads now — the cutscene/fade-in then resumes with zero asset hitch. Hidden behind the fade overlay.
@@ -5614,16 +5604,17 @@ function updateFade(dt,T){
     s.rotation.y += dy * (1-Math.pow(0.06,dt));                  // slow, controlled turn toward the long-way exit
     // the two aliens look at each other 3 distinct times while it turns & lifts (calm, not destroyed)
     if((t>=0.4&&t-dt<0.4)||(t>=1.2&&t-dt<1.2)||(t>=2.0&&t-dt<2.0)) glanceT=0.6;
-    // LIFT: raise to max height MUCH more slowly (eases up over the whole escape)
-    const maxH=Math.max(heightAt(s.position.x,s.position.z)+95, 120);
-    s.position.y=lerp(s.position.y, maxH, 1-Math.pow(0.012,dt));
+    // LIFT: stay LOW and skim away (grounded getaway) — only a modest climb so the cannon-cam never has to crane upward
+    const maxH=Math.max(heightAt(s.position.x,s.position.z)+15, WATER_LEVEL+16);
+    s.position.y=lerp(s.position.y, maxH, 1-Math.pow(0.03,dt));
     // EXIT: after the settle/turn, slow-ramp speed across the long way of the map
     const speed = t>2.4 ? lerp(0,175,clamp((t-2.4)/2.2,0,1)) : lerp(0,8,clamp(t/2.4,0,1));
     s.position.x+=_escDir.x*speed*dt; s.position.z+=_escDir.z*speed*dt;
     Shield.hit(); Shield.update(dt,T);                           // keep the force-field bubble lit the whole escape
     if(Math.random()<0.7){ const p=s.position.clone().addScaledVector(_escDir,-4).add(new THREE.Vector3(rand(-2,2),rand(-2,2),rand(-2,2))); Particles.burst(p,0x9effff,2,1,0); }
     camera.position.lerpVectors(_escCamA,_escZoomTo, clamp(_escapeT/3.0,0,1));   // slow dolly-in from the rig (zoom)
-    camera.lookAt(s.position);                                   // track the saucer as it lifts & races to the far edge
+    _escLook.set(s.position.x, Math.min(s.position.y, camera.position.y+6), s.position.z);   // clamp look height → view stays grounded as it races to the edge
+    camera.lookAt(_escLook);
   }
 }
 
@@ -6618,12 +6609,14 @@ function startDefense(){
     };
     const road1=jamRoad.pts;
     buildJam(road1, 0.5);
-    // a SECOND crash scene — on a different road if the biome has one (e.g. the METROPOLIS grid), else further down the same road.
-    // METROPOLIS gets the leaner variant: fewer cars + a 3rd flipped smoking police-humvee backup.
-    const secondOpts = _B.key==='METROPOLIS' ? {jamCars:3, alarmCars:1, backupWreck:true} : {};
-    let road2=null;
-    for(const rp of _roadPaths){ if(rp.pts && rp.pts!==road1 && rp.pts.length>12){ road2=rp.pts; break; } }
-    if(road2) buildJam(road2, 0.5, secondOpts); else buildJam(road1, 0.17, secondOpts);
+    // METROPOLIS ONLY gets a SECOND crash scene (leaner: fewer cars + a 3rd flipped smoking police-humvee backup),
+    // on a different road if the grid has one, else further down the same road. Every other biome stays at one scene.
+    if(_B.key==='METROPOLIS'){
+      const secondOpts = {jamCars:3, alarmCars:1, backupWreck:true};
+      let road2=null;
+      for(const rp of _roadPaths){ if(rp.pts && rp.pts!==road1 && rp.pts.length>12){ road2=rp.pts; break; } }
+      if(road2) buildJam(road2, 0.5, secondOpts); else buildJam(road1, 0.17, secondOpts);
+    }
   }
   } // end jam scene (skipped on retry — persists until biome clear)
   _fbiIntroT=4.0; _humveeIntro=99;    // cinematic intro: camera pans 180 from headlights to behind humvee, cops ride in
