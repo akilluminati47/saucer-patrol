@@ -1282,9 +1282,10 @@ const Saucer = (()=>{
     const head=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.26,0.16),seatMat); head.position.set(0,1.38,0.5); s.add(head);
     // glowing seat trim
     const trim=new THREE.Mesh(new THREE.BoxGeometry(0.64,0.05,0.62),std(0x48e0ff,{e:0x48e0ff,ei:1.3})); trim.position.set(0,0.44,0.18); s.add(trim);
-    s.position.set(x,0,0); cockpit.add(s);
+    s.position.set(x,0,0); cockpit.add(s); return s;
   }
-  seat(-0.66); seat(0.66);
+  const seats=[seat(-0.66), seat(0.66)];   // the two side chairs (one per alien)
+  const seatSolo=seat(0); seatSolo.visible=false;   // single centre chair — shown only when the Solo Cockpit mod is equipped
 
   // --- console / dashboard in front of the seats ---
   const consoleGrp=new THREE.Group(); cockpit.add(consoleGrp); consoleGrp.position.set(0,0,-1.15);
@@ -1322,7 +1323,7 @@ const Saucer = (()=>{
   const inLight=new THREE.PointLight(0x4fd0ff,0.8,3.5,2); inLight.position.set(0,1.6,0.2); cockpit.add(inLight);
 
   const backLines={mats:glowLines, base:new THREE.Color(0x48e0ff), flashColor:new THREE.Color(0x7cffb2), flashT:0};
-  return {group,lightRing,bulbs,beamLight,glowLight,emitter,emitterRing,dome,rim,aliens,bodyMat,underMat:under.material,collarMat:collar.material,rimMat:rim.material,alienSkinMats,cockpit,cockpitShell:shellGrp,holo,projDisc,holoLight,backLines,bodyRing,lens,dashButtons};
+  return {group,lightRing,bulbs,beamLight,glowLight,emitter,emitterRing,dome,rim,aliens,bodyMat,underMat:under.material,collarMat:collar.material,rimMat:rim.material,alienSkinMats,seats,seatSolo,cockpit,cockpitShell:shellGrp,holo,projDisc,holoLight,backLines,bodyRing,lens,dashButtons};
 })();
 
 /* tractor beam cone */
@@ -3752,6 +3753,8 @@ function applySolo(on){
   if(Saucer.aliens[1]) Saucer.aliens[1].visible=!on;
   if(Saucer.aliens[0]) Saucer.aliens[0].position.x = on?0:-0.66;
   if(!on && Saucer.aliens[1]) Saucer.aliens[1].position.x=0.66;
+  if(Saucer.seats) Saucer.seats.forEach(s=>s.visible=!on);   // solo: swap the two side chairs…
+  if(Saucer.seatSolo) Saucer.seatSolo.visible=on;            // …for the single centre chair behind the lone alien
 }
 function applyCosmetics(){ applySaucerSkin(cosmetics.saucer); applyAlienSkin(cosmetics.alien); applySolo(cosmetics.solo); }
 
