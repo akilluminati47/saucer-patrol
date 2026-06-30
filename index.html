@@ -152,6 +152,8 @@
   /* PlayStation face buttons: ✕ Cross (blue) = confirm, ◯ Circle (red) = back */
   .gpbtn.cross{background:radial-gradient(circle at 38% 32%,#5b8cff,#2348cf);box-shadow:0 0 9px rgba(70,120,255,.85)}
   .gpbtn.circle{background:radial-gradient(circle at 38% 32%,#ff7a8d,#d11f4e);box-shadow:0 0 9px rgba(230,40,90,.85)}
+  /* PlayStation ◯ drawn as a crisp ring so it carries the same weight as the ✕ glyph */
+  .gpbtn.circle::before{content:"";width:10px;height:10px;border:2.4px solid #fff;border-radius:50%;box-shadow:0 1px 1px rgba(0,0,0,.45)}
   /* Nintendo Switch: dark Pro-Controller body with a Switch-red glow (A = confirm, B = back) */
   .gpbtn.sw{background:radial-gradient(circle at 38% 32%,#4a4f57,#23262b);box-shadow:0 0 9px rgba(230,0,18,.8);border-color:rgba(230,0,18,.85)}
   /* FBI defense: center square crosshair + HUD */
@@ -7458,7 +7460,7 @@ function updateShopHint(){
   const buy  = brand==='ps'     ? '<span class="gpbtn cross">✕</span>'
              : brand==='switch' ? '<span class="gpbtn sw">A</span>'
              :                     '<span class="gpbtn a">A</span>';
-  const back = brand==='ps'     ? '<span class="gpbtn circle">○</span>'
+  const back = brand==='ps'     ? '<span class="gpbtn circle"></span>'
              : brand==='switch' ? '<span class="gpbtn sw">B</span>'
              :                     '<span class="gpbtn b">B</span>';
   h.innerHTML = 'D-pad / L-stick to move · '+buy+' buy / equip · '+back+' back';
