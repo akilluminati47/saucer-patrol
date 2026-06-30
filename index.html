@@ -159,6 +159,25 @@
   .gpbtn.circle::before{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;border:2.4px solid #fff;border-radius:50%;transform:translate(-50%,-50%)}
   /* Nintendo Switch: dark Pro-Controller body with a Switch-red glow (A = confirm, B = back) */
   .gpbtn.sw{background:radial-gradient(circle at 38% 32%,#4a4f57,#23262b);box-shadow:0 0 9px rgba(230,0,18,.8);border-color:rgba(230,0,18,.85)}
+  /* FISHERMAN HUD: cast meter, catch-me box, reeling bars (bottom/top-centre, non-interactive) */
+  #fishHud{position:absolute;inset:0;pointer-events:none;z-index:6;display:none;font-family:"JetBrains Mono","Courier New",monospace}
+  .fishlbl{font-size:10px;letter-spacing:2px;opacity:.8}
+  #fishHint{position:absolute;left:50%;bottom:104px;transform:translateX(-50%);font-size:14px;letter-spacing:1px;color:var(--neon2);text-shadow:0 0 8px rgba(72,224,255,.7);display:none;white-space:nowrap}
+  #fishPower{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);width:280px;height:20px;background:rgba(0,0,0,.55);border:1.5px solid rgba(255,255,255,.5);border-radius:10px;display:none;overflow:hidden;text-align:center}
+  #fishPowerBar{position:absolute;left:0;top:0;height:100%;width:0%;background:linear-gradient(90deg,#7cffb2,#ffcf33,#ff5a5e)}
+  #fishPower .fishlbl{position:relative;line-height:20px;color:#fff;text-shadow:0 1px 2px #000}
+  #fishPreview{position:absolute;left:50%;top:86px;transform:translateX(-50%);width:250px;padding:8px 10px 10px;background:rgba(8,12,20,.72);border:1.5px solid var(--neon2);border-radius:12px;display:none;text-align:center;box-shadow:0 0 20px rgba(72,224,255,.4)}
+  #fishPreviewTrack{position:relative;height:36px;margin-top:6px}
+  #fishPreviewFish{position:absolute;left:0;top:2px;font-size:28px;transition:left .12s linear}
+  #fishPreviewHook{position:absolute;right:6px;top:6px;font-size:22px}
+  #fishBite{margin-top:4px;font-size:12px;font-weight:700;letter-spacing:1px;color:var(--warn);display:none;animation:fishBlink .5s steps(1) infinite}
+  @keyframes fishBlink{50%{opacity:.35}}
+  #fishReel{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);width:320px;display:none;color:#fff}
+  .fishbar{margin:5px 0}
+  .fishbarwrap{height:15px;background:rgba(0,0,0,.55);border:1.5px solid rgba(255,255,255,.5);border-radius:8px;overflow:hidden}
+  #fishTensionBar{height:100%;width:0%;background:linear-gradient(90deg,#7cffb2,#ffcf33,#ff3a3a)}
+  #fishProgBar{height:100%;width:0%;background:var(--neon);box-shadow:0 0 8px rgba(124,255,178,.7)}
+  #fishReelHint{font-size:10px;opacity:.7;margin-top:5px;text-align:center;letter-spacing:1px}
   /* FBI defense: center square crosshair + HUD */
   #crosshair{position:absolute;left:50%;top:50%;width:34px;height:34px;transform:translate(-50%,-50%);
     z-index:6;pointer-events:none;display:none;
@@ -407,6 +426,22 @@
   </div>
   <div class="stat panel" id="fbiTimer" style="padding:8px 16px;text-align:right"><span class="sub">Ammo</span><span class="big glow" id="fbiTimerVal">16/16</span><div id="fbiReloadWrap"><div id="fbiReloadBar"></div></div></div>
   <div id="fbiMsg">🚀 FBI COUNTER-STRIKE: down the saucer with rocket hits!</div>
+</div>
+
+<!-- FISHERMAN: casting power meter, catch-me preview box, reeling tension/progress -->
+<div id="fishHud">
+  <div id="fishHint">🎣 HOLD <b>SPACE / ✕</b> TO CAST</div>
+  <div id="fishPower"><div id="fishPowerBar"></div><span class="fishlbl">CAST POWER</span></div>
+  <div id="fishPreview">
+    <span class="fishlbl">CATCH ME</span>
+    <div id="fishPreviewTrack"><span id="fishPreviewFish">🐟</span><span id="fishPreviewHook">🪝</span></div>
+    <div id="fishBite">BITE! TAP <b>SPACE / ✕</b> TO HOOK</div>
+  </div>
+  <div id="fishReel">
+    <div class="fishbar"><span class="fishlbl">TENSION</span><div class="fishbarwrap"><div id="fishTensionBar"></div></div></div>
+    <div class="fishbar"><span class="fishlbl">REELED IN</span><div class="fishbarwrap"><div id="fishProgBar"></div></div></div>
+    <div id="fishReelHint">HOLD <b>SPACE / ✕</b> TO REEL · EASE OFF IF TENSION REDLINES</div>
+  </div>
 </div>
 
 <!-- HUD -->
@@ -1419,6 +1454,13 @@ let _fishermanCaught=0;        // fish landed this biome → tackle box grows (c
 let _fishOnBoat=false;         // trolling from the boat hides the shore tackle-box mechanic
 // on-foot player (pass 3): the walking angler + auto-walk + third-person camera state
 let _angler=null, _anglerYaw=0, _fishCamYaw=0, _autoWalk=false, _walkTarget=null, _anglerAtSpot=false, _fishPierDef=null;
+// casting + reeling minigame (pass 4)
+let _castPhase='ready';                 // ready · charging · cast · bite · hooked
+let _castPower=0, _castDir=1;           // power meter ping-pongs while the cast button is held
+let _bobber=null, _biteFish=null, _biteApproach=0, _biteWaitT=0, _biteWindowT=0;
+let _hookTension=0, _landProgress=0, _idleHookT=0, _fightT=0, _beamPrev=false;
+let _lureTier=1;                        // 0 bare hook · 1 nightcrawler · 2 frog · 3 shiner (shop sets this in pass 6)
+const _LURE_NAME=['bare hook','nightcrawler','frog','shiner'];
 let _cornField=null;           // FARMLANDS: a lake-sized corn plot laid in rows parallel to a road
 const _cornBenders=[];         // corn InstancedMeshes whose tufts bend away from passing humvees {im,baseM,bx,bz,lean,ax,az}
 const _crows=[];               // crows that graze the corn + flee the saucer/beam/humvee
@@ -7255,7 +7297,8 @@ addEventListener('keydown',e=>{ if(!gateDone && !e.repeat){
 /* ===================== FISHERMAN world setup (pass 2) ===================== */
 function disposeFishRig(){ for(const o of _fishRig){ scene.remove(o); disposeObj(o); } _fishRig.length=0;
   _baitShop=_fishWaypoint=_tackleBox=null; _fishSpot=null; _fishSpawn=null;
-  _angler=null; _autoWalk=false; _walkTarget=null; _anglerAtSpot=false; _fishPierDef=null; }
+  _angler=null; _autoWalk=false; _walkTarget=null; _anglerAtSpot=false; _fishPierDef=null;
+  _castPhase='ready'; _bobber=null; _biteFish=null; _castPower=0; _hookTension=0; _landProgress=0; _idleHookT=0; _beamPrev=false; }
 
 // Bait & Tackle hut: weatherboard cabin, an OPEN doorway you step into for the shop, and a big fish on the facade.
 function buildBaitTackleHut(){
@@ -7311,7 +7354,7 @@ function applyTackleBoxScale(){ if(!_tackleBox) return;
   _tackleBox.scale.setScalar(1 + n*0.17);          // 1× empty → ~2.7× at a full 10-fish box
 }
 // land a fish: bump the day's tally + grow the box (hook for the pass-4 catch minigame)
-function fishermanLandFish(){ _fishermanCaught++; _totalFishCaught++; applyTackleBoxScale(); }
+function fishermanLandFish(){ _fishermanCaught++; _totalFishCaught++; applyTackleBoxScale(); DBG.log('FISHLAND caught='+_fishermanCaught); }
 
 // the on-foot player: a simple angler with wobbling legs and a held rod (casting animates it in pass 4)
 function buildPlayerAngler(){
@@ -7401,7 +7444,7 @@ function updateFishing(dt,T){
       else { moveX=tx/d; moveZ=tz/d; moving=true; }
     } else _autoWalk=false;
   }
-  if(!_autoWalk && (Math.abs(inp.mx)>0.05 || Math.abs(inp.my)>0.05)){
+  if(!_autoWalk && _castPhase==='ready' && (Math.abs(inp.mx)>0.05 || Math.abs(inp.my)>0.05)){   // walk only when not mid-cast
     const fx=Math.sin(_fishCamYaw), fz=Math.cos(_fishCamYaw), rx=Math.cos(_fishCamYaw), rz=-Math.sin(_fishCamYaw);
     moveX=fx*(-inp.my)+rx*inp.mx; moveZ=fz*(-inp.my)+rz*inp.mx;
     const ml=Math.hypot(moveX,moveZ)||1; moveX/=ml; moveZ/=ml; moving=true;
@@ -7432,6 +7475,91 @@ function updateFishing(dt,T){
   const fx=Math.sin(_fishCamYaw), fz=Math.cos(_fishCamYaw), px=_angler.position.x, py=_angler.position.y, pz=_angler.position.z;
   camera.position.set(px-fx*7.5, py+4.4, pz-fz*7.5);
   camera.lookAt(px, py+1.4, pz);
+  updateCast(dt,inp); updateFishHud();
+}
+
+/* ---- pass 4: cast power meter → fish approach (catch-me) → bite → reeling/tension minigame ---- */
+function buildBobber(){ const g=new THREE.Group();
+  const top=new THREE.Mesh(new THREE.SphereGeometry(0.18,10,8),mat('#e03030')); top.userData.noEm=true;
+  const bot=new THREE.Mesh(new THREE.SphereGeometry(0.18,10,8),mat('#f4f4f4')); bot.scale.y=0.6; bot.position.y=-0.12; bot.userData.noEm=true;
+  g.add(top); g.add(bot); return g; }
+function placeBobber(x,z){ if(!_bobber){ _bobber=buildBobber(); scene.add(_bobber); _fishRig.push(_bobber); } _bobber.position.set(x,WATER_LEVEL+0.06,z); _bobber.visible=true; }
+function hideBobber(){ if(_bobber) _bobber.visible=false; }
+function endCatch(msg,col){ if(msg) toast(msg,col||'var(--neon2)'); DBG.log('FISHEND '+(msg||'')); _biteFish=null; _castPhase='ready'; hideBobber(); _hookTension=0; _landProgress=0; _idleHookT=0; }
+function updateCast(dt,inp){
+  const beam=!!inp.beam, edge=beam&&!_beamPrev; _beamPrev=beam;
+  if(_castPhase==='ready'){
+    if(!_autoWalk && _anglerAtSpot && beam){ _castPhase='charging'; _castPower=0; _castDir=1; }
+    return;
+  }
+  if(_castPhase==='charging'){
+    _castPower+=_castDir*dt*1.1; if(_castPower>=1){_castPower=1;_castDir=-1;} else if(_castPower<=0){_castPower=0;_castDir=1;}
+    if(!beam){                                                   // release → cast onto open water: scan the facing, then fan out
+      const maxD=6+_castPower*16; let lx=null,lz=null;
+      const tryDir=a=>{ const fxx=Math.sin(a),fzz=Math.cos(a);
+        for(let d=maxD; d>=4; d-=0.8){ const x=_angler.position.x+fxx*d, z=_angler.position.z+fzz*d; if(heightAt(x,z)<WATER_LEVEL-0.15 && !onRoadDeck(x,z)) return {x,z}; }
+        return null; };
+      for(const off of [0,0.3,-0.3,0.6,-0.6,0.9,-0.9,1.2,-1.2]){ const r=tryDir(_anglerYaw+off); if(r){ lx=r.x; lz=r.z; break; } }   // facing first, then widen
+      if(lx==null){ _castPhase='ready'; toast('No water in reach — step to the water’s edge','var(--warn)'); return; }
+      placeBobber(lx,lz); _castPhase='cast'; _biteApproach=0; _biteWaitT=0; _biteFish=null;
+      let bd=1e9; for(const fsh of _fishes){ if(!fsh.userData.alive) continue; const dd=(fsh.position.x-lx)**2+(fsh.position.z-lz)**2; if(dd<bd && dd<34*34){ bd=dd; _biteFish=fsh; } }
+      if(_biteFish) _biteFish.userData._biteStart=Math.max(1,Math.sqrt(bd));
+      DBG.log('FISHCAST power='+_castPower.toFixed(2)+' fish='+(_biteFish?'yes':'none'));
+    }
+    return;
+  }
+  if(_castPhase==='cast'){
+    _biteWaitT+=dt;
+    if(_biteFish && _biteFish.userData.alive && _bobber){
+      const b=_bobber.position, fxd=b.x-_biteFish.position.x, fzd=b.z-_biteFish.position.z, d=Math.hypot(fxd,fzd);
+      const step=Math.min(d,(2.2+_lureTier*1.0)*dt);             // better lure → fish comes faster
+      if(d>0.6){ _biteFish.position.x+=fxd/d*step; _biteFish.position.z+=fzd/d*step; _biteFish.rotation.y=Math.atan2(fxd,fzd); }
+      _biteApproach=clamp(1-d/(_biteFish.userData._biteStart||1),0,1);
+      const tp=_biteFish.userData.tailPivot; if(tp){ _biteFish.userData.tailPhase+=dt*10; tp.rotation.y=Math.sin(_biteFish.userData.tailPhase)*0.5; }
+      if(d<=0.7){ _castPhase='bite'; _biteWindowT=1.5; }
+    } else if(_biteWaitT>5){ endCatch('No bites… reel in and recast'); }
+    return;
+  }
+  if(_castPhase==='bite'){
+    _biteWindowT-=dt;
+    if(edge){ _castPhase='hooked'; _hookTension=0.15; _landProgress=0; _idleHookT=0; _fightT=rand(0.6,1.4); if(_biteFish)_biteFish.userData.hooked=true;
+      DBG.log('FISHHOOK set size='+(_biteFish?_biteFish.scale.x.toFixed(2):'?')); }
+    else if(_biteWindowT<=0){ endCatch('It spat the hook!'); }
+    return;
+  }
+  if(_castPhase==='hooked'){
+    const size=_biteFish?clamp(_biteFish.scale.x,0.4,1.2):0.7;
+    if(beam){ _landProgress+=(0.22-size*0.05)*dt; _hookTension+=(0.30+size*0.20)*dt; _idleHookT=0; }   // reel: gain ground but build tension
+    else { _hookTension-=0.8*dt; _idleHookT+=dt; }                                                     // ease off: tension bleeds, idle timer runs
+    _fightT-=dt; if(_fightT<=0){ _fightT=rand(0.8,1.8); _hookTension+=rand(0.04,0.09)+size*0.08; _landProgress=Math.max(0,_landProgress-rand(0,0.025)); }  // bigger fish fight harder
+    _hookTension=clamp(_hookTension,0,1); _landProgress=clamp(_landProgress,0,1);
+    if(_biteFish && _bobber){ _biteFish.position.lerpVectors(_bobber.position,_angler.position,_landProgress*0.6);
+      const tp=_biteFish.userData.tailPivot; if(tp){ _biteFish.userData.tailPhase+=dt*14; tp.rotation.y=Math.sin(_biteFish.userData.tailPhase)*0.7; } }
+    if(_idleHookT>=15){ if(_biteFish)_biteFish.userData.hooked=false; endCatch('It took your '+_LURE_NAME[_lureTier]+' and ran! 🎣','var(--warn)'); return; }
+    if(_hookTension>=1){
+      if(_lureTier>=3){ _hookTension=0.97; }                     // shiner: unsnappable
+      else { if(_biteFish)_biteFish.userData.hooked=false; endCatch('Line snapped — lost your '+_LURE_NAME[_lureTier]+'!','var(--warn)'); return; }
+    }
+    if(_landProgress>=1){
+      fishermanLandFish();
+      if(_biteFish){ const i=_fishes.indexOf(_biteFish); if(i>=0)_fishes.splice(i,1); scene.remove(_biteFish); disposeObj(_biteFish); _biteFish=null; }
+      endCatch('Landed one! Tackle box '+_fishermanCaught+'/10','var(--neon)');
+      return;
+    }
+    return;
+  }
+}
+function updateFishHud(){
+  const show=(id,on)=>{ const e=$('#'+id); if(e) e.style.display=on?'block':'none'; };   // '' would revert to the CSS display:none
+  const ready=_castPhase==='ready' && !_autoWalk;
+  show('fishHint', ready);
+  if(ready){ const h=$('#fishHint'); if(h) h.innerHTML = _anglerAtSpot ? '🎣 HOLD <b>SPACE / ✕</b> TO CAST' : '🚶 Walk to the water’s edge to fish'; }
+  show('fishPower', _castPhase==='charging'); if(_castPhase==='charging'){ const b=$('#fishPowerBar'); if(b) b.style.width=(_castPower*100).toFixed(0)+'%'; }
+  const inCast=_castPhase==='cast'||_castPhase==='bite';
+  show('fishPreview', inCast);
+  if(inCast){ const f=$('#fishPreviewFish'); if(f) f.style.left=(_biteApproach*78).toFixed(0)+'%'; show('fishBite', _castPhase==='bite'); }
+  show('fishReel', _castPhase==='hooked');
+  if(_castPhase==='hooked'){ const tb=$('#fishTensionBar'), pb=$('#fishProgBar'); if(tb)tb.style.width=(_hookTension*100).toFixed(0)+'%'; if(pb)pb.style.width=(_landProgress*100).toFixed(0)+'%'; }
 }
 
 // FISHERMAN fishes only maps that actually have water — METROPOLIS (no lakes, no river) is dropped from the pool.
@@ -7449,6 +7577,7 @@ function pickFishingBiome(){
 let _wasFishing=false;
 function startFishing(){
   $('#hud').style.display='none'; $('#fbiHud').style.display='none'; $('#crosshair').style.display='none';
+  $('#fishHud').style.display='block';                 // casting / reeling HUD
   $('#vignette').style.display='block';
   Saucer.group.visible=false;                          // no saucer in the fishing grounds (restored on exit to menu)
   if(!_fishSpot) setupFishingGrounds();                // build the pier + hut + waypoint once per biome (resume keeps the same spot)
@@ -7532,7 +7661,7 @@ function togglePause(instant){
   clearTimeout(_pauseFadeT);   // kill any pending fade callback so a fast re-toggle can't re-open the menu after we've left it
   if(state===ST.PLAY){ state=ST.PAUSE; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED';
     Audio.beamOn(false); $('#beamHint').style.opacity='0'; setCamTarget(0); markSaveDirty(); }
-  else if(state===ST.FISHING){ state=ST.PAUSE; _wasFishing=true; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED'; setCamTarget(0); markSaveDirty(); }
+  else if(state===ST.FISHING){ state=ST.PAUSE; _wasFishing=true; swapControls(false); $('#fishHud').style.display='none'; $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED'; setCamTarget(0); markSaveDirty(); }
   else if(state===ST.DEFENSE){ state=ST.PAUSE; _wasDefense=true; $('#pauseTitle').textContent='PAUSED';
     // fade to black 1200ms → wait 800ms pitch black → fade in 1000ms + show humvee controls menu
     swapControls(true); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true);
@@ -7576,7 +7705,7 @@ $('#toMenuBtn').onclick=()=>{ Audio.sfx.ui();
   const wasPlaying = state===ST.PAUSE;
   Saucer.group.visible=true;                                  // fishing mode hid it; the menu hologram needs it back
   if(!_wasFishing) disposeFishRig();                          // leaving fishing for good → clear the pier/hut (keep it if a fishing run is paused for resume)
-  state=ST.MENU; setCamTarget(0); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true); $('#hud').style.display='none'; $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#vignette').style.display='none';
+  state=ST.MENU; setCamTarget(0); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true); $('#hud').style.display='none'; $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#fishHud').style.display='none'; $('#vignette').style.display='none';
   $('#menu').classList.remove('hidden'); swapControls(_wasDefense); Audio.beamOn(false);
   if(wasPlaying){
     $('#startBtn').style.display='none';
