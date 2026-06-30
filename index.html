@@ -3734,6 +3734,54 @@ function disposeObj(o){ if(!o) return; o.traverse(n=>{
   if(n.geometry && !n.isSprite && !n.geometry.userData.keep) n.geometry.dispose();   // NB: Sprites + keep-flagged shared geometries are reused across biomes — never dispose them
   const m=n.material; if(m){ (Array.isArray(m)?m:[m]).forEach(mm=>{ if(mm&&mm.dispose) mm.dispose(); }); }   // textures are shared/cached → leave them
 }); }
+
+/* ---- foliage instancing: collapse the per-biome scatter into ONE InstancedMesh per kind ----
+   Foliage Groups are still built + placed + collision-registered exactly as before; AFTER everything is placed we
+   bake their transforms into instanced meshes and hide the originals. The hidden Groups stay in `decor` (their
+   position + collR keep feeding the ring-blocker/bird logic), so this is a pure draw-call win with no logic change. */
+let _foliageInst=[];
+function disposeFoliageInst(){ for(const im of _foliageInst){ scene.remove(im); if(im.geometry)im.geometry.dispose(); if(im.material)im.material.dispose(); } _foliageInst.length=0; }
+function _foliageProto(group){
+  // zero the group's own transform so its children's world matrices become unit-local, then merge them (vertex-coloured)
+  const op=group.position.clone(), oq=group.quaternion.clone(), os=group.scale.clone();
+  group.position.set(0,0,0); group.quaternion.identity(); group.scale.set(1,1,1); group.updateMatrixWorld(true);
+  const parts=[];
+  group.traverse(me=>{ if(!me.isMesh||!me.geometry) return;
+    const gg=me.geometry.index ? me.geometry.toNonIndexed() : me.geometry.clone();
+    if(!gg.attributes.normal) gg.computeVertexNormals();
+    gg.applyMatrix4(me.matrixWorld);
+    const cnt=gg.attributes.position.count, col=(me.material&&me.material.color)||new THREE.Color(0x7a9a5a), carr=new Float32Array(cnt*3);
+    for(let i=0;i<cnt;i++){ carr[i*3]=col.r; carr[i*3+1]=col.g; carr[i*3+2]=col.b; }
+    const clean=new THREE.BufferGeometry();
+    clean.setAttribute('position', gg.attributes.position);
+    clean.setAttribute('normal', gg.attributes.normal);
+    clean.setAttribute('color', new THREE.BufferAttribute(carr,3));
+    parts.push(clean);
+  });
+  group.position.copy(op); group.quaternion.copy(oq); group.scale.copy(os); group.updateMatrixWorld(true);
+  if(!parts.length) return null;
+  try{ return mergeGeometries(parts, false); }catch(e){ return null; }
+}
+function bakeFoliageInstances(){
+  const KINDS=['tree','bush','rock','palm','cactus','evergreen'];
+  const _m4=new THREE.Matrix4(), _q=new THREE.Quaternion(), _e=new THREE.Euler(), _s=new THREE.Vector3();
+  for(const kind of KINDS){
+    const groups=decor.filter(d=>d.visible!==false && d.userData && d.userData.folKind===kind);
+    if(groups.length<2) continue;
+    const proto=_foliageProto(groups[0]); if(!proto) continue;
+    const mat=new THREE.MeshStandardMaterial({vertexColors:true, flatShading:true, roughness:0.85, metalness:0.04});
+    const im=new THREE.InstancedMesh(proto, mat, groups.length);
+    im.castShadow=(kind==='tree'||kind==='palm'||kind==='evergreen'); im.receiveShadow=false;
+    im.frustumCulled=false;   // instances span the whole map → geometry-based culling would wrongly hide them all
+    for(let i=0;i<groups.length;i++){ const gr=groups[i];
+      _e.set(0, gr.rotation.y||0, 0); _q.setFromEuler(_e); _s.set(gr.scale.x,gr.scale.y,gr.scale.z);
+      _m4.compose(gr.position, _q, _s); im.setMatrixAt(i, _m4);
+      gr.visible=false;   // keep the Group for logic; just stop drawing it
+    }
+    im.instanceMatrix.needsUpdate=true;
+    scene.add(im); _foliageInst.push(im);
+  }
+}
 /* find an empty land spot with no structures/targets nearby for saucer spawning */
 function findEmptySpot(minR=15){
   for(let a=0;a<50;a++){
@@ -3858,6 +3906,7 @@ function buildWornPaths(routes, opts={}){
 function genBiome(idx){
   // clear old (remove AND dispose so the GPU memory is actually released)
   targets.forEach(t=>{scene.remove(t); disposeObj(t);}); targets.length=0; chasers.length=0; chasersSpawned=false; _copQueue.length=0; _copSpawnT=0; _jamSpawned=false;
+  disposeFoliageInst();   // free the previous biome's instanced-foliage meshes before clearing decor
   decor.forEach(d=>{scene.remove(d); disposeObj(d);}); decor.length=0; _fishes.forEach(f=>{scene.remove(f); disposeObj(f);}); _fishes.length=0;
   TireStreaks.clear();   // wipe leftover tyre marks from the previous biome
   _townKind=null;        // walker→taxi pickup is TOWNSHIP-only; re-enabled in that biome's block below
@@ -4188,6 +4237,10 @@ function genBiome(idx){
     const rr = d.userData?.collR ?? (Math.hypot(rx,rz)+0.1);   // foliage: tight trunk/base radius; else the bbox
     if(rr<30) _ringBlockers.push({x:bp.x,z:bp.z,r:rr,top:bb.max.y});
   });
+
+  // collapse the scattered foliage into per-kind instanced meshes (ring-blockers/birds above already read the Groups).
+  // wrapped so any failure simply leaves the Groups visible (original behaviour) rather than black-screening.
+  try{ bakeFoliageInstances(); }catch(e){ if(DBG&&DBG.err)DBG.err('bakeFoliageInstances',e); }
 
   // precompile all materials/shaders for this biome up-front (avoids mid-flight hitches)
   try{ renderer.compile(scene,camera); }catch(e){}
@@ -5524,7 +5577,7 @@ function flyToNextBiome(escape){
   _escaping=!!escape; _escapeT=0; _escapeCamSet=false; _cruising=false;
   state=ST.FADE; Audio.beamOn(false); $('#clear').classList.add('hidden');
   // visible cutscene before the screen goes black: a long departure (escape) or a short cockpit cruise (saucer→saucer)
-  const lead = escape ? 4500 : CRUISE_MS;
+  const lead = escape ? 2800 : CRUISE_MS;   // shorter: the saucer now bolts away quickly, so don't linger on empty ground
   if(escape) fade(0,120);
   else { _cruising=true; flyT=0; Audio.setEngine(1); fade(0,0); }   // stay visible; the cockpit cruise animates in updateFade
   clearTimeout(flyToNextBiome._fadeT);
@@ -5604,16 +5657,17 @@ function updateFade(dt,T){
     s.rotation.y += dy * (1-Math.pow(0.06,dt));                  // slow, controlled turn toward the long-way exit
     // the two aliens look at each other 3 distinct times while it turns & lifts (calm, not destroyed)
     if((t>=0.4&&t-dt<0.4)||(t>=1.2&&t-dt<1.2)||(t>=2.0&&t-dt<2.0)) glanceT=0.6;
-    // LIFT: stay LOW and skim away (grounded getaway) — only a modest climb so the cannon-cam never has to crane upward
-    const maxH=Math.max(heightAt(s.position.x,s.position.z)+15, WATER_LEVEL+16);
-    s.position.y=lerp(s.position.y, maxH, 1-Math.pow(0.03,dt));
-    // EXIT: after the settle/turn, slow-ramp speed across the long way of the map
-    const speed = t>2.4 ? lerp(0,175,clamp((t-2.4)/2.2,0,1)) : lerp(0,8,clamp(t/2.4,0,1));
+    // LIFT: a quick, modest climb (it gets away faster now) — kept low so the cam never has to follow it up
+    const maxH=Math.max(heightAt(s.position.x,s.position.z)+14, WATER_LEVEL+15);
+    s.position.y=lerp(s.position.y, maxH, 1-Math.pow(0.05,dt));
+    // EXIT: quicker getaway — ramp to a high cruise much sooner
+    const speed = t>0.7 ? lerp(0,240,clamp((t-0.7)/1.3,0,1)) : lerp(0,14,clamp(t/0.7,0,1));
     s.position.x+=_escDir.x*speed*dt; s.position.z+=_escDir.z*speed*dt;
     Shield.hit(); Shield.update(dt,T);                           // keep the force-field bubble lit the whole escape
     if(Math.random()<0.7){ const p=s.position.clone().addScaledVector(_escDir,-4).add(new THREE.Vector3(rand(-2,2),rand(-2,2),rand(-2,2))); Particles.burst(p,0x9effff,2,1,0); }
-    camera.position.lerpVectors(_escCamA,_escZoomTo, clamp(_escapeT/3.0,0,1));   // slow dolly-in from the rig (zoom)
-    _escLook.set(s.position.x, Math.min(s.position.y, camera.position.y+6), s.position.z);   // clamp look height → view stays grounded as it races to the edge
+    camera.position.lerpVectors(_escCamA,_escZoomTo, clamp(_escapeT/3.5,0,1));   // gentle dolly from the rig
+    // LEVEL look: track only the saucer's ground position, never its height → the camera stays grounded and never tilts up to follow it
+    _escLook.set(s.position.x, camera.position.y, s.position.z);
     camera.lookAt(_escLook);
   }
 }
@@ -5803,6 +5857,9 @@ function updateReturning(dt){
 }
 function saucerAI(dt,T){
   const s=Saucer.group;
+  // safety: never let a stray NaN strand the saucer off-world (it would vanish + cascade into a black screen)
+  if(!Number.isFinite(s.position.x)||!Number.isFinite(s.position.y)||!Number.isFinite(s.position.z)){
+    s.position.set(0,(heightAt(0,0)||0)+11,0); aiTarget=null; }
   const moveMul=_mapMaxed?1.66:1;                        // fully-upgraded map → the saucer flees 66% faster
   const beamMul=_mapMaxed?2:1;                           // …and its tractor beam is 100% faster in both states
   if(!aiTarget || !aiTarget.userData.alive) aiTarget=nearestAliveTo(s.position);
@@ -6645,7 +6702,9 @@ function endDefenseLose(msg){
   if(state!==ST.DEFENSE || _defenseLocked) return;
   _defenseLocked=true; _abductT=0; Humvee.group.scale.setScalar(1);
   clearRockets(); Audio.alarmOn(false); toast('💥 '+msg+': re-engaging','#ff7a7a'); Audio.sfx.siren(); fbiVibrate(1,1,400);
-  setTimeout(()=>{ startDefense(); }, 1600);     // retry on the same map (level unchanged)
+  // retry on the same map (level unchanged). If the player paused in this window, DON'T stomp the pause state
+  // (that strands the pause fade-to-black → stuck black on resume) — defer the retry until they unpause.
+  setTimeout(()=>{ if(state===ST.PAUSE){ _resumePending='lose'; return; } startDefense(); }, 1600);
 }
 function updateHumveeAbduct(dt,T){
   _abductT-=dt;
@@ -7067,7 +7126,11 @@ function togglePause(instant){
     if(instant){ clearTimeout(_pauseFadeT); fade(0,0); setCamTarget(0); $('#pause').classList.remove('hidden'); }   // focus-loss: menu immediately (a fade-to-black here can stick if timers are throttled while backgrounded)
     else { fade(1,1200); _pauseFadeT=setTimeout(()=>{ if(state===ST.PAUSE){ fade(0,1000); setCamTarget(0); $('#pause').classList.remove('hidden'); } }, 2000); }
     Audio.beamOn(false); $('#beamHint').style.display='none'; markSaveDirty(); try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){} }
-  else if(state===ST.PAUSE){ if(_wasDefense){ state=ST.DEFENSE; _wasDefense=false; _boostCharge=0; _resumeLock=0.4; Audio.setAmbientActive(false); $('#pause').classList.add('hidden'); last=performance.now()/1000;
+  else if(state===ST.PAUSE){
+    if(_resumePending){ const p=_resumePending; _resumePending=null; _wasDefense=false; $('#pause').classList.add('hidden'); last=performance.now()/1000;
+      if(p==='lose'){ fade(0,500); startDefense(); }   // run the deferred defense retry now, clearing any stranded black
+      return; }
+    if(_wasDefense){ state=ST.DEFENSE; _wasDefense=false; _boostCharge=0; _resumeLock=0.4; Audio.setAmbientActive(false); $('#pause').classList.add('hidden'); last=performance.now()/1000;
     // fade to black 1200ms → wait 800ms → fade in 1000ms back to humvee view
     Saucer.cockpitShell.visible=false; Saucer.holo.visible=false;
     fade(1,1200); _pauseFadeT=setTimeout(()=>{ if(state===ST.DEFENSE){ fade(0,1000); setCamTarget(1); } }, 2000);
@@ -7084,7 +7147,7 @@ document.addEventListener('visibilitychange', ()=>{ if(document.hidden) autoPaus
 function _kickLoop(){ try{ cancelAnimationFrame(_rafId); }catch(_){} last=performance.now()/1000; _rafId=requestAnimationFrame(frame); }
 addEventListener('focus', _kickLoop);
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) _kickLoop(); });
-let _settingsFromMenu=false; let _wasDefense=false; let _pauseFadeT=0;
+let _settingsFromMenu=false; let _wasDefense=false; let _pauseFadeT=0; let _resumePending=null;
 function closeSettingsToMenu(){ _settingsFromMenu=false; $('#pause').classList.add('hidden');
   $('#menu').classList.remove('hidden'); }   // gracefully return the menu
 $('#resumeBtn').onclick=()=>{ Audio.sfx.ui();
