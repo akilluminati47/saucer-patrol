@@ -145,15 +145,18 @@
   .shopItem.focused{outline:3px solid var(--neon2);outline-offset:3px;transform:translateY(-3px);box-shadow:0 0 24px rgba(72,224,255,.8);opacity:1}
   /* controller face-button badges (Xbox colours): A = green, B = red */
   .gpbtn{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;
-    font:900 13px/1 "JetBrains Mono","Courier New",monospace;color:#fff;vertical-align:-5px;margin:0 3px;
+    font:900 13px/1 "JetBrains Mono","Courier New",monospace;color:#fff;vertical-align:middle;margin:0 3px;
     border:1.5px solid rgba(255,255,255,.85);text-shadow:0 1px 1px rgba(0,0,0,.55)}
   .gpbtn.a{background:radial-gradient(circle at 38% 32%,#7fe05a,#3f9a23);box-shadow:0 0 9px rgba(95,200,60,.85)}
   .gpbtn.b{background:radial-gradient(circle at 38% 32%,#ff5a5e,#c4282c);box-shadow:0 0 9px rgba(224,58,62,.85)}
-  /* PlayStation face buttons: ✕ Cross (blue) = confirm, ◯ Circle (red) = back */
-  .gpbtn.cross{background:radial-gradient(circle at 38% 32%,#5b8cff,#2348cf);box-shadow:0 0 9px rgba(70,120,255,.85)}
-  .gpbtn.circle{background:radial-gradient(circle at 38% 32%,#ff7a8d,#d11f4e);box-shadow:0 0 9px rgba(230,40,90,.85)}
-  /* PlayStation ◯ drawn as a crisp ring so it carries the same weight as the ✕ glyph */
-  .gpbtn.circle::before{content:"";width:10px;height:10px;border:2.4px solid #fff;border-radius:50%;box-shadow:0 1px 1px rgba(0,0,0,.45)}
+  /* PlayStation face buttons: ✕ Cross (blue) = confirm, ◯ Circle (red) = back.
+     Both symbols are drawn as CSS shapes (not font glyphs) so they sit dead-centre, match weight, and never go missing. */
+  .gpbtn.cross{background:radial-gradient(circle at 38% 32%,#5b8cff,#2348cf);box-shadow:0 0 9px rgba(70,120,255,.85);position:relative}
+  .gpbtn.circle{background:radial-gradient(circle at 38% 32%,#ff7a8d,#d11f4e);box-shadow:0 0 9px rgba(230,40,90,.85);position:relative}
+  .gpbtn.cross::before,.gpbtn.cross::after{content:"";position:absolute;left:50%;top:50%;width:2.6px;height:12px;background:#fff;border-radius:2px}
+  .gpbtn.cross::before{transform:translate(-50%,-50%) rotate(45deg)}
+  .gpbtn.cross::after{transform:translate(-50%,-50%) rotate(-45deg)}
+  .gpbtn.circle::before{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;border:2.4px solid #fff;border-radius:50%;transform:translate(-50%,-50%)}
   /* Nintendo Switch: dark Pro-Controller body with a Switch-red glow (A = confirm, B = back) */
   .gpbtn.sw{background:radial-gradient(circle at 38% 32%,#4a4f57,#23262b);box-shadow:0 0 9px rgba(230,0,18,.8);border-color:rgba(230,0,18,.85)}
   /* FBI defense: center square crosshair + HUD */
@@ -7457,7 +7460,7 @@ function updateShopHint(){
   if(h._mode===mode) return; h._mode=mode;
   if(mode==='touch'){ h.innerHTML='Tap to buy · tap an owned item to equip / unequip'; return; }
   if(mode==='pc'){ h.innerHTML='Click to buy · click an owned item to equip / unequip'; return; }
-  const buy  = brand==='ps'     ? '<span class="gpbtn cross">✕</span>'
+  const buy  = brand==='ps'     ? '<span class="gpbtn cross"></span>'
              : brand==='switch' ? '<span class="gpbtn sw">A</span>'
              :                     '<span class="gpbtn a">A</span>';
   const back = brand==='ps'     ? '<span class="gpbtn circle"></span>'
