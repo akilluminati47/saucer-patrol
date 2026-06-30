@@ -1441,6 +1441,13 @@ function regenTerrain(B){
       h:rand(6,14), r:rand(50,75)});
     const nL=randInt(0,1);
     for(let i=0;i<nL;i++) lakes.push({x:rand(-WORLD*0.7,WORLD*0.7),z:rand(-WORLD*0.7,WORLD*0.7),d:rand(5,7.5),r:rand(30,44)});
+  } else if(B.key==='TOWNSHIP'){
+    // gentle, broad rolling hills — low (town isn't perched high) and wide (walkable, plantable flanks, not barren cliffs)
+    const nP=randInt(3,5);
+    for(let i=0;i<nP;i++) mtPeaks.push({x:rand(-WORLD,WORLD),z:rand(-WORLD,WORLD),
+      h:rand(4.5,9.5), r:rand(58,88)});
+    const nL=randInt(1,2);
+    for(let i=0;i<nL;i++) lakes.push({x:rand(-WORLD*0.7,WORLD*0.7),z:rand(-WORLD*0.7,WORLD*0.7),d:rand(5.75,9),r:rand(26,46)});
   } else {
     const nP = city?randInt(1,2):randInt(4,7);
     for(let i=0;i<nP;i++) mtPeaks.push({x:rand(-WORLD,WORLD),z:rand(-WORLD,WORLD),
@@ -1811,12 +1818,17 @@ function randomCoastalPos(minDist=3,maxDist=14){
   return randomGroundPos(0.4,6.5,6);
 }
 
+/* ISLES: true if (x,z) sits on (or on the visible skirt of) a micro-volcano cone — nothing is ever placed there */
+function onVolcano(x,z,margin=0){
+  for(const m of _islands){ if(!m.volcano) continue; const dx=x-m.x, dz=z-m.z, rr=m.r*1.5+margin; if(dx*dx+dz*dz < rr*rr) return true; }
+  return false;
+}
 function randomGroundPos(minH=0.5,maxH=12,roadClear=8, riverClear=0){
   const W=WORLD<10?BASE_WORLD:WORLD; const half=W*0.86;
   for(let i=0;i<100;i++){
     const x=rand(-half,half), z=rand(-half,half);
     const h=heightAt(x,z);
-    if(h>minH&&h<maxH && (roadClear<=0 || !nearRoad(x,z,roadClear)) && !inCornField(x,z,1.5) && !inPark(x,z,2)){
+    if(h>minH&&h<maxH && (roadClear<=0 || !nearRoad(x,z,roadClear)) && !inCornField(x,z,1.5) && !inPark(x,z,2) && !onVolcano(x,z)){
       if(riverClear>0 && _riverPts.length>1){
         let md=Infinity;
         for(let ri=1;ri<_riverPts.length;ri++){
@@ -1847,7 +1859,7 @@ function scatterTargetPos(minH=0.5,maxH=12){
   for(let attempt=0;attempt<200;attempt++){
     const x=rand(-half,half), z=rand(-half,half);
     const h=heightAt(x,z);
-    if(h>minH&&h<maxH && h>WATER_LEVEL+0.4 && !nearRoad(x,z,11)){ return new THREE.Vector3(x,h,z); }
+    if(h>minH&&h<maxH && h>WATER_LEVEL+0.4 && !nearRoad(x,z,11) && !onVolcano(x,z)){ return new THREE.Vector3(x,h,z); }
     if(h<=minH||h>=maxH) heightFail++; else waterFail++;
   }
   if(heightFail+waterFail>150) DBG.log('SCATTER strug W='+W+' hFail='+heightFail+' wFail='+waterFail);
@@ -2015,6 +2027,7 @@ function buildFoliage(kind,rc=8,pos,roadClr=14){
     if(h<0.3||h>(_isEver?28:9)) return null;          // evergreens are allowed up onto the hills
     if(nearRoad(pos.x,pos.z,roadClr)) return null;
     if(inCornField(pos.x,pos.z,1.5)) return null;
+    if(onVolcano(pos.x,pos.z)) return null;           // ISLES: never on a volcano cone
     sp=new THREE.Vector3(pos.x,h,pos.z);
   } else {
     sp=randomGroundPos(0.3,isIsles?8:9,rc);
@@ -2983,6 +2996,12 @@ function buildRoadsAndPower(){
         const d=Math.abs((v.x-sx)*nz-(v.z-sz)*nx);
         if(d<keep) volcPen+=100000*(1-d/keep);
       }
+      // keep the road off each island's centre "bald spot" (where the islanders/palms live) → it lands on the flank instead
+      for(const isl of regIsles){
+        const baldR=isl.r*0.45;
+        const d=Math.abs((isl.x-sx)*nz-(isl.z-sz)*nx);
+        if(d<baldR) volcPen+=3000*(1-d/baldR);
+      }
       for(let t=0;t<=dist;t+=2){ const h=heightAt(sx+nx*t,sz+nz*t); if(prevH!==null) slopeSum+=Math.abs(h-prevH); prevH=h; n++; }
       return slopeSum/n*100+volcPen;
     }
@@ -3011,15 +3030,17 @@ function buildRoadsAndPower(){
       for(let s=0;s<80;s++){ ex-=ndx*1.6; ez-=ndz*1.6; if(heightAt(ex,ez)>WATER_LEVEL+0.3) break; }
       best={sx,sz,ex,ez,ndx,ndz};
     }
-    // ISLES: snap both road ends to the map edge so the road runs full span over water on both sides
+    // ISLES: extend both road ends out to the map-edge box ALONG the scored direction (never clamp x/z independently —
+    // that would skew the line off its scored, bald-spot-clear path and swing it back over an island centre)
     if(B.water){
       const _edge=WORLD*0.95;
-      best.ex=clamp(best.ex+best.ndx*_edge*2,-_edge,_edge);
-      best.ez=clamp(best.ez+best.ndz*_edge*2,-_edge,_edge);
-      best.sx=clamp(best.sx-best.ndx*_edge*2,-_edge,_edge);
-      best.sz=clamp(best.sz-best.ndz*_edge*2,-_edge,_edge);
-      const _dx=best.ex-best.sx, _dz=best.ez-best.sz, _dd=Math.hypot(_dx,_dz)||1;
-      best.ndx=_dx/_dd; best.ndz=_dz/_dd;
+      const _toEdge=(px,pz,dx,dz)=>{ let t=Infinity;   // param distance until (px,pz)+t*(dx,dz) leaves the [-edge,edge] square
+        if(dx>1e-6) t=Math.min(t,(_edge-px)/dx); else if(dx<-1e-6) t=Math.min(t,(-_edge-px)/dx);
+        if(dz>1e-6) t=Math.min(t,(_edge-pz)/dz); else if(dz<-1e-6) t=Math.min(t,(-_edge-pz)/dz);
+        return isFinite(t)?Math.max(0,t):0; };
+      const tE=_toEdge(best.ex,best.ez,best.ndx,best.ndz);   best.ex+=best.ndx*tE; best.ez+=best.ndz*tE;
+      const tS=_toEdge(best.sx,best.sz,-best.ndx,-best.ndz);  best.sx-=best.ndx*tS; best.sz-=best.ndz*tS;
+      // direction is preserved exactly → no recompute needed
     }
     lines=[{a:V(best.sx,best.sz), b:V(best.ex,best.ez)}];
     } else if(B.key==='PYRAMIDS'){
@@ -3030,24 +3051,19 @@ function buildRoadsAndPower(){
     // village: one simple road running through
     lines=[ {a:V(-WORLD*0.86,rand(-35,35)), b:V(WORLD*0.86,rand(-35,35))} ];
   } else if(B.key==='TOWNSHIP'){
-    if(Math.random()<0.5){
-      // two parallel roads far apart + a third connector crossing both on the FLATTEST N-S corridor
-      lines=[ {a:V(-WORLD*0.86,rand(45,75)), b:V(WORLD*0.86,rand(45,75))},
-              {a:V(-WORLD*0.86,rand(-75,-45)), b:V(WORLD*0.86,rand(-75,-45))} ];
-      // sample candidate vertical corridors; score by climb + height so the road avoids rising too much
-      let bestX=0, bestCost=Infinity;
-      for(let xc=-WORLD*0.62; xc<=WORLD*0.62; xc+=WORLD*0.06){
-        let cost=0, prevH=heightAt(xc,-WORLD*0.86);
-        for(let z=-WORLD*0.86; z<=WORLD*0.86; z+=WORLD*0.05){ const h=heightAt(xc,z); cost+=Math.abs(h-prevH)*1.5+Math.max(0,h-2.5); prevH=h; }
-        if(cost<bestCost){ bestCost=cost; bestX=xc; }
-      }
-      // slight start/end offset → buildRoadRibbon eases it into a gentle curve along the flat corridor
-      lines.push({a:V(bestX+rand(-8,8),-WORLD*0.86), b:V(bestX+rand(-8,8),WORLD*0.86)});
-    } else {
-      // standard crossing
-      lines=[ {a:V(-WORLD*0.86,rand(-WORLD*0.55,WORLD*0.55)), b:V(WORLD*0.86,rand(-WORLD*0.55,WORLD*0.55))},
-              {a:V(rand(-WORLD*0.55,WORLD*0.55),-WORLD*0.86), b:V(rand(-WORLD*0.55,WORLD*0.55),WORLD*0.86)} ];
+    // ONE clean crossing, placed on the flattest, lowest spot found — the two roads must never intersect on a hillside.
+    let cx=0, cz=0, bestCost=Infinity;
+    for(let t=0;t<240;t++){
+      const tx=rand(-WORLD*0.5,WORLD*0.5), tz=rand(-WORLD*0.5,WORLD*0.5);
+      const h0=heightAt(tx,tz);
+      let slope=0;   // local roughness: worst height step to four nearby samples
+      for(const o of [[14,0],[-14,0],[0,14],[0,-14]]) slope=Math.max(slope, Math.abs(heightAt(tx+o[0],tz+o[1])-h0));
+      const cost=Math.max(0,h0-1.6)*1.6 + slope*5;   // strongly prefer low + flat
+      if(cost<bestCost){ bestCost=cost; cx=tx; cz=tz; }
     }
+    // straight E-W + N-S roads through the flat point → they meet exactly at (cx,cz) on level ground
+    lines=[ {a:V(-WORLD*0.86,cz), b:V(WORLD*0.86,cz)},
+            {a:V(cx,-WORLD*0.86), b:V(cx,WORLD*0.86)} ];
   } else {
     lines=[ {a:V(-WORLD*0.86,rand(-WORLD*0.55,WORLD*0.55)), b:V(WORLD*0.86,rand(-WORLD*0.55,WORLD*0.55))},
             {a:V(rand(-WORLD*0.55,WORLD*0.55),-WORLD*0.86), b:V(rand(-WORLD*0.55,WORLD*0.55),WORLD*0.86)} ];
@@ -4076,7 +4092,8 @@ function genBiome(idx){
     for(let i=0;i<randInt(4,6);i++){ const pg=buildFoliage('palm',16);
       if(pg){ const s=rand(1.9,2.7); pg.scale.setScalar(s); pg.userData.collR=0.3*s; } } }
   if(B.key==='VILLAGE'){ for(let i=0;i<12;i++){ const tr=buildFoliage('tree',18); if(tr){ tr.scale.multiplyScalar(rand(1.5,2.0)); tr.userData.collR*=1.75; } } }   // VILLAGE owns the tallest trees
-  if(B.key==='TOWNSHIP') plantEvergreenClumps(Math.round(randInt(10,14)*objScale));   // spikey evergreen bunches up on the hills
+  if(B.key==='TOWNSHIP'){ plantEvergreenClumps(Math.round(randInt(20,26)*objScale));   // dense spikey evergreen bunches dress the hills (no longer barren)
+    for(let i=0;i<Math.round(14*objScale);i++){ const tr=buildFoliage('tree',14); if(tr){ tr.scale.multiplyScalar(rand(1.2,1.6)); tr.userData.collR*=1.4; } } }   // leafy trees scattered up the gentle flanks too
   if(B.key==='VILLAGE')  plantEvergreenClumps(Math.round(randInt(18,24)*objScale));   // village: hill bunches + more scattered across the flat land
   if(B.key==='VILLAGE') spawnVillageBirds();   // yellow mini birds + one blue, homing on the tree clusters
   // PYRAMIDS: extra foliage along the river valley slopes
@@ -5642,9 +5659,11 @@ function updateFade(dt,T){
         _escZoomTo.copy(muz).addScaledVector(away,-1.0); _escZoomTo.y=_escCamPos.y;   // creep toward the cannon/saucer = gentle zoom-in
       } else {
         const perp=new THREE.Vector3(-_escDir.z,0,_escDir.x);
-        _escCamPos.copy(s.position).addScaledVector(perp,62).addScaledVector(_escDir,-34); _escCamPos.y+=72;
-        const mY=heightAt(_escCamPos.x,_escCamPos.z)+8; if(_escCamPos.y<mY)_escCamPos.y=mY;
-        _escCamA.copy(_escCamPos); _escZoomTo.copy(_escCamPos);
+        const side=(s.position.x+s.position.z)>=0?1:-1;
+        // GROUND-LEVEL vantage off to the side & slightly behind — planted on the ground, never craning overhead
+        _escCamPos.copy(s.position).addScaledVector(perp,40*side).addScaledVector(_escDir,-24);
+        _escCamPos.y=Math.max(heightAt(_escCamPos.x,_escCamPos.z), WATER_LEVEL)+4.2;
+        _escCamA.copy(_escCamPos); _escZoomTo.copy(_escCamPos).addScaledVector(perp,-7*side);   // gentle ground dolly toward the departure line
       }
       camera.position.copy(_escCamPos); _escapeCamSet=true;
     }
@@ -6752,8 +6771,10 @@ function updateDeparture(dt,T){
     const x=s.position.x, z=s.position.z;
     if(Math.abs(x)>=Math.abs(z)) _escDir.set(x>=0?-1:1,0,0); else _escDir.set(0,0,z>=0?-1:1);
     const perp=new THREE.Vector3(-_escDir.z,0,_escDir.x);
-    _escCamPos.copy(s.position).addScaledVector(perp,62).addScaledVector(_escDir,-34); _escCamPos.y+=72;
-    const mY=heightAt(_escCamPos.x,_escCamPos.z)+8; if(_escCamPos.y<mY)_escCamPos.y=mY;
+    const _side=(x+z)>=0?1:-1;
+    // GROUND-LEVEL vantage off to the side & slightly behind — we watch the getaway from the ground, camera never pops up with them
+    _escCamPos.copy(s.position).addScaledVector(perp,40*_side).addScaledVector(_escDir,-24);
+    _escCamPos.y=Math.max(heightAt(_escCamPos.x,_escCamPos.z), WATER_LEVEL)+4.2;
   }
   _departT+=dt; const t=_departT;
   // Phase 1 (0-2s): blend camera from abduction to departure vantage, ship wobbles from damage
@@ -6779,8 +6800,8 @@ function updateDeparture(dt,T){
   // Phase 3 (4-7.5s): lift and accelerate away
   if(t>=4){
     camera.position.lerp(_escCamPos,1-Math.pow(0.005,dt));
-    const maxH=Math.max(heightAt(s.position.x,s.position.z)+95,120);
-    s.position.y=lerp(s.position.y,maxH,1-Math.pow(0.012,dt));
+    const maxH=Math.max(heightAt(s.position.x,s.position.z)+20, WATER_LEVEL+20);   // stay LOW & level → it zips across the map, never up out of a grounded frame
+    s.position.y=lerp(s.position.y,maxH,1-Math.pow(0.03,dt));
     const lt=t-4;
     const speed=lt>1.5?lerp(0,175,clamp((lt-1.5)/2.2,0,1)):lerp(0,8,clamp(lt/1.5,0,1));
     s.position.x+=_escDir.x*speed*dt; s.position.z+=_escDir.z*speed*dt;
@@ -6790,7 +6811,8 @@ function updateDeparture(dt,T){
     s.rotation.z=lerp(s.rotation.z,Math.sin(T*0.8)*0.05,1-Math.pow(0.06,dt));
     Saucer.aliens.forEach((a,i)=>{ const h=a.userData.head; h.rotation.y=lerp(h.rotation.y,0,1-Math.pow(0.01,dt)); h.rotation.x=lerp(h.rotation.x,0,1-Math.pow(0.01,dt)); h.rotation.z=lerp(h.rotation.z,0,1-Math.pow(0.01,dt)); });
   }
-  camera.lookAt(s.position);
+  // grounded look: track only the saucer's ground position (never its height) so the camera never tilts up to chase it skyward
+  _escLook.set(s.position.x, camera.position.y, s.position.z); camera.lookAt(_escLook);
   // transition to next biome
   if(t>7.5){ _departT=-1; _finalAbduct=false; flyToNextBiome(false); }
 }
