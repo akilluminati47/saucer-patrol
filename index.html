@@ -131,6 +131,17 @@
     background:linear-gradient(180deg,var(--neon),#36c98a);box-shadow:0 0 16px rgba(124,255,178,.55);transition:all .15s}
   .chip.off{background:rgba(255,255,255,.05);color:#7e8a98;border-color:rgba(120,140,160,.4);box-shadow:none;opacity:.55}
   .chip.focused{outline:2px solid var(--neon2);outline-offset:2px;transform:translateY(-1px)}.chip.time{background:linear-gradient(180deg,var(--neon2),#2a8fcc);border-color:rgba(72,224,255,.6);color:#04121a;box-shadow:0 0 16px rgba(72,224,255,.55)}.chip.time.off{background:rgba(255,255,255,.05);color:#7e8a98;border-color:rgba(120,140,160,.4);box-shadow:none}
+  /* DNA shop cosmetic tiles */
+  .shopItem{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;padding:12px 6px;border-radius:12px;
+    font-family:"JetBrains Mono","Courier New",monospace;font-variant-emoji:text;font-size:12px;font-weight:800;letter-spacing:.4px;cursor:pointer;
+    border:1px solid rgba(124,255,178,.45);color:#dffaff;background:rgba(8,28,52,.45);transition:all .15s}
+  .shopItem:hover{transform:translateY(-2px);box-shadow:0 0 18px rgba(124,255,178,.5)}
+  .shopItem .sw{width:36px;height:36px;border-radius:50%;border:2px solid rgba(255,255,255,.65);box-shadow:0 0 10px rgba(0,0,0,.55),inset 0 0 8px rgba(255,255,255,.25)}
+  .shopItem .nm{font-size:11px;line-height:1.15;min-height:26px;display:flex;align-items:center}
+  .shopItem .st{font-size:10px;letter-spacing:.5px;opacity:.9}
+  .shopItem.owned{border-color:rgba(72,224,255,.7)}
+  .shopItem.equipped{border-color:var(--neon);box-shadow:0 0 0 2px var(--neon),0 0 20px rgba(124,255,178,.7);color:var(--neon)}
+  .shopItem.locked{opacity:.5;cursor:not-allowed}
   /* FBI defense: center square crosshair + HUD */
   #crosshair{position:absolute;left:50%;top:50%;width:34px;height:34px;transform:translate(-50%,-50%);
     z-index:6;pointer-events:none;display:none;
@@ -531,7 +542,19 @@
   <div class="big-emoji" id="clearEmoji"><img src="assets/clear.png" alt="biome cleared" style="height:108px;width:auto;vertical-align:middle"></div>
   <div class="title glow" style="font-size:46px">BIOME CLEARED!</div>
   <div id="clearStats" class="panel holo" style="padding:18px 30px"></div>
-  <div class="row"><button class="btn" id="nextBtn">FLY TO NEXT BIOME</button></div>
+  <div class="row"><button class="btn" id="nextBtn">FLY TO NEXT BIOME</button><button class="btn alt" id="shopBtn">🧬 DNA SHOP</button></div>
+</div>
+
+<!-- DNA SHOP -->
+<div id="shop" class="overlay lower hidden">
+  <div class="card panel holo" style="text-align:center;min-width:440px;max-width:600px">
+    <div class="termhead"><span class="dot"></span>SAUCER LOADOUT · DNA SHOP<span class="grow"></span></div>
+    <h2 class="glow" style="letter-spacing:3px">COSMETICS</h2>
+    <div style="margin:6px 0 14px;font-size:15px">🧬 DNA points: <b id="shopDNA" style="color:var(--warn)">0</b></div>
+    <div id="shopItems" class="biomeChips" style="grid-template-columns:repeat(4,1fr);gap:10px"></div>
+    <div style="margin-top:12px;font-size:11px;opacity:.6">tap to buy · tap an owned item to equip / unequip</div>
+    <div class="row"><button class="btn alt" id="shopBackBtn">BACK</button></div>
+  </div>
 </div>
 
 <script type="importmap">
@@ -1198,20 +1221,23 @@ const Saucer = (()=>{
   const glowLight=new THREE.PointLight(0x48e0ff,1.2,30,2); glowLight.position.y=2.5; group.add(glowLight);
 
   // little green aliens in dome (separate head so they can glance at each other)
-  const aliens=[];
+  const aliens=[]; const alienSkinMats=[];   // every skin-coloured material, collected so the shop can recolour the aliens
   function alien(x){
     const a=new THREE.Group();
-    const skin=new THREE.MeshStandardMaterial({color:0x8fd95f,emissive:0x1f4a10,emissiveIntensity:0.45,roughness:0.55});
+    const skin=new THREE.MeshStandardMaterial({color:0x8fd95f,emissive:0x1f4a10,emissiveIntensity:0.45,roughness:0.55}); alienSkinMats.push(skin);
     const body=new THREE.Mesh(new THREE.CapsuleGeometry(0.17,0.34,6,12),skin); body.position.y=-0.46; a.add(body);
     // arm (for high five) — anchored to body
-    const arm=new THREE.Mesh(new THREE.CapsuleGeometry(0.05,0.32,4,8),skin.clone());
+    const armMat=skin.clone(); alienSkinMats.push(armMat);
+    const arm=new THREE.Mesh(new THREE.CapsuleGeometry(0.05,0.32,4,8),armMat);
     arm.position.set(x>0?-0.22:0.22,-0.4,0.05); arm.rotation.z=x>0?-0.6:0.6; a.add(arm); a.userData.arm=arm;
     // arm on the OTHER side — a live mirror of the action arm (z flipped); driven each frame in updateAliens
-    const arm2=new THREE.Mesh(new THREE.CapsuleGeometry(0.05,0.32,4,8),skin.clone());
+    const arm2Mat=skin.clone(); alienSkinMats.push(arm2Mat);
+    const arm2=new THREE.Mesh(new THREE.CapsuleGeometry(0.05,0.32,4,8),arm2Mat);
     arm2.position.set(x>0?0.22:-0.22,-0.4,0.05); arm2.rotation.set(0,0,x>0?0.6:-0.6); a.add(arm2); a.userData.arm2=arm2;
     // HEAD group (turns to glance)
     const head=new THREE.Group(); head.position.y=0.02; a.add(head); a.userData.head=head;
-    const skull=new THREE.Mesh(new THREE.SphereGeometry(0.36,18,18),skin.clone());
+    const skullMat=skin.clone(); alienSkinMats.push(skullMat);
+    const skull=new THREE.Mesh(new THREE.SphereGeometry(0.36,18,18),skullMat);
     skull.scale.set(0.82,1.12,0.82); head.add(skull);
     // big black angled oval eyes (match the cursor / alien icon), facing forward (-z)
     const eyeMat=new THREE.MeshStandardMaterial({color:0x05060a,emissive:0x0a0e16,emissiveIntensity:0.25,roughness:0.2,metalness:0.4});
@@ -1296,7 +1322,7 @@ const Saucer = (()=>{
   const inLight=new THREE.PointLight(0x4fd0ff,0.8,3.5,2); inLight.position.set(0,1.6,0.2); cockpit.add(inLight);
 
   const backLines={mats:glowLines, base:new THREE.Color(0x48e0ff), flashColor:new THREE.Color(0x7cffb2), flashT:0};
-  return {group,lightRing,bulbs,beamLight,glowLight,emitter,emitterRing,dome,rim,aliens,bodyMat,cockpit,cockpitShell:shellGrp,holo,projDisc,holoLight,backLines,bodyRing,lens,dashButtons};
+  return {group,lightRing,bulbs,beamLight,glowLight,emitter,emitterRing,dome,rim,aliens,bodyMat,underMat:under.material,collarMat:collar.material,rimMat:rim.material,alienSkinMats,cockpit,cockpitShell:shellGrp,holo,projDisc,holoLight,backLines,bodyRing,lens,dashButtons};
 })();
 
 /* tractor beam cone */
@@ -3658,10 +3684,13 @@ let weatherCycleIdx=0;
 let weatherVisited=[];
 let sizeRound=0;          // map/quota TIER — stays put for a whole rotation, steps up only once the set is cleared
 let sizeVisited=[];       // enabled biomes already played at the current tier
+let dna=0;                // persistent DNA points = total in-game score banked across biome clears; spent in the shop
+let cosmetics={owned:{}, saucer:'default', alien:'default', solo:false};   // owned[id]=true · equipped saucer/alien skin id · solo-cockpit toggle
+let quotaMet=false, extras=0;   // group-overflow: keep absorbing past quota for a scaling DNA bonus, then clear when the beam empties (reset per biome)
 const SAVE_KEY='saucer.save.v1';
 let _savedSettings=null;   // dirty-saved sliders/checkboxes restored on load (fullscreen excluded → always windowed)
 function saveGame(){ try{ localStorage.setItem(SAVE_KEY, JSON.stringify(
-  {highScoreLevel, enabledBiomes, enabledModes, enabledTimes, biomeSeen, weatherCycleIdx, weatherVisited, sizeRound, sizeVisited, mblur:settings.mblur,
+  {highScoreLevel, enabledBiomes, enabledModes, enabledTimes, biomeSeen, weatherCycleIdx, weatherVisited, sizeRound, sizeVisited, mblur:settings.mblur, dna, cosmetics,
    settings:{ volMaster:+($('#volMaster')?.value??0.3), volMusic:+($('#volMusic')?.value??0.3), shake:settings.shake, sway:settings.sway, mblur:settings.mblur, fog:settings.fog, biomeSize:settings.biomeSize }})); return true; }catch(e){ return false; } }
 function loadGame(){ try{ const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null'); if(!s) return;
   if(s.settings && typeof s.settings==='object') _savedSettings=s.settings;   // applied by centerSettings()
@@ -3674,7 +3703,58 @@ function loadGame(){ try{ const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'nu
   if(Array.isArray(s.weatherVisited)) weatherVisited=s.weatherVisited.filter(i=>i>=0&&i<BIOMES.length);
   if(typeof s.sizeRound==='number') sizeRound=Math.max(0,s.sizeRound|0);
   if(Array.isArray(s.sizeVisited)) sizeVisited=s.sizeVisited.filter(i=>i>=0&&i<BIOMES.length);
+  if(typeof s.dna==='number'&&isFinite(s.dna)) dna=Math.max(0,Math.floor(s.dna));
+  if(s.cosmetics&&typeof s.cosmetics==='object'){
+    const validIds=new Set(COSMETICS.map(c=>c.id));
+    const owned={}; if(s.cosmetics.owned&&typeof s.cosmetics.owned==='object'){ for(const id in s.cosmetics.owned){ if(validIds.has(id)&&s.cosmetics.owned[id]) owned[id]=true; } }
+    const saucer = (s.cosmetics.saucer==='default'||owned[s.cosmetics.saucer])?s.cosmetics.saucer:'default';
+    const alien  = (s.cosmetics.alien==='default'||owned[s.cosmetics.alien])?s.cosmetics.alien:'default';
+    cosmetics={owned, saucer:saucer||'default', alien:alien||'default', solo:!!s.cosmetics.solo && !!owned['solo_cockpit']};
+  }
 }catch(e){} }
+
+/* ------------------------------------------------------------------ *
+ *  DNA SHOP — cosmetics catalogue + apply (saucer hull reskins, alien
+ *  skins, solo cockpit). Prices in DNA points (= banked in-game score).
+ * ------------------------------------------------------------------ */
+const COSMETICS=[
+  {id:'alien_grey',     type:'alien',  name:'Grey Alien',    price:2000,  swatch:'#a8b0b8'},
+  {id:'alien_purple',   type:'alien',  name:'Purple Alien',  price:2500,  swatch:'#9a5fd9'},
+  {id:'saucer_bronze',  type:'saucer', name:'Bronze Hull',   price:4000,  swatch:'#cd7f32'},
+  {id:'saucer_silver',  type:'saucer', name:'Silver Hull',   price:7000,  swatch:'#d8dde3'},
+  {id:'saucer_gold',    type:'saucer', name:'Gold Hull',     price:12000, swatch:'#ffd54a'},
+  {id:'saucer_platinum',type:'saucer', name:'Platinum Hull', price:20000, swatch:'#e5e4e2'},
+  {id:'saucer_onyx',    type:'saucer', name:'Onyx Hull',     price:30000, swatch:'#2a2d31'},
+  {id:'solo_cockpit',   type:'solo',   name:'Solo Cockpit',  price:50000, swatch:'#8fd95f'},
+];
+const SAUCER_SKINS={
+  default:         {top:0x9fb4c8, under:0x47607a, collar:0x6f8499, metal:0.9},
+  saucer_bronze:   {top:0xcd7f32, under:0x7a4a1e, collar:0x9a6428, metal:0.95},
+  saucer_silver:   {top:0xd8dde3, under:0x9aa4ad, collar:0xc0c8d0, metal:0.95},
+  saucer_gold:     {top:0xffd54a, under:0xb8860b, collar:0xe6b800, metal:1.0},
+  saucer_platinum: {top:0xe5e4e2, under:0xb8bcc0, collar:0xd0d4d8, metal:1.0},
+  saucer_onyx:     {top:0x2a2d31, under:0x101113, collar:0x1c1f24, metal:0.85},
+};
+const ALIEN_SKINS={
+  default:      {color:0x8fd95f, emissive:0x1f4a10},
+  alien_grey:   {color:0xa8b0b8, emissive:0x2a3038},
+  alien_purple: {color:0x9a5fd9, emissive:0x3a1f4a},
+};
+function applySaucerSkin(id){ const s=SAUCER_SKINS[id]||SAUCER_SKINS.default;
+  Saucer.bodyMat.color.setHex(s.top);    Saucer.bodyMat.metalness=s.metal;
+  Saucer.underMat.color.setHex(s.under); Saucer.underMat.metalness=s.metal;
+  Saucer.collarMat.color.setHex(s.collar); Saucer.collarMat.metalness=s.metal;
+}
+function applyAlienSkin(id){ const s=ALIEN_SKINS[id]||ALIEN_SKINS.default;
+  for(const m of Saucer.alienSkinMats){ m.color.setHex(s.color); m.emissive.setHex(s.emissive); }
+}
+function applySolo(on){
+  if(Saucer.aliens[1]) Saucer.aliens[1].visible=!on;
+  if(Saucer.aliens[0]) Saucer.aliens[0].position.x = on?0:-0.66;
+  if(!on && Saucer.aliens[1]) Saucer.aliens[1].position.x=0.66;
+}
+function applyCosmetics(){ applySaucerSkin(cosmetics.saucer); applyAlienSkin(cosmetics.alien); applySolo(cosmetics.solo); }
+
 // apply the dirty-saved sliders/checkboxes (or midpoint defaults). Fullscreen is NEVER restored → always windowed.
 function centerSettings(){
   const sv=_savedSettings||{}, num=(v,def)=>typeof v==='number'?v:def;
@@ -4114,6 +4194,8 @@ function genBiome(idx){
   // targets — mix per biome (people, vehicle, animals, small houses)
   // requirement is ROUND-based (constant across a round, steps up per playthrough), not per-level — stays small early
   abducted=0;
+  score=0; quotaMet=false; extras=0;                      // each biome banks its own DNA from 0 → shown on the clear screen
+  if($('#scoreVal')) $('#scoreVal').textContent='0';
   const types=[];
   for(let i=0;i<Math.ceil(quota*0.5)+4;i++) types.push(B.people);
   for(let i=0;i<Math.ceil(quota*0.35)+3;i++) types.push(pick(B.animals));
@@ -4437,7 +4519,15 @@ function absorb(t){
     Particles.burst(u,0xff2222,18,6,5); }
   abducted += (U.hasPassenger?2:1);                                // a taxi carrying a fare counts double
   if(U.hasPassenger){ toast('🚕 FARE + DRIVER!  ×2','var(--neon2)'); }
-  updateQuota(); if(abducted>=quota) levelCleared();   // police now count toward the quota too
+  updateQuota();
+  // GROUP OVERFLOW: hitting quota no longer cuts the beam mid-grab. The grab that meets quota arms the clear; any
+  // further abductions while the beam stays alive are "extras" worth an escalating DNA bonus. updatePlay finalizes
+  // the clear once the beam catches nothing (see the quotaMet check after the beam loop). Police count toward quota too.
+  if(abducted>=quota){
+    if(!quotaMet){ quotaMet=true; toast('✅ QUOTA MET — keep the beam on the group for bonus DNA!','var(--neon)'); }
+    else { extras++; const bonus=Math.round(U.points*0.5*extras); score+=bonus; $('#scoreVal').textContent=Math.floor(score);
+      toast('🧬 EXTRA ×'+extras+'   +'+bonus+' DNA','var(--warn)'); }
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -4447,6 +4537,7 @@ let highFiveT=0;
 function levelCleared(){
   if(state!==ST.PLAY||quota<=0) return;
   biomeSeen[curBiomeIdx]=(biomeSeen[curBiomeIdx]||0)+1;   // this biome scales up / advances weather next visit
+  const earned=Math.floor(score); dna+=earned;            // bank this biome's score as DNA points (spent in the shop)
   saveGame();
   state=ST.CLEAR; Audio.sfx.cleared(); Audio.beamOn(false);
   Audio.setEngine(0);     // rev the engine back down — otherwise a boost-clear leaves the hum stuck revved-up through the cutscene
@@ -4455,9 +4546,11 @@ function levelCleared(){
   // stats
   $('#clearStats').innerHTML=
     `<div style="font-size:22px;color:var(--neon)">${BIOMES[curBiomeIdx].key} secured 🛸</div>
-     <div style="margin-top:10px">Beings abducted: <b>${abducted}</b></div>
-     <div>Score: <b style="color:var(--warn)">${Math.floor(score)}</b></div>
+     <div style="margin-top:10px">Beings abducted: <b>${abducted}</b>${extras>0?` <span style="color:var(--warn)">(+${extras} extra)</span>`:''}</div>
+     <div style="margin-top:6px">🧬 DNA earned: <b style="color:var(--neon)">+${earned.toLocaleString('en-US')}</b></div>
+     <div>Total DNA: <b style="color:var(--warn)">${dna.toLocaleString('en-US')}</b></div>
      <div style="opacity:.7;margin-top:6px">Max combo ×${combo}</div>`;
+  $('#clearEmoji').style.display = cosmetics.solo ? 'none' : '';   // Solo Cockpit mod hides the clear.png banner
   $('#nextBtn').textContent = enabledModes.fbi ? 'FBI COUNTER-STRIKE' : 'FLY TO NEXT BIOME';
   setTimeout(()=>{ $('#clear').classList.remove('hidden'); markSaveDirty(); }, 900);
 }
@@ -5295,6 +5388,9 @@ function updatePlay(dt){
       u.relY=t.position.y; u.relScale=t.scale.x; u.relAbsorb=Math.max(u.absorb,0.001); u.groundY=heightAt(t.position.x,t.position.z);
     }
   }
+  // GROUP OVERFLOW finalize: once quota is met we keep the beam alive so an in-progress cluster finishes (extras score a
+  // scaling DNA bonus in absorb()); clear the level only once the beam is catching nothing (player lifts off / group spent).
+  if(quotaMet && state===ST.PLAY && !beaming){ levelCleared(); }
   // the beam can fire over NOTHING (weakest), auto-engages a target (stable), and ramps to turbo when held over one.
   const pressed=!!inp.beam, on=(beaming||pressed)&&state===ST.PLAY;   // pressing fires the beam even over nothing; visuals + audio only during live play (not the launch pan)
   _playerBeaming=on;                                  // crows bolt from any active beam, target or not
@@ -5452,10 +5548,10 @@ function updateChasers(dt){
 }
 
 /* ---- the two aliens: idle + glance at each other ---- */
-let glanceT=0, glanceRoll=12;
+let glanceT=0, glanceRoll=12, _soloGlanceDir=1;   // solo cockpit: each glance randomly turns left/right (50% the opposite way)
 let _armRaiseT=0, _armRoll=10, _activeArm=-1, _bothArms=false, _saucerIdleT=0;
 let _damagePhase=0, _damageTimer=0, _damageFirst=0, _prevHit=false;   // call-and-response damage anim
-function triggerGlance(){ glanceT=Math.max(glanceT,1.7); }
+function triggerGlance(){ glanceT=Math.max(glanceT,1.7); _soloGlanceDir=Math.random()<0.5?1:-1; }   // pick a fresh look direction for the solo alien
 function updateAliens(dt){
   glanceRoll-=dt; _armRoll-=dt;
   // arm-raise timer: every 10s, 50% chance one alien raises an arm
@@ -5509,7 +5605,7 @@ function updateAliens(dt){
   }
   const leanK = _alienLeanT>0 ? clamp(_alienLeanT/2.8,0,1) : 0;
   Saucer.aliens.forEach((a,i)=>{
-    const ph=i*2.1, baseX=i?0.66:-0.66;
+    const ph=i*2.1, baseX = cosmetics.solo ? (i?0.66:0) : (i?0.66:-0.66);   // solo cockpit centres alien 0 (alien 1 hidden)
     const sway=Math.sin(T*0.6+ph)*0.05;
     a.position.x=lerp(a.position.x, baseX+sway, 0.12);
     a.rotation.z=lerp(a.rotation.z, Math.sin(T*0.6+ph)*0.05, 0.1);
@@ -5535,7 +5631,8 @@ function updateAliens(dt){
     const lookOther=i?0.95:-0.95;
     const lookFirst=_damageFirst===0?-0.95:0.95;  // look at the first raiser
     const lookTarget=_damagePhase===1?lookFirst:lookOther;
-    const target=glanceT>0?(_damagePhase>0?lookTarget:lookOther):idleYaw;
+    let target=glanceT>0?(_damagePhase>0?lookTarget:lookOther):idleYaw;
+    if(cosmetics.solo && i===0) target = glanceT>0 ? _soloGlanceDir*0.95 : idleYaw;   // solo: glance L/R at random (no partner to look toward)
     const h=a.userData.head;
     h.rotation.y=lerp(h.rotation.y,target,1-Math.pow(0.0006,dt));
     h.rotation.x=lerp(h.rotation.x, Math.sin(T*1.4+ph)*0.06 - leanK*0.55, 0.12);
@@ -5551,6 +5648,24 @@ function updateClear(dt){
   Saucer.beamLight.intensity=lerp(Saucer.beamLight.intensity,0,0.2);
   hoverShip(dt,0);
   highFiveT+=dt;
+  if(cosmetics.solo){   // Solo Cockpit: no partner to high-five → throw BOTH arms up into a celebratory Y
+    const a=Saucer.aliens[0];
+    const k=clamp(highFiveT*2,0,1);
+    const bounce=Math.abs(Math.sin(highFiveT*6))*(highFiveT<2?1:0.3);
+    a.position.x=lerp(a.position.x,0,0.2);
+    a.position.y=1.55+bounce*0.14;
+    a.rotation.z=lerp(a.rotation.z,0,0.2);
+    const yz=lerp(0.6,2.35,k);                       // inner arm swings up; arm2 mirrors → symmetric Y
+    a.userData.arm.rotation.z=-yz - bounce*0.12;
+    a.userData.arm.rotation.x=lerp(a.userData.arm.rotation.x,-0.45,0.15);
+    if(a.userData.arm2){ a.userData.arm2.rotation.z=-a.userData.arm.rotation.z; a.userData.arm2.rotation.x=a.userData.arm.rotation.x; }
+    a.userData.head.rotation.y=lerp(a.userData.head.rotation.y,0,0.15);
+    a.userData.head.rotation.x=lerp(a.userData.head.rotation.x,-0.18,0.12);   // chin up, looking at its handiwork
+    if(highFiveT>0.45 && !updateClear._slap){ updateClear._slap=true; Audio.sfx.highfive();
+      Particles.burst(Saucer.group.position.clone().add(new THREE.Vector3(0,1,0)),0xffe066,20,4,4); addShake(0.4); }
+    if(_isTouchDevice) $('#topbar').style.display=window.matchMedia('(orientation:landscape)').matches?'none':'';
+    return;
+  }
   const a0=Saucer.aliens[0],a1=Saucer.aliens[1];
   // lean toward each other and slap arms up
   const k=clamp(highFiveT*2,0,1);
@@ -6103,6 +6218,13 @@ function nearestRoadPoint(x,z){ let best=null,bd=1e9;                           
   for(const rp of _roadPaths){ const pts=rp.pts;
     for(let j=0;j<pts.length;j++){ const d=(pts[j].x-x)**2+(pts[j].z-z)**2; if(d<bd){ bd=d; best={pts,j,p:pts[j]}; } } }
   return best; }
+// ISLES defense staging: nearest road point that actually sits on dry land (not the road's over-ocean run to the map
+// edge) and off the micro-volcanoes — keeps the rig / heat / wreck-jam on the main island roads instead of under the sea.
+function nearestLandRoadPoint(x,z){ let best=null,bd=1e9;
+  for(const rp of _roadPaths){ const pts=rp.pts;
+    for(let j=0;j<pts.length;j++){ const p=pts[j]; if(!onLand(p.x,p.z)||onVolcano(p.x,p.z)) continue;
+      const d=(p.x-x)**2+(p.z-z)**2; if(d<bd){ bd=d; best={pts,j,p}; } } }
+  return best; }
 // rest the rig on the ground: tilt the chassis to the four-wheel contact plane, sit it at the mean ground
 // (never below → no clipping/sinking through the map), drop each wheel onto its exact ground point so all
 // four touch on any angle, and kick biome-tinted dust off the rear tyres while rolling.
@@ -6556,14 +6678,17 @@ function updateFbiHud(){
 }
 function ensureHeat(cx,cz,rp,force){ if(force || !chasersSpawned || chasers.length===0){ chasersSpawned=true;
   const s=Saucer.group.position;
+  const water=BIOMES[curBiomeIdx].water;
   ['police','fbi','police','fbi'].forEach((k,i)=>{
     let spawn;
-    if(rp){ const pts=rp.pts, idx=clamp(rp.j+(i-2)*3,0,pts.length-1); spawn={x:pts[idx].x, z:pts[idx].z}; }
+    if(rp){ const pts=rp.pts, idx=clamp(rp.j+(i-2)*3,0,pts.length-1); let p=pts[idx];
+      if(water && (!onLand(p.x,p.z)||onVolcano(p.x,p.z))) p=rp.p;   // ISLES: keep the heat on the island road, never the sea/volcano stretch
+      spawn={x:p.x, z:p.z}; }
     else if(cx!==undefined){
       const a=Math.atan2(s.z-cz, s.x-cx)+rand(-0.6,0.6);
       const d=force ? rand(8,18) : rand(7,20);
       let x=clamp(cx+Math.cos(a)*d,-WORLD,WORLD), z=clamp(cz+Math.sin(a)*d,-WORLD,WORLD);
-      if(!onLand(x,z)){ x=cx; z=cz; } spawn={x,z};
+      if(!onLand(x,z)||onVolcano(x,z)){ x=cx; z=cz; } spawn={x,z};
     }
     const c=buildChaser(k,spawn);
     if(i<2) c.userData.speed=rand(34,40);
@@ -6576,11 +6701,14 @@ function stageHumvee(){
   const baseAng=Math.atan2(-s.z,-s.x)+_respawnAngle;
   _respawnAngle+=Math.PI*2/3;     // rotate each deployment 0, 120, 240
   let hx=clamp(s.x+Math.cos(baseAng)*FAR,-WORLD*0.92,WORLD*0.92), hz=clamp(s.z+Math.sin(baseAng)*FAR,-WORLD*0.92,WORLD*0.92);
-  const rp=nearestRoadPoint(hx,hz);
+  const water=BIOMES[curBiomeIdx].water;
+  // ISLES: the road runs out over the ocean to the map edge, so snap to the nearest DRY-LAND road point (off the
+  // volcanoes) — never the sea stretch, which used to drop the rig under the water floor.
+  const rp = water ? (nearestLandRoadPoint(hx,hz) || nearestLandRoadPoint(s.x,s.z)) : nearestRoadPoint(hx,hz);
   if(rp){ hx=rp.p.x; hz=rp.p.z; }
-  else if(!onLand(hx,hz)){ for(let k=1;k<26;k++){ const a=Math.atan2(-s.z,-s.x)+k*0.5*((k&1)?1:-1);
+  else if(!onLand(hx,hz)||onVolcano(hx,hz)){ for(let k=1;k<26;k++){ const a=Math.atan2(-s.z,-s.x)+k*0.5*((k&1)?1:-1);
       const tx=clamp(s.x+Math.cos(a)*FAR,-WORLD,WORLD), tz=clamp(s.z+Math.sin(a)*FAR,-WORLD,WORLD);
-      if(onLand(tx,tz)){ hx=tx; hz=tz; break; } } }
+      if(onLand(tx,tz)&&!onVolcano(tx,tz)){ hx=tx; hz=tz; break; } } }
   Humvee.group.scale.setScalar(1); Humvee.group.rotation.set(0,Humvee.group.rotation.y,0);
   _humveeRideY=null; _humSF=0; _humSS=0; _tumble.active=false; if(Humvee.wheels) Humvee.wheels.forEach(w=>w.g.position.y=w.baseY);   // fresh rig snaps flat onto the ground
   const sy = onLand(hx,hz) ? heightAt(hx,hz) : (roadDeckY(hx,hz) ?? heightAt(hx,hz));
@@ -6632,12 +6760,26 @@ function startDefense(){
     const buildJam=(jp, baseFrac, opts={})=>{
       const jamCars=opts.jamCars??6, alarmCars=opts.alarmCars??2;
       const jLen=jp.length; if(jLen<10) return;
-      const minIdx=8, maxIdx=Math.max(9, jLen-24);
-      const jamBase=Math.floor(lerp(minIdx, maxIdx, baseFrac));
+      // ISLES: this road also runs out over the ocean to the map edge — confine the whole crash scene to its longest
+      // dry-land, off-volcano run so cars/wrecks never spawn under the sea, and squeeze offsets to fit a short island road.
+      let landLo=0, landHi=jLen-1, offScale=1;
+      if(_B.water){
+        let bestLo=0,bestHi=-1,curLo=-1;
+        for(let j=0;j<jLen;j++){ const p=jp[j]; const ok=onLand(p.x,p.z)&&!onVolcano(p.x,p.z);
+          if(ok){ if(curLo<0)curLo=j; if(j-curLo>bestHi-bestLo){ bestLo=curLo; bestHi=j; } } else curLo=-1; }
+        if(bestHi>bestLo){ landLo=bestLo; landHi=bestHi; }
+        let landLen=0; for(let j=landLo;j<landHi;j++) landLen+=Math.hypot(jp[j+1].x-jp[j].x,jp[j+1].z-jp[j].z);
+        offScale=Math.min(1, landLen/95);
+      }
+      const minIdx=_B.water?landLo:8, maxIdx=_B.water?Math.max(landLo,landHi-2):Math.max(9, jLen-24);
+      const jamBase=_B.water?landLo:Math.floor(lerp(minIdx, maxIdx, baseFrac));
       // helper: get road position + direction at a given offset (in world units) ahead of jamBase
       const jamPos=(off)=>{
-        let dist=0, idx=jamBase;
-        while(idx<jLen-1&&dist<off){ dist+=Math.hypot(jp[idx+1].x-jp[idx].x,jp[idx+1].z-jp[idx].z); idx++; }
+        off*=offScale;
+        let dist=0, idx=jamBase; const walkHi=_B.water?landHi:(jLen-1);
+        while(idx<walkHi&&dist<off){ const nx=jp[idx+1];
+          if(_B.water&&(!onLand(nx.x,nx.z)||onVolcano(nx.x,nx.z))) break;   // stop at the coastline — never the sea
+          dist+=Math.hypot(nx.x-jp[idx].x,nx.z-jp[idx].z); idx++; }
         const a=jp[Math.min(idx,jLen-1)], b=jp[Math.min(idx+1,jLen-1)];
         const t=clamp(dist>off?(dist-off)/Math.max(1,Math.hypot(b.x-a.x,b.z-a.z)):0,0,1);
         return {x:lerp(a.x,b.x,t), z:lerp(a.z,b.z,t), y:lerp(a.y,b.y,t), dx:b.x-a.x, dz:b.z-a.z};
@@ -7257,6 +7399,42 @@ function openLevels(){ Audio.sfx.ui();
 }
 function closeLevels(){ $('#levels').classList.add('hidden');
   $('#pause').classList.remove('hidden'); }
+
+/* ---- DNA SHOP: buy/equip cosmetics from the biome-cleared hologram ---- */
+function _dna(n){ return n.toLocaleString('en-US'); }
+function buildShop(){
+  $('#shopDNA').textContent=_dna(dna);
+  const wrap=$('#shopItems'); if(!wrap) return; wrap.innerHTML='';
+  COSMETICS.forEach(c=>{
+    const owned=!!cosmetics.owned[c.id];
+    const equipped = c.type==='solo' ? (owned && cosmetics.solo) : (cosmetics[c.type]===c.id);
+    const affordable = dna>=c.price;
+    const el=document.createElement('div');
+    el.className='shopItem'+(equipped?' equipped':owned?' owned':(affordable?'':' locked'));
+    const state = equipped?'✓ EQUIPPED' : owned?'TAP TO EQUIP' : ('🧬 '+_dna(c.price));
+    el.innerHTML=`<div class="sw" style="background:${c.swatch}"></div><div class="nm">${c.name}</div><div class="st">${state}</div>`;
+    el.onclick=()=>shopClick(c);
+    wrap.appendChild(el);
+  });
+}
+function equipCosmetic(c, toggle){
+  if(c.type==='solo'){ cosmetics.solo = toggle ? !cosmetics.solo : true; }
+  else { if(toggle && cosmetics[c.type]===c.id) cosmetics[c.type]='default'; else cosmetics[c.type]=c.id; }
+}
+function shopClick(c){
+  const owned=!!cosmetics.owned[c.id];
+  if(!owned){
+    if(dna<c.price){ Audio.sfx.ui(); const d=$('#shopDNA'); d.style.transition='none'; d.style.color='#ff6a6a';
+      requestAnimationFrame(()=>{ d.style.transition='color .5s'; d.style.color='var(--warn)'; }); return; }
+    dna-=c.price; cosmetics.owned[c.id]=true; equipCosmetic(c,false); Audio.sfx.bonus();
+  } else { equipCosmetic(c,true); Audio.sfx.ui(); }
+  saveGame(); applyCosmetics(); buildShop();
+}
+function openShop(){ Audio.sfx.ui(); $('#clear').classList.add('hidden'); buildShop(); $('#shop').classList.remove('hidden'); }
+function closeShop(){ Audio.sfx.ui(); $('#shop').classList.add('hidden'); $('#clear').classList.remove('hidden'); }
+$('#shopBtn').onclick=openShop;
+$('#shopBackBtn').onclick=closeShop;
+
 $('#levelsBtn').onclick=openLevels;
 $('#lvlDown').onclick=()=>{ Audio.sfx.ui(); selLevel--; if(selLevel<1) selLevel=highScoreLevel+1; clampSelLevel(); };
 $('#lvlUp').onclick  =()=>{ Audio.sfx.ui(); selLevel++; if(selLevel>highScoreLevel+1) selLevel=1; clampSelLevel(); };
@@ -7435,7 +7613,8 @@ addEventListener('keydown',e=>{
 });
 
 // kick off
-loadGame();                          // restore high-score level / enabled biomes / per-biome scaling
+loadGame();                          // restore high-score level / enabled biomes / per-biome scaling / DNA + cosmetics
+applyCosmetics();                    // paint the saucer/aliens with the equipped shop skins (also covers FBI defense — same Saucer object)
 centerSettings();                    // sliders always start centered
 renderer.setClearColor(0x0a1430);
 genBiomePreview();
