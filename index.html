@@ -7564,6 +7564,7 @@ function buildPlayerAngler(){
   const mkArm=sx=>{ const arm=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.05,0.78,6),mat(shirt)); arm.geometry.translate(0,-0.39,0); arm.position.set(sx,1.3,0.16); arm.rotation.x=-0.85; arm.castShadow=true; arm.visible=false; g.add(arm); return arm; };
   const armL=mkArm(-0.17), armR=mkArm(0.17);
   g.userData={legL, legR, walkPhase:0, _rod:rod, _carryBox:carry, _carryBody:body, _carryArms:[armL,armR], _rodHome:rod.position.clone()};
+  g.rotation.order='YXZ';   // yaw first, then local pitch (lean back) + roll (lean side) so the fight pose composes in the angler's facing frame
   return g;
 }
 // is (x,z) over the pier deck? returns the deck Y (so you can walk out over the water), else null
@@ -7779,12 +7780,24 @@ function rodTipPos(){ const a=_angler; if(!a||!a.userData._rod) return new THREE
 function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) return;
   let tgt=1.12, ret=0.02;
   if(_castPhase==='charging'){ tgt=2.35; ret=0.4; }            // tilt back slowly (the meter is the easy part)
-  else if(_castPhase==='throwing'){ tgt=0.15; ret=1e-5; }      // snap forward
+  else if(_castPhase==='throwing'){ tgt=0.12; ret=0.0008; }    // whip forward fast (was instant) so the bobber slings off the tip in one motion
   else if(_castPhase==='cast'||_castPhase==='bite'){ tgt=0.95; ret=0.06; }
-  else if(_castPhase==='hooked'){ tgt=0.62-_hookTension*0.28+Math.sin(performance.now()*0.02)*0.05; ret=0.05; }
+  else if(_castPhase==='hooked'){ tgt=0.55-_hookTension*0.32+Math.sin(performance.now()*0.02)*0.05; ret=0.05; }   // pulls up/back harder as the fish loads the rod
   else if(_castPhase==='landing'){ tgt=0.32; ret=0.05; }
-  rod.rotation.x = lerp(rod.rotation.x, tgt, 1-Math.pow(ret,dt)); }
-function endCatch(msg,col){ if(msg) toast(msg,col||'var(--neon2)'); DBG.log('FISHEND '+(msg||'')); _biteFish=null; _castPhase='ready'; hideBobber(); _hookTension=0; _landProgress=0; _idleHookT=0; }
+  rod.rotation.x = lerp(rod.rotation.x, tgt, 1-Math.pow(ret,dt));
+  // FIGHT POSE: the angler leans back + the pole tilts up/back and whips side-to-side while a fish is on; relaxes out otherwise
+  const now=performance.now(), fighting=_castPhase==='hooked';
+  if(_angler){
+    const leanX = fighting ? -(0.10+_hookTension*0.34) : 0;                                   // lean back, harder under load
+    const swayZ = fighting ? (Math.sin(now*0.005)*0.05 + (_thrashT>0?Math.sin(now*0.05)*_thrashT*0.6:0)) : 0;   // body sways + jerks with the thrash
+    _angler.rotation.x = lerp(_angler.rotation.x, leanX, 1-Math.pow(0.03,dt));
+    _angler.rotation.z = lerp(_angler.rotation.z, swayZ, 1-Math.pow(0.03,dt));
+  }
+  if(fighting){ const rodZ = Math.sin(now*0.006)*0.14 + (_thrashT>0?Math.sin(now*0.04)*_thrashT*0.9:0); rod.rotation.z = lerp(rod.rotation.z, rodZ, 1-Math.pow(0.03,dt)); }   // pole whips left/right with the fight
+}
+function endCatch(msg,col){ if(msg) toast(msg,col||'var(--neon2)'); DBG.log('FISHEND '+(msg||'')); _biteFish=null; _castPhase='ready'; hideBobber(); _hookTension=0; _landProgress=0; _idleHookT=0;
+  if(_angler&&_angler.userData._rod) _angler.userData._rod.rotation.z=0;   // drop the fight whip on the pole (the angler's lean eases back to 0 via animateRod)
+}
 function updateCast(dt,inp){
   const cb=!!inp.cast, cbEdge=cb&&!_castBtnPrev; _castBtnPrev=cb;          // X / E / click — hold to charge, release to cast, tap to set the hook
   const rb=!!inp.reel;                                                     // A / Space — hold to reel during the fight
@@ -7823,9 +7836,10 @@ function updateCast(dt,inp){
     }
     return;
   }
-  if(_castPhase==='throwing'){                                   // the bobber arcs from the rod tip out to the water
-    _throwT+=dt; const f=clamp(_throwT/0.4,0,1);
-    if(_bobber && _throwFrom && _throwTo){ _bobber.position.lerpVectors(_throwFrom,_throwTo,f); _bobber.position.y+=Math.sin(f*Math.PI)*1.4; _bobber.visible=true; }
+  if(_castPhase==='throwing'){                                   // the bobber stays under the whipping rod tip, then slings out — one smooth motion
+    _throwT+=dt; const f=clamp(_throwT/0.42,0,1);
+    if(_bobber && _throwTo){ const tip=rodTipPos(), e=f*f;       // hang under the tip early (as it cocks forward), accelerate out to the water
+      _bobber.position.set(lerp(tip.x,_throwTo.x,e), lerp(tip.y-0.35,_throwTo.y,e)+Math.sin(f*Math.PI)*1.2, lerp(tip.z,_throwTo.z,e)); _bobber.visible=true; }
     if(f>=1 && _throwTo){ const lx=_throwTo.x, lz=_throwTo.z; placeBobber(lx,lz); spawnWaterRing(lx,lz);   // splashdown ripple
       _castPhase='cast'; _biteApproach=0; _biteWaitT=0; _biteFish=null;
       let bd=1e9; for(const fsh of _fishes){ if(!fsh.userData.alive) continue; const dd=(fsh.position.x-lx)**2+(fsh.position.z-lz)**2; if(dd<bd && dd<34*34){ bd=dd; _biteFish=fsh; } }
