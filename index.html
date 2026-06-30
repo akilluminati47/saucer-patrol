@@ -3691,7 +3691,7 @@ const Humvee=(()=>{ const p=buildHumveeMesh(); p.group.visible=false; scene.add(
 /* ---- progression + persistence (high-score level, enabled biomes, per-biome scaling) ---- */
 let biomeSeen={};                        // idx -> times cleared (drives per-biome size/object scaling)
 let enabledBiomes=BIOMES.map((_,i)=>i);  // which biomes appear in the rotation (toggled in the Levels menu)
-let enabledModes={saucer:true, fbi:true};// which phases play each biome (never both off)
+let enabledModes={saucer:true, fbi:true, fisherman:false};// which phases play each biome. saucer/fbi are the abduction pair; fisherman is mutually exclusive with both (never all off)
 let enabledTimes={day:true, sunset:true, night:true};  // which times of day are available in replay
 let _forceWeather=null;
 let highScoreLevel=1;
@@ -3714,7 +3714,7 @@ function loadGame(){ try{ const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'nu
   if(s.settings && typeof s.settings==='object') _savedSettings=s.settings;   // applied by centerSettings()
   if(typeof s.highScoreLevel==='number') highScoreLevel=Math.max(1,s.highScoreLevel|0);
   if(Array.isArray(s.enabledBiomes)&&s.enabledBiomes.length) enabledBiomes=s.enabledBiomes.filter(i=>i>=0&&i<BIOMES.length);
-  if(s.enabledModes && (s.enabledModes.saucer||s.enabledModes.fbi)) enabledModes={saucer:!!s.enabledModes.saucer, fbi:!!s.enabledModes.fbi};
+  if(s.enabledModes && (s.enabledModes.saucer||s.enabledModes.fbi||s.enabledModes.fisherman)) enabledModes={saucer:!!s.enabledModes.saucer, fbi:!!s.enabledModes.fbi, fisherman:!!s.enabledModes.fisherman};
   if(s.enabledTimes && typeof s.enabledTimes==='object') enabledTimes=s.enabledTimes;
   if(s.biomeSeen&&typeof s.biomeSeen==='object') biomeSeen=s.biomeSeen;
   if(typeof s.weatherCycleIdx==='number') weatherCycleIdx=s.weatherCycleIdx;
@@ -4466,7 +4466,7 @@ const Input=(()=>{
 /* ------------------------------------------------------------------ *
  *  GAME STATE
  * ------------------------------------------------------------------ */
-const ST={MENU:'menu',TRANSITION:'transition',PLAY:'play',PAUSE:'pause',CLEAR:'clear',FLYNEXT:'flynext',DEFENSE:'defense',FADE:'fade'};
+const ST={MENU:'menu',TRANSITION:'transition',PLAY:'play',PAUSE:'pause',CLEAR:'clear',FLYNEXT:'flynext',DEFENSE:'defense',FADE:'fade',FISHING:'fishing'};
 let state=ST.MENU;
 let camMode=0;       // 0 cockpit ... 1 thirdperson
 let camTarget=0;
@@ -7237,6 +7237,19 @@ addEventListener('keydown',e=>{ if(!gateDone && !e.repeat){
 } }, true);
 
 
+// FISHERMAN mode entry — fishing owns the run, so no saucer flight and no FBI counter-strike.
+// Pass 1 is the safe foundation: it builds the real biome and holds a calm overview while the
+// on-foot walk, Bait & Tackle shop, and casting minigame land in the following passes.
+let _wasFishing=false;
+function startFishing(){
+  $('#hud').style.display='none'; $('#fbiHud').style.display='none'; $('#crosshair').style.display='none';
+  $('#vignette').style.display='block';
+  Saucer.group.visible=false;                          // no saucer in the fishing grounds (restored on exit to menu)
+  state=ST.FISHING; camMode=0; setCamTarget(0); _wasFishing=false;
+  Audio.beamOn(false); Audio.setAmbientActive(true);
+  last=performance.now()/1000;
+  toast('🎣 Fishing grounds — walking, casting & the Bait & Tackle shop arrive next update','var(--neon2)');
+}
 function startGame(){
   Audio.init(); Audio.resume(); Audio.sfx.launch();
   $('#menu').classList.add('hidden');
@@ -7253,7 +7266,8 @@ function startGame(){
         $('#hud').style.display='block'; $('#vignette').style.display='block';
         Saucer.group.position.set(_saucerSpot.x,16,_saucerSpot.z); vel.set(0,0,0);
         combo=0; score=0; $('#scoreVal').textContent='0';
-        if(enabledModes.saucer){ state=ST.TRANSITION; camMode=0; setCamTarget(0); _transT=0; fade(0,1300); toast('LAUNCH! Find the glowing targets 🛸','var(--neon)'); }
+        if(enabledModes.fisherman){ startFishing(); }
+        else if(enabledModes.saucer){ state=ST.TRANSITION; camMode=0; setCamTarget(0); _transT=0; fade(0,1300); toast('LAUNCH! Find the glowing targets 🛸','var(--neon)'); }
         else { startDefense(); }   // FBI-only: jump straight into the counter-strike
       }, 220);
     }, 60);
@@ -7265,6 +7279,7 @@ $('#startBtn').onclick=startGame;
 $('#resumeGameBtn').onclick=()=>{ Audio.sfx.ui();
   $('#menu').classList.add('hidden');
   swapControls(false);
+  if(_wasFishing){ startFishing(); return; }   // resume the fishing grounds (not saucer flight)
   if(_wasDefense){
     // resume to FBI defense mode — fade to black 1200ms → wait 800ms → fade in 1000ms to humvee view
     Saucer.cockpitShell.visible=false; Saucer.holo.visible=false;
@@ -7293,7 +7308,8 @@ $('#restartBtn').onclick=()=>{ Audio.sfx.ui(); Audio.sfx.launch();
         $('#hud').style.display='block'; $('#vignette').style.display='block';
         Saucer.group.position.set(_saucerSpot.x,16,_saucerSpot.z); vel.set(0,0,0);
         combo=0; score=0; $('#scoreVal').textContent='0';
-        if(enabledModes.saucer){ state=ST.TRANSITION; camMode=0; setCamTarget(0); _transT=0; fade(0,1300); toast('RESTARTING '+BIOMES[curBiomeIdx].key+'! 🛸','var(--warn)'); }
+        if(enabledModes.fisherman){ startFishing(); }
+        else if(enabledModes.saucer){ state=ST.TRANSITION; camMode=0; setCamTarget(0); _transT=0; fade(0,1300); toast('RESTARTING '+BIOMES[curBiomeIdx].key+'! 🛸','var(--warn)'); }
         else { startDefense(); }
       }, 220);
     }, 60);
@@ -7308,6 +7324,7 @@ function togglePause(instant){
   clearTimeout(_pauseFadeT);   // kill any pending fade callback so a fast re-toggle can't re-open the menu after we've left it
   if(state===ST.PLAY){ state=ST.PAUSE; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED';
     Audio.beamOn(false); $('#beamHint').style.opacity='0'; setCamTarget(0); markSaveDirty(); }
+  else if(state===ST.FISHING){ state=ST.PAUSE; _wasFishing=true; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED'; setCamTarget(0); markSaveDirty(); }
   else if(state===ST.DEFENSE){ state=ST.PAUSE; _wasDefense=true; $('#pauseTitle').textContent='PAUSED';
     // fade to black 1200ms → wait 800ms pitch black → fade in 1000ms + show humvee controls menu
     swapControls(true); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true);
@@ -7324,6 +7341,7 @@ function togglePause(instant){
     fade(1,1200); _pauseFadeT=setTimeout(()=>{ if(state===ST.DEFENSE){ fade(0,1000); setCamTarget(1); } }, 2000);
     showCursor(false);
     try{ const pl=renderer.domElement.requestPointerLock&&renderer.domElement.requestPointerLock(); if(pl&&pl.catch)pl.catch(()=>{}); }catch(e){} }
+    else if(_wasFishing){ state=ST.FISHING; _wasFishing=false; $('#pause').classList.add('hidden'); last=performance.now()/1000; setCamTarget(0); }
     else { state=ST.PLAY; $('#pause').classList.add('hidden'); last=performance.now()/1000; setCamTarget(1); } }
 }
 // auto-pause whenever the window/tab loses focus (only from an active gameplay state; resume stays manual)
@@ -7348,6 +7366,7 @@ $('#toMenuBtn').onclick=()=>{ Audio.sfx.ui();
   if(_settingsFromMenu){ closeSettingsToMenu(); return; }
   $('#pause').classList.add('hidden');
   const wasPlaying = state===ST.PAUSE;
+  Saucer.group.visible=true;                                  // fishing mode hid it; the menu hologram needs it back
   state=ST.MENU; setCamTarget(0); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true); $('#hud').style.display='none'; $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#vignette').style.display='none';
   $('#menu').classList.remove('hidden'); swapControls(_wasDefense); Audio.beamOn(false);
   if(wasPlaying){
@@ -7397,16 +7416,22 @@ function buildBiomeChips(){
 }
 function buildModeChips(){
   const wrap=$('#modeChips'); wrap.innerHTML='';
-  [['saucer','SAUCER'],['fbi','FBI']].forEach(([key,label])=>{
+  const inProgress = ()=> $('#resumeGameBtn').style.display!=='none' || state===ST.PAUSE;
+  [['saucer','SAUCER'],['fbi','FBI'],['fisherman','🎣 FISHERMAN']].forEach(([key,label])=>{
     const c=document.createElement('div'); c.className='chip'+(enabledModes[key]?'':' off'); c.textContent=label;
+    if(key==='fisherman') c.style.gridColumn='1 / -1';   // full-width row below the SAUCER/FBI pair — it's the distinct alternative
     c.onclick=()=>{ Audio.sfx.ui();
-      if(enabledModes[key]){
-        if(!(enabledModes.saucer&&enabledModes.fbi)) return;   // never disable the last one
-        const inProgress = $('#resumeGameBtn').style.display!=='none' || state===ST.PAUSE;
-        if(inProgress && key===(_wasDefense?'fbi':'saucer')){ toast('Finish or exit the current run to disable its mode','var(--warn)'); return; }   // don't desync the resume
+      if(inProgress()){ toast('Finish or exit the current run to switch modes','var(--warn)'); return; }   // mode swaps mid-run would desync the resume
+      if(key==='fisherman'){
+        if(enabledModes.fisherman){ enabledModes.fisherman=false; enabledModes.saucer=true; enabledModes.fbi=true; }   // off → back to the standard saucer+FBI pair
+        else { enabledModes.fisherman=true; enabledModes.saucer=false; enabledModes.fbi=false; }                       // on → fishing owns the run; the abduction pair switches off
+      } else if(enabledModes.fisherman){                 // picking an abduction mode while fishing → leave fishing, this one only
+        enabledModes.fisherman=false; enabledModes.saucer=false; enabledModes.fbi=false; enabledModes[key]=true;
+      } else if(enabledModes[key]){
+        if(!(enabledModes.saucer&&enabledModes.fbi)) return;   // never disable the last abduction mode
         enabledModes[key]=false;
       } else enabledModes[key]=true;
-      c.classList.toggle('off', !enabledModes[key]); markSaveDirty();
+      buildModeChips(); markSaveDirty();                 // exclusivity flips several chips at once → rebuild the row
     };
     wrap.appendChild(c);
   });
@@ -7515,7 +7540,8 @@ function startAtLevel(lvl){
         $('#hud').style.display='block'; $('#vignette').style.display='block';
         Saucer.group.position.set(_saucerSpot.x,16,_saucerSpot.z); vel.set(0,0,0);
         combo=0; score=0; $('#scoreVal').textContent='0';
-        if(enabledModes.saucer){ state=ST.TRANSITION; camMode=0; setCamTarget(0); _transT=0; fade(0,1300); toast('REPLAY · LEVEL '+lvl+' · '+BIOMES[first].key,'var(--warn)'); }
+        if(enabledModes.fisherman){ startFishing(); }
+        else if(enabledModes.saucer){ state=ST.TRANSITION; camMode=0; setCamTarget(0); _transT=0; fade(0,1300); toast('REPLAY · LEVEL '+lvl+' · '+BIOMES[first].key,'var(--warn)'); }
         else { startDefense(); }
       },220);
     },60);
