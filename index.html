@@ -4201,14 +4201,15 @@ function genBiome(idx){
       let occupied=false;
       for(const t of targets){ if(Math.hypot(t.position.x-isl.x,t.position.z-isl.z)<isl.r*0.4){ occupied=true; break; } }
       if(occupied) continue;
-      // place 0-1 palm trees near island center (halved for perf)
-      for(let p=0;p<randInt(0,1);p++){
-        const a=rand(0,TAU), d=rand(0,isl.r*0.25), px=isl.x+Math.cos(a)*d, pz=isl.z+Math.sin(a)*d;
-        if(!onLand(px,pz)) continue;
-        const ph=heightAt(px,pz); const pg=new THREE.Group();
-        const tr=new THREE.Mesh(new THREE.CylinderGeometry(0.112,0.16,3.2,7),mat('#9a7a4a'));tr.position.y=1.6;tr.castShadow=true;pg.add(tr);
-        const tp=buildPalmCrown();tp.position.y=3.2;pg.add(tp);
-        pg.position.set(px,ph,pz);pg.rotation.y=rand(0,TAU);pg.scale.setScalar(rand(1.07,1.73));pg.userData.folKind='palm';pg.userData.collR=0.32*pg.scale.x;scene.add(pg);decor.push(pg);
+      // place one guaranteed big palm (pyramids-scale) near island center for the sleeping man
+      { const a=rand(0,TAU), d=rand(0,isl.r*0.25), px=isl.x+Math.cos(a)*d, pz=isl.z+Math.sin(a)*d;
+        if(onLand(px,pz)){
+          const ph=heightAt(px,pz); const pg=new THREE.Group();
+          const tr=new THREE.Mesh(new THREE.CylinderGeometry(0.112,0.16,3.2,7),mat('#9a7a4a'));tr.position.y=1.6;tr.castShadow=true;pg.add(tr);
+          const tp=buildPalmCrown();tp.position.y=3.2;pg.add(tp);
+          const s=rand(1.9,2.7);
+          pg.position.set(px,ph,pz);pg.rotation.y=rand(0,TAU);pg.scale.setScalar(s);pg.userData.folKind='palm';pg.userData.collR=0.3*s;scene.add(pg);decor.push(pg);
+        }
       }
       // place 3 islanders: one sleeping under a tree, two facing the saucer
       for(let i=0;i<3;i++){
