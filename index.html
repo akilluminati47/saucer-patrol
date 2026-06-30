@@ -1417,6 +1417,8 @@ let _fishermenLeaving=false;  // flag for pack-up + walk-off sequence
 let _fishRig=[], _fishSpot=null, _fishSpawn=null, _baitShop=null, _fishWaypoint=null, _tackleBox=null;
 let _fishermanCaught=0;        // fish landed this biome → tackle box grows (capped at 10)
 let _fishOnBoat=false;         // trolling from the boat hides the shore tackle-box mechanic
+// on-foot player (pass 3): the walking angler + auto-walk + third-person camera state
+let _angler=null, _anglerYaw=0, _fishCamYaw=0, _autoWalk=false, _walkTarget=null, _anglerAtSpot=false, _fishPierDef=null;
 let _cornField=null;           // FARMLANDS: a lake-sized corn plot laid in rows parallel to a road
 const _cornBenders=[];         // corn InstancedMeshes whose tufts bend away from passing humvees {im,baseM,bx,bz,lean,ax,az}
 const _crows=[];               // crows that graze the corn + flee the saucer/beam/humvee
@@ -7252,7 +7254,8 @@ addEventListener('keydown',e=>{ if(!gateDone && !e.repeat){
 
 /* ===================== FISHERMAN world setup (pass 2) ===================== */
 function disposeFishRig(){ for(const o of _fishRig){ scene.remove(o); disposeObj(o); } _fishRig.length=0;
-  _baitShop=_fishWaypoint=_tackleBox=null; _fishSpot=null; _fishSpawn=null; }
+  _baitShop=_fishWaypoint=_tackleBox=null; _fishSpot=null; _fishSpawn=null;
+  _angler=null; _autoWalk=false; _walkTarget=null; _anglerAtSpot=false; _fishPierDef=null; }
 
 // Bait & Tackle hut: weatherboard cabin, an OPEN doorway you step into for the shop, and a big fish on the facade.
 function buildBaitTackleHut(){
@@ -7310,6 +7313,35 @@ function applyTackleBoxScale(){ if(!_tackleBox) return;
 // land a fish: bump the day's tally + grow the box (hook for the pass-4 catch minigame)
 function fishermanLandFish(){ _fishermanCaught++; _totalFishCaught++; applyTackleBoxScale(); }
 
+// the on-foot player: a simple angler with wobbling legs and a held rod (casting animates it in pass 4)
+function buildPlayerAngler(){
+  const g=new THREE.Group();
+  const skin=pick(['#ffd9a8','#f0c088','#e8b878','#caa472']), shirt='#3a7ad9', pants='#2b3550';
+  const box=(w,h,d,c,py,px=0,pz=0)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c)); m.position.set(px,py,pz); m.castShadow=true; g.add(m); return m; };
+  const cyl=(rt,rb,h,c,py,px=0,pz=0)=>{ const m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,10),mat(c)); m.position.set(px,py,pz); m.castShadow=true; g.add(m); return m; };
+  const legL=box(0.18,0.62,0.22,pants,0.31,-0.13), legR=box(0.18,0.62,0.22,pants,0.31,0.13);   // legs pivot at the hip (rotate for the walk wobble)
+  legL.geometry.translate(0,-0.31,0); legL.position.y=0.62; legR.geometry.translate(0,-0.31,0); legR.position.y=0.62;
+  cyl(0.24,0.32,0.74,shirt,0.99);                                  // torso
+  box(0.46,0.2,0.36,shirt,1.27);                                   // shoulders
+  cyl(0.06,0.06,0.16,skin,1.33);                                   // neck
+  const head=new THREE.Mesh(new THREE.SphereGeometry(0.28,12,10),mat(skin)); head.position.y=1.57; head.castShadow=true; g.add(head);
+  const hat=new THREE.Mesh(new THREE.ConeGeometry(0.33,0.2,12),mat('#1f6f4a')); hat.position.y=1.78; g.add(hat);
+  const rod=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.035,2.3,6),mat('#6a4a2a')); rod.position.set(0.24,1.18,0.55); rod.rotation.x=1.12; g.add(rod);
+  g.userData={legL, legR, walkPhase:0, _rod:rod};
+  return g;
+}
+// is (x,z) over the pier deck? returns the deck Y (so you can walk out over the water), else null
+function pierGroundY(x,z){
+  const P=_fishPierDef; if(!P) return null;
+  const rx=x-P.sx, rz=z-P.sz;
+  const along=rx*P.dx+rz*P.dz, perp=Math.abs(rx*(-P.dz)+rz*P.dx);
+  if(along<-0.2 || along>P.len+2.6) return null;
+  if(perp > (along>P.len-0.6?1.9:1.25)) return null;               // platform at the head is a touch wider
+  return P.deckY;
+}
+function onPierHead(x,z){ const P=_fishPierDef; if(!P) return false; const along=(x-P.sx)*P.dx+(z-P.sz)*P.dz; return pierGroundY(x,z)!=null && along>P.len-1.6; }
+function nearDeepWater(x,z){ for(let a=0;a<TAU;a+=TAU/8){ if(heightAt(x+Math.cos(a)*2.7,z+Math.sin(a)*2.7)<WATER_LEVEL-0.4) return true; } return false; }
+
 // build the pier + hut + waypoint + tackle box around the biome's water, and set the spawn/cast spots
 function setupFishingGrounds(){
   disposeFishRig();
@@ -7334,23 +7366,72 @@ function setupFishingGrounds(){
   }
   if(!found){ DBG.log('FISHGROUNDS no water edge'); return; }
   const len=clamp(_fishLake?_fishLake.r*0.55:13, 8, 22), ang=Math.atan2(dx,dz);
+  _fishPierDef={sx,sz,dx,dz,len,deckY:WATER_LEVEL+0.55};               // lets the player walk out over the water
   const pier=buildFishPier(sx,sz,len,ang); scene.add(pier); _fishRig.push(pier);
   const headX=sx+dx*(len+1), headZ=sz+dz*(len+1);
   _fishSpot=new THREE.Vector3(headX, WATER_LEVEL+0.55, headZ);
   const hutX=sx-dx*5.5, hutZ=sz-dz*5.5, hutY=heightAt(hutX,hutZ);
   const hut=buildBaitTackleHut(); hut.position.set(hutX,hutY-0.2,hutZ); hut.rotation.y=ang; scene.add(hut); _fishRig.push(hut); _baitShop=hut;
-  _fishSpawn=new THREE.Vector3(hutX-dx*2.6, hutY, hutZ-dz*2.6);          // a couple of steps out front of the door
+  _fishSpawn=new THREE.Vector3(hutX+dx*3.0, heightAt(hutX+dx*3.0,hutZ+dz*3.0), hutZ+dz*3.0);   // out FRONT of the door, toward the water
   const wp=buildFishWaypoint(); wp.position.set(headX, WATER_LEVEL+3.2, headZ); scene.add(wp); _fishRig.push(wp); _fishWaypoint=wp;
   const tb=buildTackleBox(); tb.position.set(headX+Math.cos(ang)*1.05, WATER_LEVEL+0.67, headZ-Math.sin(ang)*1.05); scene.add(tb); _fishRig.push(tb); _tackleBox=tb;
   applyTackleBoxScale();
+  // on-foot player: spawn by the door facing the water and AUTO-WALK out to a stand spot on the pier head
+  _angler=buildPlayerAngler(); _angler.position.copy(_fishSpawn); scene.add(_angler); _fishRig.push(_angler);
+  _anglerYaw=ang; _fishCamYaw=ang;
+  _walkTarget=new THREE.Vector3(headX-dx*1.6, WATER_LEVEL+0.55, headZ-dz*1.6);
+  _autoWalk=true; _anglerAtSpot=false;
   DBG.log('FISHGROUNDS hut('+Math.round(hutX)+','+Math.round(hutZ)+') spot('+Math.round(headX)+','+Math.round(headZ)+') pierLen='+Math.round(len)+' fish='+_fishes.length);
 }
-// pass-2 view: hover/spin the waypoint and hold a calm orbit over the fishing spot (walking arrives in pass 3)
+// pass 3: drive the on-foot angler (auto-walk to the spot, then manual WASD/stick) + a trailing third-person camera
 function updateFishing(dt,T){
   if(_fishWaypoint){ _fishWaypoint.rotation.y+=dt*1.2; _fishWaypoint.position.y=WATER_LEVEL+3.2+Math.sin(T*2)*0.25; }
-  if(_fishSpot){ const a=T*0.09;
-    camera.position.set(_fishSpot.x+Math.cos(a)*24, _fishSpot.y+13, _fishSpot.z+Math.sin(a)*24);
-    camera.lookAt(_fishSpot.x, _fishSpot.y+1.2, _fishSpot.z); }
+  if(!_angler){                                                       // no avatar (e.g. no water found) → calm overview
+    if(_fishSpot){ const a=T*0.09; camera.position.set(_fishSpot.x+Math.cos(a)*24,_fishSpot.y+13,_fishSpot.z+Math.sin(a)*24); camera.lookAt(_fishSpot.x,_fishSpot.y+1.2,_fishSpot.z); }
+    return;
+  }
+  const inp=Input.read(), speed=5.2;
+  _fishCamYaw += ((inp.camX||0) + (inp.turn||0)) * dt*2.4;            // right stick / Q-E orbit the camera
+  let moveX=0, moveZ=0, moving=false;
+  if(_autoWalk){
+    if(Math.abs(inp.mx)>0.2 || Math.abs(inp.my)>0.2){ _autoWalk=false; DBG.log('FISHWALK manual takeover @('+Math.round(_angler.position.x)+','+Math.round(_angler.position.z)+')'); }   // any input hands over to manual — never resumes
+    else if(_walkTarget){
+      const tx=_walkTarget.x-_angler.position.x, tz=_walkTarget.z-_angler.position.z, d=Math.hypot(tx,tz);
+      if(d<0.8){ _autoWalk=false; _anglerYaw=Math.atan2(_fishPierDef.dx,_fishPierDef.dz); _anglerAtSpot=true; DBG.log('FISHWALK arrived spot atSpot='+_anglerAtSpot); }
+      else { moveX=tx/d; moveZ=tz/d; moving=true; }
+    } else _autoWalk=false;
+  }
+  if(!_autoWalk && (Math.abs(inp.mx)>0.05 || Math.abs(inp.my)>0.05)){
+    const fx=Math.sin(_fishCamYaw), fz=Math.cos(_fishCamYaw), rx=Math.cos(_fishCamYaw), rz=-Math.sin(_fishCamYaw);
+    moveX=fx*(-inp.my)+rx*inp.mx; moveZ=fz*(-inp.my)+rz*inp.mx;
+    const ml=Math.hypot(moveX,moveZ)||1; moveX/=ml; moveZ/=ml; moving=true;
+  }
+  if(moving){
+    const step=speed*dt;
+    const okGround=(x,z)=> pierGroundY(x,z)!=null || heightAt(x,z)>WATER_LEVEL-0.25;   // stay on land/pier, not in deep water
+    let nx=_angler.position.x+moveX*step, nz=_angler.position.z+moveZ*step;
+    if(!okGround(nx,nz)){                                             // blocked by water → try to slide along one axis
+      if(okGround(_angler.position.x+moveX*step,_angler.position.z)) nz=_angler.position.z;
+      else if(okGround(_angler.position.x,_angler.position.z+moveZ*step)) nx=_angler.position.x;
+      else { nx=_angler.position.x; nz=_angler.position.z; }
+    }
+    _angler.position.x=clamp(nx,-WORLD*0.95,WORLD*0.95);
+    _angler.position.z=clamp(nz,-WORLD*0.95,WORLD*0.95);
+    _anglerYaw=Math.atan2(moveX,moveZ);
+    if(Math.abs(inp.camX||0)<0.1 && Math.abs(inp.turn||0)<0.1){       // camera trails toward the facing
+      let dY=_anglerYaw-_fishCamYaw; while(dY>Math.PI)dY-=TAU; while(dY<-Math.PI)dY+=TAU;
+      _fishCamYaw+=dY*(1-Math.pow(0.015,dt));
+    }
+    _angler.userData.walkPhase+=dt*9; const sw=Math.sin(_angler.userData.walkPhase)*0.55;
+    _angler.userData.legL.rotation.x=sw; _angler.userData.legR.rotation.x=-sw;
+  } else { _angler.userData.legL.rotation.x*=0.8; _angler.userData.legR.rotation.x*=0.8; }
+  const gy=pierGroundY(_angler.position.x,_angler.position.z);
+  _angler.position.y = gy!=null ? gy : heightAt(_angler.position.x,_angler.position.z);
+  _angler.rotation.y=_anglerYaw;
+  _anglerAtSpot = onPierHead(_angler.position.x,_angler.position.z) || nearDeepWater(_angler.position.x,_angler.position.z);
+  const fx=Math.sin(_fishCamYaw), fz=Math.cos(_fishCamYaw), px=_angler.position.x, py=_angler.position.y, pz=_angler.position.z;
+  camera.position.set(px-fx*7.5, py+4.4, pz-fz*7.5);
+  camera.lookAt(px, py+1.4, pz);
 }
 
 // FISHERMAN fishes only maps that actually have water — METROPOLIS (no lakes, no river) is dropped from the pool.
@@ -7375,7 +7456,7 @@ function startFishing(){
   Audio.beamOn(false); Audio.setAmbientActive(true);
   last=performance.now()/1000;
   // UPDATE NOTE — what's live this build vs. what's still coming
-  toast('🎣 UPDATE · Fishing grounds open: pier, Bait & Tackle hut & waypoint are in. Next: walk out and cast.','var(--neon2)',5200);
+  toast('🎣 UPDATE · You auto-walk to the waypoint — take over with WASD / stick to fish any water edge. Next: casting.','var(--neon2)',5200);
 }
 function startGame(){
   Audio.init(); Audio.resume(); Audio.sfx.launch();
