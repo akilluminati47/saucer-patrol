@@ -142,6 +142,18 @@
   .shopItem.owned{border-color:rgba(72,224,255,.7)}
   .shopItem.equipped{border-color:var(--neon);box-shadow:0 0 0 2px var(--neon),0 0 20px rgba(124,255,178,.7);color:var(--neon)}
   .shopItem.locked{opacity:.5;cursor:not-allowed}
+  .shopItem.focused{outline:3px solid var(--neon2);outline-offset:3px;transform:translateY(-3px);box-shadow:0 0 24px rgba(72,224,255,.8);opacity:1}
+  /* controller face-button badges (Xbox colours): A = green, B = red */
+  .gpbtn{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;
+    font:900 13px/1 "JetBrains Mono","Courier New",monospace;color:#fff;vertical-align:-5px;margin:0 3px;
+    border:1.5px solid rgba(255,255,255,.85);text-shadow:0 1px 1px rgba(0,0,0,.55)}
+  .gpbtn.a{background:radial-gradient(circle at 38% 32%,#7fe05a,#3f9a23);box-shadow:0 0 9px rgba(95,200,60,.85)}
+  .gpbtn.b{background:radial-gradient(circle at 38% 32%,#ff5a5e,#c4282c);box-shadow:0 0 9px rgba(224,58,62,.85)}
+  /* PlayStation face buttons: ✕ Cross (blue) = confirm, ◯ Circle (red) = back */
+  .gpbtn.cross{background:radial-gradient(circle at 38% 32%,#5b8cff,#2348cf);box-shadow:0 0 9px rgba(70,120,255,.85)}
+  .gpbtn.circle{background:radial-gradient(circle at 38% 32%,#ff7a8d,#d11f4e);box-shadow:0 0 9px rgba(230,40,90,.85)}
+  /* Nintendo Switch: dark Pro-Controller body with a Switch-red glow (A = confirm, B = back) */
+  .gpbtn.sw{background:radial-gradient(circle at 38% 32%,#4a4f57,#23262b);box-shadow:0 0 9px rgba(230,0,18,.8);border-color:rgba(230,0,18,.85)}
   /* FBI defense: center square crosshair + HUD */
   #crosshair{position:absolute;left:50%;top:50%;width:34px;height:34px;transform:translate(-50%,-50%);
     z-index:6;pointer-events:none;display:none;
@@ -552,7 +564,7 @@
     <h2 class="glow" style="letter-spacing:3px">COSMETICS</h2>
     <div style="margin:6px 0 14px;font-size:15px">🧬 DNA points: <b id="shopDNA" style="color:var(--warn)">0</b></div>
     <div id="shopItems" class="biomeChips" style="grid-template-columns:repeat(4,1fr);gap:10px"></div>
-    <div style="margin-top:12px;font-size:11px;opacity:.6">tap to buy · tap an owned item to equip / unequip</div>
+    <div id="shopHint" style="margin-top:14px;font-size:13px;opacity:.92">Click to buy · click an owned item to equip / unequip</div>
     <div class="row"><button class="btn alt" id="shopBackBtn">BACK</button></div>
   </div>
 </div>
@@ -4394,7 +4406,8 @@ const Particles=(()=>{
 const Input=(()=>{
   const keys={};
   addEventListener('keydown',e=>{ keys[e.code]=true;
-    if(gateDone && (e.code==='Escape'||(e.code==='Enter'&&(state===ST.PLAY||state===ST.DEFENSE)))){ e.preventDefault(); togglePause(); }
+    if(gateDone && e.code==='Escape' && !$('#shop').classList.contains('hidden')){ e.preventDefault(); closeShop(); }   // Esc backs out of the shop first
+    else if(gateDone && (e.code==='Escape'||(e.code==='Enter'&&(state===ST.PLAY||state===ST.DEFENSE)))){ e.preventDefault(); togglePause(); }
     if(gateDone && e.code==='Tab'){ e.preventDefault(); toggleDebug(); }
     if(state===ST.DEFENSE){ return; }   // let defense mode eat the key so no fly controls leak
     if(['Space','KeyW','KeyA','KeyS','KeyD','KeyR','KeyF'].includes(e.code)) e.preventDefault();
@@ -7433,7 +7446,26 @@ function shopClick(c){
   } else { equipCosmetic(c,true); Audio.sfx.ui(); }
   saveGame(); applyCosmetics(); buildShop();
 }
-function openShop(){ Audio.sfx.ui(); $('#clear').classList.add('hidden'); buildShop(); $('#shop').classList.remove('hidden'); }
+// input-aware buy/equip prompt: Click on desktop · Tap on touch · brand-correct face buttons on a controller
+// (Xbox Ⓐ/Ⓑ · PlayStation ✕/◯ · Switch A/B) — live-switches with the active device
+function updateShopHint(){
+  const h=$('#shopHint'); if(!h) return;
+  const brand = usingPad ? padBrand() : '';
+  const mode = _isTouchDevice ? 'touch' : (usingPad ? 'pad:'+brand : 'pc');
+  if(h._mode===mode) return; h._mode=mode;
+  if(mode==='touch'){ h.innerHTML='Tap to buy · tap an owned item to equip / unequip'; return; }
+  if(mode==='pc'){ h.innerHTML='Click to buy · click an owned item to equip / unequip'; return; }
+  const buy  = brand==='ps'     ? '<span class="gpbtn cross">✕</span>'
+             : brand==='switch' ? '<span class="gpbtn sw">A</span>'
+             :                     '<span class="gpbtn a">A</span>';
+  const back = brand==='ps'     ? '<span class="gpbtn circle">○</span>'
+             : brand==='switch' ? '<span class="gpbtn sw">B</span>'
+             :                     '<span class="gpbtn b">B</span>';
+  h.innerHTML = 'D-pad / L-stick to move · '+buy+' buy / equip · '+back+' back';
+}
+function openShop(){ Audio.sfx.ui(); $('#clear').classList.add('hidden'); buildShop(); $('#shop').classList.remove('hidden');
+  if(usingPad) focusIndex=0;            // controller: highlight the first tile so D-pad/stick nav has an anchor
+  updateShopHint(); refreshFocus(); }
 function closeShop(){ Audio.sfx.ui(); $('#shop').classList.add('hidden'); $('#clear').classList.remove('hidden'); }
 $('#shopBtn').onclick=openShop;
 $('#shopBackBtn').onclick=closeShop;
@@ -7521,7 +7553,8 @@ addEventListener('mousedown',()=>{ cursorEl.classList.add('click'); setTimeout((
 addEventListener('selectstart',e=>{ const dbg=document.getElementById('dbgPanel'); if(dbg&&dbg.style.display!=='none') return; e.preventDefault(); });
 
 function currentOverlayEl(){
-  // topmost first: levels sits over pause, pause/settings sits over the menu
+  // topmost first: shop sits over clear, levels sits over pause, pause/settings sits over the menu
+  if(!$('#shop').classList.contains('hidden')) return $('#shop');
   if(!$('#levels').classList.contains('hidden')) return $('#levels');
   if(!$('#pause').classList.contains('hidden')) return $('#pause');
   if(!$('#clear').classList.contains('hidden')) return $('#clear');
@@ -7531,7 +7564,7 @@ function currentOverlayEl(){
 function refreshFocus(){
   const ov=currentOverlayEl();
   // sliders + the checkbox are focusable too, so controllers can reach every setting
-  focusList = ov ? Array.from(ov.querySelectorAll('.btn, .chip, input[type=range], input[type=checkbox]')).filter(b=>b.offsetParent!==null) : [];
+  focusList = ov ? Array.from(ov.querySelectorAll('.btn, .chip, .shopItem, input[type=range], input[type=checkbox]')).filter(b=>b.offsetParent!==null) : [];
   if(focusIndex>=focusList.length) focusIndex=0;
   focusList.forEach((b,i)=>b.classList.toggle('focused',i===focusIndex));
 }
@@ -7557,11 +7590,17 @@ function activateFocus(){ if(_gateCooldown) return; const b=focusList[focusIndex
 
 const nav={start:false,up:false,dn:false,lt:false,rt:false,a:false,b:false,sel:false,lb:false,rb:false};
 function activePad(){ const gps=navigator.getGamepads?navigator.getGamepads():[]; for(const g of gps){ if(g) return g; } return null; }
+// classify the live controller so prompts show the right face-button glyphs/colours
+function padBrand(){ const g=activePad(); const id=(g&&g.id||'').toLowerCase();
+  if(/054c|0ce6|dualshock|dualsense|sony|playstation/.test(id)) return 'ps';
+  if(/057e|nintendo|joy-?con|pro controller|switch/.test(id)) return 'switch';
+  return 'xbox'; }
 function padNav(d){ usingPad=true; showCursor(false); setHover(false); moveFocus(d); }  // controller hides the cursor
 function padAdjust(d){ usingPad=true; showCursor(false); setHover(false); adjustFocus(d); }  // left/right: tweak sliders
 function navPoll(){
   if(!gateDone){ const gg=activePad(); if(gg){ for(const bb of gg.buttons){ if(bb&&bb.pressed){ enterFromGate(); break; } } } return; }
   const ov=currentOverlayEl(); if(ov) refreshFocus();
+  if(ov===$('#shop')) updateShopHint();   // keep the buy/equip prompt matched to the live input (click / tap / Ⓐ)
   const g=activePad(); if(!g) return;
   const b=g.buttons;
   const startNow=!!(b[9]&&b[9].pressed);
@@ -7575,8 +7614,8 @@ function navPoll(){
     else if(ov===$('#clear')) $('#nextBtn').click();
   }
   nav.start=startNow;
-  const bNow=!!(b[1]&&b[1].pressed);                 // B: back out of pause, otherwise hide the alien cursor
-  if(bNow&&!nav.b){ if(state===ST.PAUSE) togglePause(); else { usingPad=true; showCursor(false); } }
+  const bNow=!!(b[1]&&b[1].pressed);                 // B: close the shop, back out of pause, else hide the alien cursor
+  if(bNow&&!nav.b){ if(!$('#shop').classList.contains('hidden')) closeShop(); else if(state===ST.PAUSE) togglePause(); else { usingPad=true; showCursor(false); } }
   nav.b=bNow;
   // Select (b[8]) — cycle camera zoom presets
   const selNow=!!(b[8]&&b[8].pressed);
