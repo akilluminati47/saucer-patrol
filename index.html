@@ -5720,7 +5720,7 @@ let _jamSpawned=false;  // crash scene persists across retries within a biome
 let fbiHits=0, fbiHitsNeeded=10, fbiTimer=0, fbiAbducted=0, fbiLoseAbduct=40, fbiAmmo=FBI_AMMO_MAX, fbiAmmoMax=FBI_AMMO_MAX, fbiReload=0, fbiCooldown=0;
 let _engRev=0;   // humvee engine sound level (held so it can rev DOWN on a defense loss/win while the rig is locked)
 let _abductT=0; let _alienLeanT=0; let _fbiIntroT=0; let _fbiBlendT=0; let _respawnAngle=0;   // >0 = the saucer is abducting your humvee between sets
-let _finalAbduct=false; let _departT=-1; const _escCamFrom=new THREE.Vector3();
+let _finalAbduct=false; let _departT=-1; const _escCamFrom=new THREE.Vector3(); let _escFromY=0;   // saucer altitude reached during the rig abduction — it departs FROM this height (no dip)
 let _spaceWasDown=false, _padFireWasDown=false, spawnAccum=0, _defenseLocked=false;
 const _hdir=new THREE.Vector3(1,0,0);
 let _hspeed=0;        // smoothed humvee ground speed (ramps, never hard-stops → no stutter)
@@ -6730,7 +6730,8 @@ function updateHumveeAbduct(dt,T){
   const s=Saucer.group, h=Humvee.group;
   s.position.x=lerp(s.position.x,h.position.x,1-Math.pow(0.05,dt));     // saucer slides over the rig
   s.position.z=lerp(s.position.z,h.position.z,1-Math.pow(0.05,dt));
-  s.position.y=lerp(s.position.y, Math.max(heightAt(s.position.x,s.position.z)+22, h.position.y+20), 1-Math.pow(0.06,dt));
+  const _hoverY=Math.max(heightAt(s.position.x,s.position.z)+30, WATER_LEVEL+30);   // FIXED target → controlled rise that never runs away out of view (was h.y+20, which chased itself upward)
+  s.position.y=lerp(s.position.y, _hoverY, 1-Math.pow(0.06,dt));
   s.rotation.z=Math.sin(T*0.7)*0.06;
   Audio.beamCharge(0.55+0.45*Math.sin(T*7));                            // warbling supercharged beam
   const e=clamp(1-_abductT/2.8,0,1);
@@ -6741,10 +6742,10 @@ function updateHumveeAbduct(dt,T){
   Beam.cone.scale.set(1,_bl,1); Beam.core.scale.set(1,_bl,1); Beam.cone.rotation.set(0,0,0); Beam.core.rotation.set(0,0,0);
   Beam.mat.opacity=0.5; Beam.core.material.opacity=0.4;
   Saucer.beamLight.intensity=5;
-  const camP=tmpV.set(h.position.x+18, s.position.y+5, h.position.z+18);   // side cinematic shot
-  camera.position.lerp(camP,1-Math.pow(0.01,dt));
-  camera.lookAt(h.position.x,(h.position.y+s.position.y)/2,h.position.z);
-  Shield.update(dt,T); updateAliens(dt); updateReturning(dt);
+  const camP=tmpV.set(s.position.x+18, s.position.y+5, s.position.z+18);   // side cinematic shot that rises with the saucer
+  camera.position.lerp(camP,1-Math.pow(0.025,dt));                        // a touch snappier so it keeps up with the rise
+  camera.lookAt(s.position.x, s.position.y, s.position.z);                // keep the camera pointing AT the saucer the whole rise (never lets it climb out of frame)
+  Shield.hit(); Shield.update(dt,T); updateAliens(dt); updateReturning(dt);   // shield ON while it absorbs the rig
   if(_abductT<=0){
     h.visible=false; Audio.alarmOn(false); Audio.beamOn(false); Audio.beamSpatial(true);
     Beam.mat.opacity=0; Beam.core.material.opacity=0; Saucer.beamLight.intensity=0;
@@ -6775,8 +6776,10 @@ function updateDeparture(dt,T){
     // GROUND-LEVEL vantage off to the side & slightly behind — we watch the getaway from the ground, camera never pops up with them
     _escCamPos.copy(s.position).addScaledVector(perp,40*_side).addScaledVector(_escDir,-24);
     _escCamPos.y=Math.max(heightAt(_escCamPos.x,_escCamPos.z), WATER_LEVEL)+4.2;
+    _escFromY=s.position.y;   // remember the abduction altitude → depart FROM here, no dip back down
   }
   _departT+=dt; const t=_departT;
+  Shield.hit(); Shield.update(dt,T);   // force-field stays lit the ENTIRE escape (it absorbed the rig with it on)
   // Phase 1 (0-2s): blend camera from abduction to departure vantage, ship wobbles from damage
   if(t<2){
     const e=easeInOutCubic(clamp(t/2,0,1));
@@ -6800,19 +6803,18 @@ function updateDeparture(dt,T){
   // Phase 3 (4-7.5s): lift and accelerate away
   if(t>=4){
     camera.position.lerp(_escCamPos,1-Math.pow(0.005,dt));
-    const maxH=Math.max(heightAt(s.position.x,s.position.z)+20, WATER_LEVEL+20);   // stay LOW & level → it zips across the map, never up out of a grounded frame
-    s.position.y=lerp(s.position.y,maxH,1-Math.pow(0.03,dt));
+    const cruiseY=Math.max(_escFromY, heightAt(s.position.x,s.position.z)+18);   // leave from the altitude it reached during the abduction — never dips back down
+    s.position.y=lerp(s.position.y,cruiseY,1-Math.pow(0.04,dt));
     const lt=t-4;
     const speed=lt>1.5?lerp(0,175,clamp((lt-1.5)/2.2,0,1)):lerp(0,8,clamp(lt/1.5,0,1));
     s.position.x+=_escDir.x*speed*dt; s.position.z+=_escDir.z*speed*dt;
-    Shield.hit(); Shield.update(dt,T);
     if(Math.random()<0.7){ const p=s.position.clone().addScaledVector(_escDir,-4).add(new THREE.Vector3(rand(-2,2),rand(-2,2),rand(-2,2))); Particles.burst(p,0x9effff,2,1,0); }
     s.rotation.x=lerp(s.rotation.x,Math.sin(T*1.1)*0.045,1-Math.pow(0.06,dt));
     s.rotation.z=lerp(s.rotation.z,Math.sin(T*0.8)*0.05,1-Math.pow(0.06,dt));
     Saucer.aliens.forEach((a,i)=>{ const h=a.userData.head; h.rotation.y=lerp(h.rotation.y,0,1-Math.pow(0.01,dt)); h.rotation.x=lerp(h.rotation.x,0,1-Math.pow(0.01,dt)); h.rotation.z=lerp(h.rotation.z,0,1-Math.pow(0.01,dt)); });
   }
-  // grounded look: track only the saucer's ground position (never its height) so the camera never tilts up to chase it skyward
-  _escLook.set(s.position.x, camera.position.y, s.position.z); camera.lookAt(_escLook);
+  // keep the camera pointing AT the saucer the whole way out (grounded vantage, tilts up to hold the high-flying ship in frame)
+  camera.lookAt(s.position);
   // transition to next biome
   if(t>7.5){ _departT=-1; _finalAbduct=false; flyToNextBiome(false); }
 }
