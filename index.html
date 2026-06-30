@@ -1426,8 +1426,9 @@ const WATER_LEVEL=0.0;
 let mtPeaks=[], lakes=[];
 let _oceanBase=0, _islands=[];
 let _riverPts=[];   // PYRAMIDS: wide shallow river waypoints
+let _fishLake=null; // FISHERMAN mode: the chosen big water body to fish (a lake; null on ocean maps where the boat owns the water)
 function regenTerrain(B){
-  mtPeaks=[]; lakes=[]; _oceanBase=0; _islands=[]; _riverPts=[];
+  mtPeaks=[]; lakes=[]; _oceanBase=0; _islands=[]; _riverPts=[]; _fishLake=null;
   const isOcean = B && B.water;
   const city = B && B.key==='METROPOLIS';
   const isPyramids = B && B.key==='PYRAMIDS';
@@ -1508,6 +1509,11 @@ function regenTerrain(B){
       const x=t*len, z=Math.sin(t*4+ang)*WORLD*0.3;
       _riverPts.push({x,z});
         }
+  }
+  // FISHERMAN mode fishes the biome's NATURAL water — remember the biggest lake as the spot to build the pier around.
+  // Waterless maps (METROPOLIS) are excluded from the rotation entirely (see pickFishingBiome); ocean maps fish from the boat.
+  if(typeof enabledModes!=='undefined' && enabledModes.fisherman && !isOcean){
+    _fishLake=lakes.reduce((a,l)=>(!a||l.r>a.r)?l:a, null);
   }
 }
 function heightAt(x,z){
@@ -4034,20 +4040,8 @@ function genBiome(idx){
   // size change) must never leave the old rig floating over the new map if defense mode left it visible.
   if(Humvee&&Humvee.group){ Humvee.group.visible=false; Humvee.group.scale.setScalar(1); Humvee.group.rotation.set(0,0,0); _abductT=0; if(_tumble){_tumble.active=false; _tumble.t=0;} }
   _totalFishCaught=0; _fishermenLeaving=false;
-  // spawn fish in water bodies proportional to lake size
-  for(const l of lakes){
-    const nFish=Math.max(2,Math.ceil(l.r/16));   // ~50% fewer fish (perf)
-    for(let i=0;i<nFish;i++){
-      let fx,fz,ok=false;
-      for(let t=0;t<5;t++){ const ang=rand(0,TAU), d=rand(0,l.r*0.7); fx=l.x+Math.cos(ang)*d; fz=l.z+Math.sin(ang)*d; if(!onLand(fx,fz)){ ok=true; break; } }
-      if(ok){ const fish=buildFish(fx,WATER_LEVEL-rand(0.3,1.8),fz); scene.add(fish); _fishes.push(fish); }
-    }
-  }
-  // fallback: if lakes exist but no fish spawned, force-spawn 3 in lake center
-  if(lakes.length>0 && _fishes.length===0){ const l=lakes[0];
-    for(let i=0;i<3;i++){ const a=rand(0,TAU), d=rand(0,l.r*0.3); const fx=l.x+Math.cos(a)*d, fz=l.z+Math.sin(a)*d; const fish=buildFish(fx,WATER_LEVEL-rand(0.3,1.5),fz); scene.add(fish); _fishes.push(fish); }
-  }
-  DBG.log('FISH lakes='+lakes.length+' n='+_fishes.length);
+  // (lake fish are spawned AFTER regenTerrain below — up here `lakes` still held the PREVIOUS biome, so the
+  //  old spawn dropped fish at stale coordinates and logged a stale lake count. Moved to fix both.)
   clearTraffic();
   _roadPts=[]; _roadPaths=[]; _spawnIdx=0; _recentSpawns.length=0; _spawnDebug.length=0; _scatterDiagDone=false;
   if(groundMesh){scene.remove(groundMesh); disposeObj(groundMesh);} if(waterMesh){scene.remove(waterMesh); disposeObj(waterMesh); waterMesh=null;}
@@ -4087,6 +4081,19 @@ function genBiome(idx){
     weatherVisited=[]; weatherCycleIdx=(weatherCycleIdx+1)%WEATHER_CYCLE.length;
   }
   regenTerrain(B);
+  // lake fish — spawn now that regenTerrain has populated `lakes` for THIS biome (was stale at the top of genBiome)
+  for(const l of lakes){
+    const nFish=Math.max(2,Math.ceil(l.r/16));   // ~50% fewer fish (perf)
+    for(let i=0;i<nFish;i++){
+      let fx,fz,ok=false;
+      for(let t=0;t<5;t++){ const ang=rand(0,TAU), d=rand(0,l.r*0.7); fx=l.x+Math.cos(ang)*d; fz=l.z+Math.sin(ang)*d; if(!onLand(fx,fz)){ ok=true; break; } }
+      if(ok){ const fish=buildFish(fx,WATER_LEVEL-rand(0.3,1.8),fz); scene.add(fish); _fishes.push(fish); }
+    }
+  }
+  if(lakes.length>0 && _fishes.length===0){ const l=lakes[0];   // fallback: force a few in the lake centre
+    for(let i=0;i<3;i++){ const a=rand(0,TAU), d=rand(0,l.r*0.3); const fx=l.x+Math.cos(a)*d, fz=l.z+Math.sin(a)*d; const fish=buildFish(fx,WATER_LEVEL-rand(0.3,1.5),fz); scene.add(fish); _fishes.push(fish); }
+  }
+  DBG.log('FISH lakes='+lakes.length+' n='+_fishes.length+(_fishLake?(' fishLake r='+Math.round(_fishLake.r)):''));
   buildBackgrounds(B, weather);   // per-biome parallax horizon silhouette + day-sky clouds
 
   // ground (height-mapped: hills, mountains, lake basins)
@@ -7237,6 +7244,15 @@ addEventListener('keydown',e=>{ if(!gateDone && !e.repeat){
 } }, true);
 
 
+// FISHERMAN fishes only maps that actually have water — METROPOLIS (no lakes, no river) is dropped from the pool.
+// Falls back to the full water set if the player happened to enable only dry biomes.
+function biomeHasWater(i){ return BIOMES[i] && BIOMES[i].key!=='METROPOLIS'; }   // every biome but the city carries a lake, river, or ocean
+function pickFishingBiome(){
+  const enabled=(enabledBiomes&&enabledBiomes.length)?enabledBiomes:BIOMES.map((_,i)=>i);
+  let pool=enabled.filter(biomeHasWater);
+  if(!pool.length) pool=BIOMES.map((_,i)=>i).filter(biomeHasWater);
+  return pick(pool);
+}
 // FISHERMAN mode entry — fishing owns the run, so no saucer flight and no FBI counter-strike.
 // Pass 1 is the safe foundation: it builds the real biome and holds a calm overview while the
 // on-foot walk, Bait & Tackle shop, and casting minigame land in the following passes.
@@ -7256,7 +7272,7 @@ function startGame(){
   $('#loading').classList.remove('hidden'); $('#loadfill').style.width='30%';
   // build the world + compile shaders behind the loading hologram so flight starts hitch-free
   level=1;                              // fresh launch starts at level 1
-  const first = enabledBiomes.includes(0)?0:(enabledBiomes[0]??0);
+  const first = enabledModes.fisherman ? pickFishingBiome() : (enabledBiomes.includes(0)?0:(enabledBiomes[0]??0));
   setTimeout(()=>{ $('#loadfill').style.width='70%';
     genBiome(first);                   // (also runs renderer.compile internally)
     warmRender();                      // upload the first biome behind the loading hologram → flight starts hitch-free
@@ -7402,9 +7418,12 @@ function clampSelLevel(){ selLevel=clamp(selLevel,1,highScoreLevel+1); $('#lvlNu
 function buildBiomeChips(){
   const wrap=$('#biomeChips'); wrap.innerHTML='';
   BIOMES.forEach((b,i)=>{
+    const dry = enabledModes.fisherman && !biomeHasWater(i);   // fishing can't use a waterless map (METROPOLIS)
     const c=document.createElement('div'); c.className='chip'+(enabledBiomes.includes(i)?'':' off');
     c.textContent=b.key; c.dataset.idx=i;
+    if(dry){ c.style.opacity='.32'; c.style.cursor='not-allowed'; c.style.textDecoration='line-through'; c.title='No water here — fishing needs a lake, river or ocean'; }
     c.onclick=()=>{ Audio.sfx.ui();
+      if(dry){ toast('No fishing in '+b.key+' — no water','var(--warn)'); return; }   // dry map is unavailable while fishing
       const on=enabledBiomes.includes(i);
       if(on){ if(enabledBiomes.length<=1) return;            // keep at least one enabled
         enabledBiomes=enabledBiomes.filter(x=>x!==i); }
@@ -7431,7 +7450,7 @@ function buildModeChips(){
         if(!(enabledModes.saucer&&enabledModes.fbi)) return;   // never disable the last abduction mode
         enabledModes[key]=false;
       } else enabledModes[key]=true;
-      buildModeChips(); markSaveDirty();                 // exclusivity flips several chips at once → rebuild the row
+      buildModeChips(); buildBiomeChips(); markSaveDirty();   // exclusivity flips several chips at once; biome row regrays METROPOLIS for fishing
     };
     wrap.appendChild(c);
   });
@@ -7531,7 +7550,7 @@ function startAtLevel(lvl){
   level=lvl;
   const timeKeys=Object.keys(enabledTimes).filter(k=>enabledTimes[k]);
   _forceWeather=timeKeys.length?pick(timeKeys):'day';
-  const first=pick(enabledBiomes);
+  const first=enabledModes.fisherman?pickFishingBiome():pick(enabledBiomes);
   setTimeout(()=>{ $('#loadfill').style.width='70%';
     genBiome(first);
     setTimeout(()=>{ $('#loadfill').style.width='100%';
