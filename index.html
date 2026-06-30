@@ -601,7 +601,7 @@
       <button class="btn ghost" id="lvlUp">▶</button>
     </div>
     <div style="margin:14px 0 6px;font-size:13px;opacity:.75">MODES — tap to toggle (never none)</div>
-    <div id="modeChips" class="biomeChips" style="grid-template-columns:1fr 1fr;max-width:280px"></div>
+    <div id="modeChips" class="biomeChips" style="grid-template-columns:repeat(3,1fr);max-width:320px"></div>
     <div style="margin:16px 0 6px;font-size:13px;opacity:.75">TIME OF DAY - tap to toggle</div>
     <div id="timeChips" class="biomeChips" style="grid-template-columns:repeat(3,1fr);max-width:310px"></div>
     <div style="margin:16px 0 6px;font-size:13px;opacity:.75">ENABLED BIOMES — tap to toggle</div>
@@ -1502,6 +1502,7 @@ const _LURE_NAME=['bare hook','nightcrawler','frog','shiner'];
 // quota (10 fish) + telepathy cutscene + creel/economy (pass 5)
 const _SPECIES_NAME=['koi','minnow','bass'];
 let _creel=[];                          // {species,size,dna} for each fish landed this biome (sold on Next, or at the hut)
+let _boxesSold=0;                       // tackle boxes sold this biome — cap 5 to push exploration; boxes 2-5 pay +20%
 let _quotaScene=false, _quotaT=0, _telBeam=null, _phoneShown=false;
 const FISH_QUOTA=10;
 // shop gear + economy (pass 6). Rods cast farther; lures set the tier (break-off + how fast fish bite). DNA is shared with the saucer shop.
@@ -1512,6 +1513,8 @@ let _fishShopOpen=false, _shopArmed=false, _hasBoat=false;
 // boat trolling (pass 7, ISLES/ocean): drive a motorboat on the limited diesel gearbox, troll with the reel stowed astern, cast from any side
 let _boat=null, _boatYaw=0, _boatSpeed=0, _boatGearN=0;
 const BOAT_TOP=15, BOAT_REV=5, BOAT_GEARS=3;   // a limited version of the 4-gear Humvee box
+// entry cutscene (telepathic fish → swoop to hut → fisherman walks out the door)
+let _fishIntro=false, _introT=0, _introFish=null, _introBeam=null, _introDoorPos=null;
 let _cornField=null;           // FARMLANDS: a lake-sized corn plot laid in rows parallel to a road
 const _cornBenders=[];         // corn InstancedMeshes whose tufts bend away from passing humvees {im,baseM,bx,bz,lean,ax,az}
 const _crows=[];               // crows that graze the corn + flee the saucer/beam/humvee
@@ -4140,7 +4143,7 @@ function genBiome(idx){
   targets.forEach(t=>{scene.remove(t); disposeObj(t);}); targets.length=0; chasers.length=0; chasersSpawned=false; _copQueue.length=0; _copSpawnT=0; _jamSpawned=false;
   disposeFoliageInst();   // free the previous biome's instanced-foliage meshes before clearing decor
   decor.forEach(d=>{scene.remove(d); disposeObj(d);}); decor.length=0; _fishes.forEach(f=>{scene.remove(f); disposeObj(f);}); _fishes.length=0;
-  disposeFishRig(); _fishermanCaught=0; _fishOnBoat=false; _creel=[];   // clear the fishing pier/hut/waypoint + reset the day's catch/creel
+  disposeFishRig(); _fishermanCaught=0; _fishOnBoat=false; _creel=[]; _boxesSold=0;   // clear the fishing rig + reset the day's catch + per-biome box cap
   TireStreaks.clear();   // wipe leftover tyre marks from the previous biome
   _townKind=null;        // walker→taxi pickup is TOWNSHIP-only; re-enabled in that biome's block below
   // enforcer-humvee encounter resets per biome
@@ -7363,7 +7366,8 @@ function disposeFishRig(){ for(const o of _fishRig){ scene.remove(o); disposeObj
   _angler=null; _autoWalk=false; _walkTarget=null; _anglerAtSpot=false; _fishPierDef=null;
   _castPhase='ready'; _bobber=null; _biteFish=null; _castPower=0; _hookTension=0; _landProgress=0; _idleHookT=0; _beamPrev=false;
   _quotaScene=false; _quotaT=0; _telBeam=null; _phoneShown=false; const ph=document.getElementById('fishPhone'); if(ph) ph.classList.remove('on');
-  _boat=null; _boatSpeed=0; _boatGearN=0; }
+  _boat=null; _boatSpeed=0; _boatGearN=0;
+  _fishIntro=false; _introFish=null; _introBeam=null; _introDoorPos=null; }
 
 // Bait & Tackle hut: weatherboard cabin, an OPEN doorway you step into for the shop, and a big fish on the facade.
 function buildBaitTackleHut(){
@@ -7490,12 +7494,15 @@ function setupFishingGrounds(){
   const wp=buildFishWaypoint(); wp.position.set(headX, WATER_LEVEL+3.2, headZ); scene.add(wp); _fishRig.push(wp); _fishWaypoint=wp;
   const tb=buildTackleBox(); tb.position.set(headX+Math.cos(ang)*1.05, WATER_LEVEL+0.67, headZ-Math.sin(ang)*1.05); scene.add(tb); _fishRig.push(tb); _tackleBox=tb;
   applyTackleBoxScale();
-  // on-foot player: spawn by the door facing the water and AUTO-WALK out to a stand spot on the pier head
-  _angler=buildPlayerAngler(); _angler.position.copy(_fishSpawn); scene.add(_angler); _fishRig.push(_angler);
+  // on-foot player: starts AT THE DOOR for the intro walk-out, then auto-walks to a stand spot on the pier head
+  _angler=buildPlayerAngler(); scene.add(_angler); _fishRig.push(_angler);
+  _introDoorPos=new THREE.Vector3(hutX+dx*1.9, heightAt(hutX+dx*1.9,hutZ+dz*1.9), hutZ+dz*1.9);
+  _angler.position.copy(_introDoorPos);
   _anglerYaw=ang; _fishCamYaw=ang;
   _walkTarget=new THREE.Vector3(headX-dx*1.6, WATER_LEVEL+0.55, headZ-dz*1.6);
-  _autoWalk=true; _anglerAtSpot=false; _shopArmed=false; _fishShopOpen=false;
+  _autoWalk=false; _anglerAtSpot=false; _shopArmed=false; _fishShopOpen=false;
   syncFishGear(); applyRodSkin();                      // reflect the equipped lure tier + rod skin on the new angler
+  startFishIntro();
   DBG.log('FISHGROUNDS hut('+Math.round(hutX)+','+Math.round(hutZ)+') spot('+Math.round(headX)+','+Math.round(headZ)+') pierLen='+Math.round(len)+' fish='+_fishes.length);
 }
 // pass 3: drive the on-foot angler (auto-walk to the spot, then manual WASD/stick) + a trailing third-person camera
@@ -7505,6 +7512,7 @@ function updateFishing(dt,T){
     if(_fishSpot){ const a=T*0.09; camera.position.set(_fishSpot.x+Math.cos(a)*24,_fishSpot.y+13,_fishSpot.z+Math.sin(a)*24); camera.lookAt(_fishSpot.x,_fishSpot.y+1.2,_fishSpot.z); }
     return;
   }
+  if(_fishIntro){ updateFishIntro(dt,T); return; }                    // entry cutscene owns the camera
   if(_boat){ updateBoat(dt,T); return; }                              // ISLES: drive + troll + cast from the boat
   if(_quotaScene){                                                    // telepathy cutscene owns input + camera until the phone menu resolves
     _quotaT+=dt;
@@ -7655,6 +7663,45 @@ function updateFishHud(){
   show('fishReel', _castPhase==='hooked');
   if(_castPhase==='hooked'){ const tb=$('#fishTensionBar'), pb=$('#fishProgBar'); if(tb)tb.style.width=(_hookTension*100).toFixed(0)+'%'; if(pb)pb.style.width=(_landProgress*100).toFixed(0)+'%'; }
 }
+/* ---- entry cutscene: telepathic fish → swoop to the Bait & Tackle hut → fisherman steps out the door ---- */
+function startFishIntro(){
+  _fishIntro=true; _introT=0;
+  const fp=_fishSpot || (_boat?_boat.position:(_angler?_angler.position:new THREE.Vector3()));
+  _introFish=buildFish(fp.x, WATER_LEVEL-0.4, fp.z); _introFish.scale.setScalar(1.15); scene.add(_introFish); _fishRig.push(_introFish);
+  _introBeam=buildTelepathyBeam(); _introBeam.position.set(fp.x, WATER_LEVEL, fp.z); scene.add(_introBeam); _fishRig.push(_introBeam);
+  $('#fishHud').style.display='none';
+}
+function endFishIntro(){
+  _fishIntro=false; $('#fishHud').style.display='block';
+  if(_introFish){ scene.remove(_introFish); disposeObj(_introFish); const i=_fishRig.indexOf(_introFish); if(i>=0)_fishRig.splice(i,1); _introFish=null; }
+  if(_introBeam){ scene.remove(_introBeam); disposeObj(_introBeam); const i=_fishRig.indexOf(_introBeam); if(i>=0)_fishRig.splice(i,1); _introBeam=null; }
+  if(!_boat) _autoWalk=true;                              // on-foot → now auto-walk out to the spot
+}
+function updateFishIntro(dt,T){
+  _introT+=dt;
+  const fp=_introFish?_introFish.position:_fishSpot, hp=_baitShop?_baitShop.position:fp;
+  if(_introBeam){ _introBeam.rotation.y+=dt*0.8; const rs=_introBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_introT*2+i)%4); }
+  if(_introFish && _introFish.userData.tailPivot){ _introFish.userData.tailPhase+=dt*4; _introFish.userData.tailPivot.rotation.y=Math.sin(_introFish.userData.tailPhase)*0.45; _introFish.position.y=WATER_LEVEL-0.35+Math.sin(T*2)*0.25; }
+  if(_introT<2.4){                                         // beat 1 — the telepathic fish
+    const a=_introT*0.6; camera.position.set(fp.x+Math.cos(a)*4, fp.y+2.1, fp.z+Math.sin(a)*4); camera.lookAt(fp.x, fp.y+0.4, fp.z);
+  } else if(_introT<4.2){                                  // beat 2 — swoop to the hut
+    const f=clamp((_introT-2.4)/1.8,0,1), e=f*f*(3-2*f);
+    camera.position.set(lerp(fp.x,hp.x,e), lerp(fp.y+2.1,hp.y+4.8,e), lerp(fp.z+4,hp.z+9,e));
+    camera.lookAt(hp.x, hp.y+2, hp.z);
+  } else if(_boat){                                        // boat → reveal the rig, then go
+    const px=_boat.position.x,py=_boat.position.y,pz=_boat.position.z;
+    camera.position.set(px-Math.sin(_boatYaw)*10, py+5.5, pz-Math.cos(_boatYaw)*10); camera.lookAt(px, py+1, pz);
+    if(_introT>5.8) endFishIntro();
+  } else {                                                 // beat 3 — the fisherman steps out of the shop
+    const f=clamp((_introT-4.2)/2.0,0,1);
+    if(_introDoorPos && _fishSpawn){ _angler.position.lerpVectors(_introDoorPos,_fishSpawn,f); _angler.position.y=heightAt(_angler.position.x,_angler.position.z);
+      _anglerYaw=Math.atan2(_fishSpawn.x-_introDoorPos.x,_fishSpawn.z-_introDoorPos.z)||_anglerYaw; _angler.rotation.y=_anglerYaw;
+      _angler.userData.walkPhase+=dt*9; const sw=Math.sin(_angler.userData.walkPhase)*0.5; if(_angler.userData.legL){ _angler.userData.legL.rotation.x=sw; _angler.userData.legR.rotation.x=-sw; } }
+    const px=_angler.position.x,py=_angler.position.y,pz=_angler.position.z;
+    camera.position.set(px-Math.sin(_anglerYaw)*7, py+4, pz-Math.cos(_anglerYaw)*7); camera.lookAt(px, py+1.4, pz);
+    if(f>=1) endFishIntro();
+  }
+}
 /* ---- pass 7: ISLES motorboat — troll on the limited diesel gearbox, cast from any side ---- */
 function buildMotorboat(){
   const g=new THREE.Group();
@@ -7687,6 +7734,7 @@ function setupBoatGrounds(){
   _angler=buildPlayerAngler(); _angler.position.set(bx,WATER_LEVEL+0.7,bz); _angler.rotation.y=ang; scene.add(_angler); _fishRig.push(_angler);
   _anglerYaw=ang; _autoWalk=false; _anglerAtSpot=true; _fishSpot=new THREE.Vector3(bx+dx*10,WATER_LEVEL,bz+dz*10);
   applyRodSkin(); syncFishGear(); applyTackleBoxScale();
+  startFishIntro();
   DBG.log('BOATGROUNDS hut('+Math.round(hutX)+','+Math.round(hutZ)+') boat('+Math.round(bx)+','+Math.round(bz)+')');
 }
 function updateBoat(dt,T){
@@ -7734,17 +7782,20 @@ function startQuotaCutscene(){
   $('#fishHud').style.display='none';
   toast('🐟📡 Quota! The catch is signalling the mothership…','var(--neon2)',2800);
 }
-function showQuotaPhone(){ const take=_creel.reduce((s,c)=>s+c.dna,0);
-  const el=$('#fishPhoneTake'); if(el) el.textContent='Creel: '+_creel.length+' fish · worth '+_dna(take)+' 🧬 DNA';
+function showQuotaPhone(){ const raw=_creel.reduce((s,c)=>s+c.dna,0), mult=_boxesSold>=1?1.2:1.0;
+  const el=$('#fishPhoneTake'); if(el) el.textContent='Caught: '+_creel.length+' · worth '+_dna(Math.round(raw*mult))+' 🧬'+(mult>1?' (×1.2)':'')+' · box '+Math.min(_boxesSold+1,5)+'/5';
   $('#fishPhone').classList.add('on'); _phoneShown=true; }
 function hideQuotaPhone(){ $('#fishPhone').classList.remove('on'); }
-function sellCreel(){ let total=0; for(const c of _creel) total+=c.dna; const n=_creel.length;
-  if(total>0){ dna+=total; saveGame(); const sd=$('#shopDNA'); if(sd) sd.textContent=_dna(dna); }
+function sellCreel(){ const n=_creel.length; if(n===0) return 0;
+  if(_boxesSold>=5){ toast('These waters are fished out — move to new waters','var(--warn)',3000); return 0; }   // store buys at most 5 boxes per biome
+  let raw=0; for(const c of _creel) raw+=c.dna;
+  const mult=_boxesSold>=1?1.2:1.0, total=Math.round(raw*mult);                                                  // boxes 2-5 pay +20%
+  dna+=total; _boxesSold++; saveGame(); const sd=$('#shopDNA'); if(sd) sd.textContent=_dna(dna);
   _creel=[]; _fishermanCaught=0; applyTackleBoxScale();
-  if(total>0) toast('Sold '+n+' fish · +'+_dna(total)+' 🧬 DNA','var(--warn)',2600);
-  DBG.log('FISHSELL n='+n+' dna+'+total+' total='+dna); return total; }
+  toast('Sold '+n+' fish · +'+_dna(total)+' 🧬'+(mult>1?' (×1.2)':'')+'  ·  box '+_boxesSold+'/5','var(--warn)',2800);
+  DBG.log('FISHSELL n='+n+' mult='+mult+' dna+'+total+' boxes='+_boxesSold+' total='+dna); return total; }
 function quotaStay(){ hideQuotaPhone(); removeTelBeam(); _quotaScene=false; _phoneShown=false; $('#fishHud').style.display='block';
-  toast('Keep fishing — sell your creel back at the Bait & Tackle hut','var(--neon2)',3200); }
+  toast('Keep fishing — sell your catch back at the Bait & Tackle hut','var(--neon2)',3200); }
 function fishingNextBiome(){ hideQuotaPhone(); sellCreel(); removeTelBeam(); _quotaScene=false; _phoneShown=false;
   const next=pickFishingBiome(); fade(1,500);
   setTimeout(()=>{ genBiome(next); setupFishingGrounds(); state=ST.FISHING; $('#fishHud').style.display='block'; fade(0,600);
@@ -7988,9 +8039,8 @@ function buildBiomeChips(){
 function buildModeChips(){
   const wrap=$('#modeChips'); wrap.innerHTML='';
   const inProgress = ()=> $('#resumeGameBtn').style.display!=='none' || state===ST.PAUSE;
-  [['saucer','SAUCER'],['fbi','FBI'],['fisherman','🎣 FISHERMAN']].forEach(([key,label])=>{
-    const c=document.createElement('div'); c.className='chip'+(enabledModes[key]?'':' off'); c.textContent=label;
-    if(key==='fisherman') c.style.gridColumn='1 / -1';   // full-width row below the SAUCER/FBI pair — it's the distinct alternative
+  [['saucer','SAUCER'],['fbi','FBI'],['fisherman','ANGLER']].forEach(([key,label])=>{
+    const c=document.createElement('div'); c.className='chip'+(enabledModes[key]?'':' off'); c.textContent=label;   // three small chips like the TIME row
     c.onclick=()=>{ Audio.sfx.ui();
       if(inProgress()){ toast('Finish or exit the current run to switch modes','var(--warn)'); return; }   // mode swaps mid-run would desync the resume
       if(key==='fisherman'){
