@@ -1509,6 +1509,9 @@ const ROD_CAT=[ {id:'basic',name:'Old Rod',price:0,range:16}, {id:'trolling',nam
 const LURE_CAT=[ {id:'nightcrawler',name:'Nightcrawler',price:15,pack:5,tier:1}, {id:'frog',name:'Frog',price:50,pack:4,tier:2}, {id:'shiner',name:'Shiner ✦',price:650,pack:1,tier:3,once:true} ];
 let _fishGear={ rod:'basic', rods:{basic:true}, lure:'nightcrawler', lures:{nightcrawler:6,frog:0,shiner:0} };
 let _fishShopOpen=false, _shopArmed=false, _hasBoat=false;
+// boat trolling (pass 7, ISLES/ocean): drive a motorboat on the limited diesel gearbox, troll with the reel stowed astern, cast from any side
+let _boat=null, _boatYaw=0, _boatSpeed=0, _boatGearN=0;
+const BOAT_TOP=15, BOAT_REV=5, BOAT_GEARS=3;   // a limited version of the 4-gear Humvee box
 let _cornField=null;           // FARMLANDS: a lake-sized corn plot laid in rows parallel to a road
 const _cornBenders=[];         // corn InstancedMeshes whose tufts bend away from passing humvees {im,baseM,bx,bz,lean,ax,az}
 const _crows=[];               // crows that graze the corn + flee the saucer/beam/humvee
@@ -7359,7 +7362,8 @@ function disposeFishRig(){ for(const o of _fishRig){ scene.remove(o); disposeObj
   _baitShop=_fishWaypoint=_tackleBox=null; _fishSpot=null; _fishSpawn=null;
   _angler=null; _autoWalk=false; _walkTarget=null; _anglerAtSpot=false; _fishPierDef=null;
   _castPhase='ready'; _bobber=null; _biteFish=null; _castPower=0; _hookTension=0; _landProgress=0; _idleHookT=0; _beamPrev=false;
-  _quotaScene=false; _quotaT=0; _telBeam=null; _phoneShown=false; const ph=document.getElementById('fishPhone'); if(ph) ph.classList.remove('on'); }
+  _quotaScene=false; _quotaT=0; _telBeam=null; _phoneShown=false; const ph=document.getElementById('fishPhone'); if(ph) ph.classList.remove('on');
+  _boat=null; _boatSpeed=0; _boatGearN=0; }
 
 // Bait & Tackle hut: weatherboard cabin, an OPEN doorway you step into for the shop, and a big fish on the facade.
 function buildBaitTackleHut(){
@@ -7454,6 +7458,7 @@ function nearDeepWater(x,z){ for(let a=0;a<TAU;a+=TAU/8){ if(heightAt(x+Math.cos
 // build the pier + hut + waypoint + tackle box around the biome's water, and set the spawn/cast spots
 function setupFishingGrounds(){
   disposeFishRig();
+  if(BIOMES[curBiomeIdx] && BIOMES[curBiomeIdx].water){ setupBoatGrounds(); return; }   // ISLES/ocean → fish from the boat
   let sx,sz,dx,dz,found=false;
   if(_fishLake){                                   // march out from the lake centre to a clean shore, road-free
     const lx=_fishLake.x, lz=_fishLake.z, r=_fishLake.r;
@@ -7500,6 +7505,7 @@ function updateFishing(dt,T){
     if(_fishSpot){ const a=T*0.09; camera.position.set(_fishSpot.x+Math.cos(a)*24,_fishSpot.y+13,_fishSpot.z+Math.sin(a)*24); camera.lookAt(_fishSpot.x,_fishSpot.y+1.2,_fishSpot.z); }
     return;
   }
+  if(_boat){ updateBoat(dt,T); return; }                              // ISLES: drive + troll + cast from the boat
   if(_quotaScene){                                                    // telepathy cutscene owns input + camera until the phone menu resolves
     _quotaT+=dt;
     if(_telBeam){ _telBeam.rotation.y+=dt*0.7; const rs=_telBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_quotaT*2+i)%4); }
@@ -7649,6 +7655,71 @@ function updateFishHud(){
   show('fishReel', _castPhase==='hooked');
   if(_castPhase==='hooked'){ const tb=$('#fishTensionBar'), pb=$('#fishProgBar'); if(tb)tb.style.width=(_hookTension*100).toFixed(0)+'%'; if(pb)pb.style.width=(_landProgress*100).toFixed(0)+'%'; }
 }
+/* ---- pass 7: ISLES motorboat — troll on the limited diesel gearbox, cast from any side ---- */
+function buildMotorboat(){
+  const g=new THREE.Group();
+  const M=(w,h,d,c,y,x=0,z=0)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c)); m.position.set(x,y,z); m.castShadow=true; g.add(m); return m; };
+  M(1.9,0.55,4.4,'#c2402a',0.32);                          // hull
+  M(1.55,0.28,3.7,'#e8d0a0',0.6);                          // deck
+  M(1.25,0.7,0.9,'#33414f',1.0,0,-0.9);                    // console
+  M(0.5,0.7,0.5,'#1a1a1a',0.5,0,-2.25);                    // outboard motor (stern)
+  const holder=M(0.16,0.5,0.16,'#222',0.85,0.55,-1.9);     // rod holder
+  const rod=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.045,2.8,6),mat('#6a4a2a')); rod.position.set(0.55,1.4,-2.2); rod.rotation.x=-0.55; rod.castShadow=true; g.add(rod);  // reel stowed astern = trolling
+  g.userData={rod,holder}; return g;
+}
+function setupBoatGrounds(){
+  // an island shore with open water ahead → hut on the land side, boat moored on the water side
+  let sx,sz,dx,dz,found=false;
+  for(let i=0;i<500 && !found;i++){
+    const x=rand(-WORLD*0.6,WORLD*0.6), z=rand(-WORLD*0.6,WORLD*0.6), h=heightAt(x,z);
+    if(h<=WATER_LEVEL+0.3 || h>WATER_LEVEL+4) continue;
+    const a=rand(0,TAU), ux=Math.cos(a), uz=Math.sin(a); let okW=true;
+    for(let t=4;t<28;t+=3){ if(heightAt(x+ux*t,z+uz*t)>WATER_LEVEL-0.5){ okW=false; break; } }
+    if(okW){ sx=x; sz=z; dx=ux; dz=uz; found=true; }
+  }
+  if(!found){ sx=0; sz=-WORLD*0.4; dx=0; dz=1; }            // fallback: open water near a map edge
+  const ang=Math.atan2(dx,dz);
+  const hutX=sx-dx*4, hutZ=sz-dz*4, hutY=heightAt(hutX,hutZ);
+  const hut=buildBaitTackleHut(); hut.position.set(hutX,Math.max(hutY,WATER_LEVEL)-0.2,hutZ); hut.rotation.y=ang; scene.add(hut); _fishRig.push(hut); _baitShop=hut;
+  const bx=sx+dx*5, bz=sz+dz*5;
+  _boat=buildMotorboat(); _boat.position.set(bx,WATER_LEVEL+0.15,bz); _boatYaw=ang; _boat.rotation.y=ang; scene.add(_boat); _fishRig.push(_boat);
+  _boatSpeed=0; _boatGearN=0; _fishOnBoat=true; _fishCamYaw=ang; _shopArmed=false;
+  _angler=buildPlayerAngler(); _angler.position.set(bx,WATER_LEVEL+0.7,bz); _angler.rotation.y=ang; scene.add(_angler); _fishRig.push(_angler);
+  _anglerYaw=ang; _autoWalk=false; _anglerAtSpot=true; _fishSpot=new THREE.Vector3(bx+dx*10,WATER_LEVEL,bz+dz*10);
+  applyRodSkin(); syncFishGear(); applyTackleBoxScale();
+  DBG.log('BOATGROUNDS hut('+Math.round(hutX)+','+Math.round(hutZ)+') boat('+Math.round(bx)+','+Math.round(bz)+')');
+}
+function updateBoat(dt,T){
+  // telepathy cutscene / shop hold reuse the angler position (which we keep glued to the boat)
+  if(_quotaScene){ _quotaT+=dt; if(_telBeam){ _telBeam.position.set(_boat.position.x,_boat.position.y,_boat.position.z); _telBeam.rotation.y+=dt*0.7; const rs=_telBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_quotaT*2+i)%4); }
+    const a=_boatYaw+0.6; camera.position.set(_boat.position.x-Math.sin(a)*6,_boat.position.y+3.4,_boat.position.z-Math.cos(a)*6); camera.lookAt(_boat.position.x,_boat.position.y+2,_boat.position.z);
+    if(_quotaT>2.6 && !_phoneShown) showQuotaPhone(); return; }
+  if(_fishShopOpen){ const fx=Math.sin(_fishCamYaw),fz=Math.cos(_fishCamYaw); camera.position.set(_boat.position.x-fx*10,_boat.position.y+5.5,_boat.position.z-fz*10); camera.lookAt(_boat.position.x,_boat.position.y+1,_boat.position.z); return; }
+  const inp=Input.read(), driving=_castPhase==='ready';
+  if(driving){
+    _boatYaw += -inp.mx*dt*1.0*clamp(0.3+Math.abs(_boatSpeed)/BOAT_TOP,0.3,1);     // steering bites more with way on
+    const target = inp.my<-0.1?BOAT_TOP : inp.my>0.1?-BOAT_REV : 0;
+    _boatSpeed = lerp(_boatSpeed,target,1-Math.pow(0.25,dt));
+    const hx=Math.sin(_boatYaw), hz=Math.cos(_boatYaw), nx=_boat.position.x+hx*_boatSpeed*dt, nz=_boat.position.z+hz*_boatSpeed*dt;
+    if(heightAt(nx,nz)<WATER_LEVEL-0.3){ _boat.position.x=clamp(nx,-WORLD*0.95,WORLD*0.95); _boat.position.z=clamp(nz,-WORLD*0.95,WORLD*0.95); }
+    else _boatSpeed*=0.25;                                                          // nosed into a shore/island
+  } else _boatSpeed*=Math.pow(0.3,dt);
+  _boat.position.y=WATER_LEVEL+0.15+Math.sin(T*1.6)*0.1;
+  _boat.rotation.set(Math.sin(T*1.2)*0.03,_boatYaw,-inp.mx*0.07*clamp(Math.abs(_boatSpeed)/BOAT_TOP,0,1));
+  _boatGearN = Math.abs(_boatSpeed)<0.5?0:Math.min(BOAT_GEARS,1+Math.floor(Math.abs(_boatSpeed)/BOAT_TOP*BOAT_GEARS));
+  try{ Audio.setHumveeEngine(clamp(Math.abs(_boatSpeed)/BOAT_TOP,0,1)); }catch(e){}   // the limited diesel gearbox, audibly
+  _fishCamYaw += ((inp.camX||0)+(inp.turn||0))*dt*2.0;
+  if(driving && Math.abs(_boatSpeed)>1 && Math.abs(inp.camX||0)<0.1 && Math.abs(inp.turn||0)<0.1){ let dY=_boatYaw-_fishCamYaw; while(dY>Math.PI)dY-=TAU; while(dY<-Math.PI)dY+=TAU; _fishCamYaw+=dY*(1-Math.pow(0.06,dt)); }
+  _angler.position.set(_boat.position.x,_boat.position.y+0.55,_boat.position.z); _angler.rotation.y=_boatYaw;
+  _anglerYaw=_fishCamYaw;                                   // cast where the camera looks → any side
+  _anglerAtSpot=Math.abs(_boatSpeed)<2.5;                   // ease off the throttle to cast
+  if(_boat.userData.rod) _boat.userData.rod.visible = !(_castPhase!=='ready');   // rod leaves the holder once you're working a fish
+  const fx=Math.sin(_fishCamYaw), fz=Math.cos(_fishCamYaw), px=_boat.position.x, py=_boat.position.y, pz=_boat.position.z;
+  camera.position.set(px-fx*10, py+5.5, pz-fz*10); camera.lookAt(px, py+1, pz);
+  if(_baitShop){ const dHut=Math.hypot(px-_baitShop.position.x,pz-_baitShop.position.z); if(dHut>8)_shopArmed=true;
+    if(_shopArmed && !_fishShopOpen && _castPhase==='ready' && _anglerAtSpot && dHut<5.5) openFishShop(); }
+  updateCast(dt,inp); updateFishHud();
+}
 /* ---- pass 5: 10-fish quota → telepathy cutscene → phone menu (next biome / keep fishing) + creel economy ---- */
 function buildTelepathyBeam(){
   const g=new THREE.Group();
@@ -7741,8 +7812,10 @@ function startFishing(){
   state=ST.FISHING; camMode=0; _wasFishing=false;
   Audio.beamOn(false); Audio.setAmbientActive(true);
   last=performance.now()/1000;
-  // UPDATE NOTE — what's live this build vs. what's still coming
-  toast('🎣 UPDATE · You auto-walk to the waypoint — take over with WASD / stick to fish any water edge. Next: casting.','var(--neon2)',5200);
+  // onboarding note — boat (ocean) vs on-foot (lake/river)
+  toast(_boat ? '🎣 Trolling grounds — drive with WASD through the gears; ease off the throttle and HOLD cast to fish any side'
+              : '🎣 Auto-walking to the spot — take over with WASD; HOLD cast, set the hook on the bite, then reel (ease off if the line redlines)',
+        'var(--neon2)', 5200);
 }
 function startGame(){
   Audio.init(); Audio.resume(); Audio.sfx.launch();
@@ -7818,7 +7891,7 @@ function togglePause(instant){
   clearTimeout(_pauseFadeT);   // kill any pending fade callback so a fast re-toggle can't re-open the menu after we've left it
   if(state===ST.PLAY){ state=ST.PAUSE; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED';
     Audio.beamOn(false); $('#beamHint').style.opacity='0'; setCamTarget(0); markSaveDirty(); }
-  else if(state===ST.FISHING){ state=ST.PAUSE; _wasFishing=true; swapControls(false); $('#fishHud').style.display='none'; $('#fishShop').classList.add('hidden'); _fishShopOpen=false; $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED'; setCamTarget(0); markSaveDirty(); }
+  else if(state===ST.FISHING){ state=ST.PAUSE; _wasFishing=true; swapControls(false); $('#fishHud').style.display='none'; $('#fishShop').classList.add('hidden'); _fishShopOpen=false; Audio.restoreSaucerEngine(); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED'; setCamTarget(0); markSaveDirty(); }
   else if(state===ST.DEFENSE){ state=ST.PAUSE; _wasDefense=true; $('#pauseTitle').textContent='PAUSED';
     // fade to black 1200ms → wait 800ms pitch black → fade in 1000ms + show humvee controls menu
     swapControls(true); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true);
