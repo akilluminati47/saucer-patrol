@@ -1413,6 +1413,10 @@ const decor=[];                // non-abductable scenery to clear each biome
 const _fishes=[];              // ambient fish swimming near fishermen
 let _totalFishCaught=0;       // biome-wide catch tally → triggers fisherman departure at ~12
 let _fishermenLeaving=false;  // flag for pack-up + walk-off sequence
+// FISHERMAN-mode world rig (the pier, Bait & Tackle hut, hovering waypoint, growing tackle box) + run state
+let _fishRig=[], _fishSpot=null, _fishSpawn=null, _baitShop=null, _fishWaypoint=null, _tackleBox=null;
+let _fishermanCaught=0;        // fish landed this biome → tackle box grows (capped at 10)
+let _fishOnBoat=false;         // trolling from the boat hides the shore tackle-box mechanic
 let _cornField=null;           // FARMLANDS: a lake-sized corn plot laid in rows parallel to a road
 const _cornBenders=[];         // corn InstancedMeshes whose tufts bend away from passing humvees {im,baseM,bx,bz,lean,ax,az}
 const _crows=[];               // crows that graze the corn + flee the saucer/beam/humvee
@@ -4030,6 +4034,7 @@ function genBiome(idx){
   targets.forEach(t=>{scene.remove(t); disposeObj(t);}); targets.length=0; chasers.length=0; chasersSpawned=false; _copQueue.length=0; _copSpawnT=0; _jamSpawned=false;
   disposeFoliageInst();   // free the previous biome's instanced-foliage meshes before clearing decor
   decor.forEach(d=>{scene.remove(d); disposeObj(d);}); decor.length=0; _fishes.forEach(f=>{scene.remove(f); disposeObj(f);}); _fishes.length=0;
+  disposeFishRig(); _fishermanCaught=0; _fishOnBoat=false;   // clear the fishing pier/hut/waypoint + reset the day's catch
   TireStreaks.clear();   // wipe leftover tyre marks from the previous biome
   _townKind=null;        // walker→taxi pickup is TOWNSHIP-only; re-enabled in that biome's block below
   // enforcer-humvee encounter resets per biome
@@ -4499,8 +4504,8 @@ function bumpCombo(){ combo++; comboTimer=2.2;
   }
 }
 
-function toast(msg,col='var(--neon)'){ const t=$('#toast'); t.textContent=msg; t.style.color=col;
-  t.style.opacity='1'; clearTimeout(t._t); t._t=setTimeout(()=>t.style.opacity='0',1200); }
+function toast(msg,col='var(--neon)',dur=1200){ const t=$('#toast'); t.textContent=msg; t.style.color=col;
+  t.style.opacity='1'; clearTimeout(t._t); t._t=setTimeout(()=>t.style.opacity='0',dur); }
 let _saveDirty=false;
 function markSaveDirty(){
   // restart the orange 'writing' flash on every dirty tick (whichever holo terminal is on screen)
@@ -4987,6 +4992,7 @@ function frame(){
   else if(state===ST.MENU){ updateMenu(dt); }
   else if(state===ST.CLEAR){ updateClear(dt); }
   else if(state===ST.DEFENSE){ updateDefense(dt,T); updateFbiHud(); }
+  else if(state===ST.FISHING){ updateFishing(dt,T); }   // fishing grounds: waypoint bob + calm overview (pass 2)
   else if(state===ST.FADE){ updateFade(dt,T); }    // phase transition; saucer may hyperspeed away
   else if(state===ST.PAUSE){ updateAliens(dt); }   // world frozen, aliens still idle/glance
 
@@ -5184,7 +5190,7 @@ function frame(){
     }
   }
 
-  if(state!==ST.DEFENSE && state!==ST.FADE && _enfAbductT<=0) updateCamera(dt,T);   // defense/fade hold their own camera; the enforcer-abduct cutscene owns the camera too
+  if(state!==ST.DEFENSE && state!==ST.FADE && state!==ST.FISHING && _enfAbductT<=0) updateCamera(dt,T);   // defense/fade/fishing hold their own camera; the enforcer-abduct cutscene owns the camera too
   if(!usingPad && state!==ST.DEFENSE){ _cursorIdleT+=dt; if(_cursorIdleT>3.0) showCursor(false); }  // auto-fade cursor after 3s idle
   skyDome.position.copy(camera.position);                 // keep the gradient sky infinitely far
   if(CloudLayer){ for(const s of CloudLayer.children){ s.position.x+=(s.userData.spd||4)*dt; if(s.position.x>760) s.position.x-=1520; } }   // slow cloud drift (wraps)
@@ -7244,6 +7250,109 @@ addEventListener('keydown',e=>{ if(!gateDone && !e.repeat){
 } }, true);
 
 
+/* ===================== FISHERMAN world setup (pass 2) ===================== */
+function disposeFishRig(){ for(const o of _fishRig){ scene.remove(o); disposeObj(o); } _fishRig.length=0;
+  _baitShop=_fishWaypoint=_tackleBox=null; _fishSpot=null; _fishSpawn=null; }
+
+// Bait & Tackle hut: weatherboard cabin, an OPEN doorway you step into for the shop, and a big fish on the facade.
+function buildBaitTackleHut(){
+  const g=new THREE.Group();
+  const M=(w,h,d,c,y=0,x=0,z=0)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c)); m.position.set(x,y,z); m.castShadow=m.receiveShadow=true; g.add(m); return m; };
+  M(5.6,3.6,4.8,'#5f7f8c',1.8);                                   // cabin body (+Z is the storefront, faces the water)
+  const roof=new THREE.Mesh(new THREE.CylinderGeometry(0,4.1,1.9,4,1),mat('#37564a')); roof.position.y=4.55; roof.rotation.y=Math.PI/4; roof.castShadow=true; g.add(roof);
+  M(1.5,2.5,0.4,'#100f0c',1.25,0,2.42);                           // dark open doorway — walk in to open the shop
+  const jamb=M(1.9,2.9,0.25,'#caa46a',1.45,0,2.46); jamb.position.z=2.40; jamb.scale.z=0.6;   // light door frame around it
+  M(1.5,2.5,0.36,'#100f0c',1.25,0,2.44);                          // re-cut the dark opening over the frame
+  // BAIT & TACKLE sign board over the door (emissive so it reads at dusk)
+  const sign=M(4.4,0.95,0.18,'#1d2a33',3.05,0,2.5); sign.material.emissive.set(0xffcf33); sign.material.emissiveIntensity=0.8; sign.userData.noEm=true;
+  // a trophy fish mounted on the facade
+  const fish=new THREE.Group(); fish.position.set(-1.7,1.9,2.46);
+  const fb=new THREE.Mesh(new THREE.SphereGeometry(0.62,14,12),mat('#39b0c8')); fb.scale.set(1.6,0.85,0.4); fb.userData.noEm=true; fish.add(fb);
+  const ft=new THREE.Mesh(new THREE.ConeGeometry(0.46,0.7,4),mat('#2f93a8')); ft.rotation.z=Math.PI/2; ft.position.x=1.15; ft.scale.set(1,1,0.35); ft.userData.noEm=true; fish.add(ft);
+  const fe=new THREE.Mesh(new THREE.SphereGeometry(0.08,8,8),mat('#0a0a0a')); fe.position.set(-0.78,0.12,0.18); fish.add(fe);
+  g.add(fish);
+  g.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
+  return g;
+}
+// plank pier on posts, running locally from the shore (z=0) out to a wider head platform at z=len.
+function buildFishPier(sx,sz,len,ang){
+  const g=new THREE.Group(); const deckY=WATER_LEVEL+0.55;
+  const deck=new THREE.Mesh(new THREE.BoxGeometry(2.4,0.24,len),mat('#9a7a4a')); deck.position.set(0,deckY,len/2); deck.receiveShadow=true; g.add(deck);
+  for(let z=1; z<len; z+=2.2){ for(const px of [-1.05,1.05]){
+    const post=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,deckY+2.6,8),mat('#6a4a2a')); post.position.set(px,deckY-1.3,z); post.castShadow=true; g.add(post);
+    const rail=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.1,2.2),mat('#7a5a36')); rail.position.set(px,deckY+0.72,z); g.add(rail);
+  }}
+  const plat=new THREE.Mesh(new THREE.BoxGeometry(3.6,0.24,3.0),mat('#9a7a4a')); plat.position.set(0,deckY,len+1.0); plat.receiveShadow=true; g.add(plat);
+  g.position.set(sx,0,sz); g.rotation.y=ang;     // +Z runs along (dx,dz) into the water
+  return g;
+}
+// hovering, slowly-spinning waypoint diamond + ring marking the ideal casting spot
+function buildFishWaypoint(){
+  const g=new THREE.Group();
+  const d=new THREE.Mesh(new THREE.OctahedronGeometry(0.62), new THREE.MeshBasicMaterial({color:0x7cffb2})); d.scale.y=1.7; g.add(d);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(0.95,0.085,8,26), new THREE.MeshBasicMaterial({color:0x48e0ff})); ring.rotation.x=Math.PI/2; g.add(ring);
+  return g;
+}
+// open tackle box beside you on the pier; it grows as the day's catch fills it
+function buildTackleBox(){
+  const g=new THREE.Group();
+  const body=new THREE.Mesh(new THREE.BoxGeometry(0.72,0.5,0.56),mat('#c83a3a')); body.position.y=0.25; body.castShadow=true; g.add(body);
+  const lid =new THREE.Mesh(new THREE.BoxGeometry(0.78,0.14,0.62),mat('#e0a030')); lid.position.y=0.55; lid.castShadow=true; g.add(lid);
+  const tray=new THREE.Mesh(new THREE.BoxGeometry(0.66,0.1,0.5),mat('#e8c060')); tray.position.y=0.5; g.add(tray);
+  return g;
+}
+// tackle box scale tracks the catch (0 fish → normal, 10 → rather large); hidden while trolling from the boat
+function applyTackleBoxScale(){ if(!_tackleBox) return;
+  _tackleBox.visible = !_fishOnBoat;
+  const n=Math.min(10,_fishermanCaught);
+  _tackleBox.scale.setScalar(1 + n*0.17);          // 1× empty → ~2.7× at a full 10-fish box
+}
+// land a fish: bump the day's tally + grow the box (hook for the pass-4 catch minigame)
+function fishermanLandFish(){ _fishermanCaught++; _totalFishCaught++; applyTackleBoxScale(); }
+
+// build the pier + hut + waypoint + tackle box around the biome's water, and set the spawn/cast spots
+function setupFishingGrounds(){
+  disposeFishRig();
+  let sx,sz,dx,dz,found=false;
+  if(_fishLake){                                   // march out from the lake centre to a clean shore, road-free
+    const lx=_fishLake.x, lz=_fishLake.z, r=_fishLake.r;
+    for(let tries=0; tries<30 && !found; tries++){
+      const a=rand(0,TAU), ux=Math.cos(a), uz=Math.sin(a);
+      let shoreT=null;
+      for(let t=3;t<=r*1.5;t+=1){ if(heightAt(lx+ux*t,lz+uz*t)>WATER_LEVEL+0.3){ shoreT=t; break; } }
+      if(shoreT==null || nearRoad(lx+ux*shoreT,lz+uz*shoreT,9)) continue;
+      sx=lx+ux*shoreT; sz=lz+uz*shoreT; dx=-ux; dz=-uz; found=true;   // dir points back toward the deep centre
+    }
+  }
+  if(!found){                                      // rivers / ocean / fallback: any shore with deep water ahead
+    for(let i=0;i<400 && !found;i++){
+      const x=rand(-WORLD*0.7,WORLD*0.7), z=rand(-WORLD*0.7,WORLD*0.7), h=heightAt(x,z);
+      if(h<=WATER_LEVEL+0.3 || h>WATER_LEVEL+3 || nearRoad(x,z,9)) continue;
+      const a=rand(0,TAU), ux=Math.cos(a), uz=Math.sin(a);
+      for(let t=3;t<28;t+=2){ if(heightAt(x+ux*t,z+uz*t)<WATER_LEVEL-0.4){ sx=x; sz=z; dx=ux; dz=uz; found=true; break; } }
+    }
+  }
+  if(!found){ DBG.log('FISHGROUNDS no water edge'); return; }
+  const len=clamp(_fishLake?_fishLake.r*0.55:13, 8, 22), ang=Math.atan2(dx,dz);
+  const pier=buildFishPier(sx,sz,len,ang); scene.add(pier); _fishRig.push(pier);
+  const headX=sx+dx*(len+1), headZ=sz+dz*(len+1);
+  _fishSpot=new THREE.Vector3(headX, WATER_LEVEL+0.55, headZ);
+  const hutX=sx-dx*5.5, hutZ=sz-dz*5.5, hutY=heightAt(hutX,hutZ);
+  const hut=buildBaitTackleHut(); hut.position.set(hutX,hutY-0.2,hutZ); hut.rotation.y=ang; scene.add(hut); _fishRig.push(hut); _baitShop=hut;
+  _fishSpawn=new THREE.Vector3(hutX-dx*2.6, hutY, hutZ-dz*2.6);          // a couple of steps out front of the door
+  const wp=buildFishWaypoint(); wp.position.set(headX, WATER_LEVEL+3.2, headZ); scene.add(wp); _fishRig.push(wp); _fishWaypoint=wp;
+  const tb=buildTackleBox(); tb.position.set(headX+Math.cos(ang)*1.05, WATER_LEVEL+0.67, headZ-Math.sin(ang)*1.05); scene.add(tb); _fishRig.push(tb); _tackleBox=tb;
+  applyTackleBoxScale();
+  DBG.log('FISHGROUNDS hut('+Math.round(hutX)+','+Math.round(hutZ)+') spot('+Math.round(headX)+','+Math.round(headZ)+') pierLen='+Math.round(len)+' fish='+_fishes.length);
+}
+// pass-2 view: hover/spin the waypoint and hold a calm orbit over the fishing spot (walking arrives in pass 3)
+function updateFishing(dt,T){
+  if(_fishWaypoint){ _fishWaypoint.rotation.y+=dt*1.2; _fishWaypoint.position.y=WATER_LEVEL+3.2+Math.sin(T*2)*0.25; }
+  if(_fishSpot){ const a=T*0.09;
+    camera.position.set(_fishSpot.x+Math.cos(a)*24, _fishSpot.y+13, _fishSpot.z+Math.sin(a)*24);
+    camera.lookAt(_fishSpot.x, _fishSpot.y+1.2, _fishSpot.z); }
+}
+
 // FISHERMAN fishes only maps that actually have water — METROPOLIS (no lakes, no river) is dropped from the pool.
 // Falls back to the full water set if the player happened to enable only dry biomes.
 function biomeHasWater(i){ return BIOMES[i] && BIOMES[i].key!=='METROPOLIS'; }   // every biome but the city carries a lake, river, or ocean
@@ -7261,10 +7370,12 @@ function startFishing(){
   $('#hud').style.display='none'; $('#fbiHud').style.display='none'; $('#crosshair').style.display='none';
   $('#vignette').style.display='block';
   Saucer.group.visible=false;                          // no saucer in the fishing grounds (restored on exit to menu)
-  state=ST.FISHING; camMode=0; setCamTarget(0); _wasFishing=false;
+  if(!_fishSpot) setupFishingGrounds();                // build the pier + hut + waypoint once per biome (resume keeps the same spot)
+  state=ST.FISHING; camMode=0; _wasFishing=false;
   Audio.beamOn(false); Audio.setAmbientActive(true);
   last=performance.now()/1000;
-  toast('🎣 Fishing grounds — walking, casting & the Bait & Tackle shop arrive next update','var(--neon2)');
+  // UPDATE NOTE — what's live this build vs. what's still coming
+  toast('🎣 UPDATE · Fishing grounds open: pier, Bait & Tackle hut & waypoint are in. Next: walk out and cast.','var(--neon2)',5200);
 }
 function startGame(){
   Audio.init(); Audio.resume(); Audio.sfx.launch();
@@ -7383,6 +7494,7 @@ $('#toMenuBtn').onclick=()=>{ Audio.sfx.ui();
   $('#pause').classList.add('hidden');
   const wasPlaying = state===ST.PAUSE;
   Saucer.group.visible=true;                                  // fishing mode hid it; the menu hologram needs it back
+  if(!_wasFishing) disposeFishRig();                          // leaving fishing for good → clear the pier/hut (keep it if a fishing run is paused for resume)
   state=ST.MENU; setCamTarget(0); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true); $('#hud').style.display='none'; $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#vignette').style.display='none';
   $('#menu').classList.remove('hidden'); swapControls(_wasDefense); Audio.beamOn(false);
   if(wasPlaying){
