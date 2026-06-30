@@ -1512,9 +1512,12 @@ let _fishGear={ rod:'basic', rods:{basic:true}, lure:'nightcrawler', lures:{nigh
 let _fishShopOpen=false, _shopArmed=false, _hasBoat=false;
 // boat trolling (pass 7, ISLES/ocean): drive a motorboat on the limited diesel gearbox, troll with the reel stowed astern, cast from any side
 let _boat=null, _boatYaw=0, _boatSpeed=0, _boatGearN=0;
-const BOAT_TOP=15, BOAT_REV=5, BOAT_GEARS=3;   // a limited version of the 4-gear Humvee box
+const BOAT_TOP=9, BOAT_REV=4, BOAT_GEARS=3;    // a limited, slow base boat (the 4-gear Humvee box, detuned)
+let _boatPower=1;                              // boat-material cosmetics raise this → more top speed + rev
 // entry cutscene (telepathic fish → swoop to hut → fisherman walks out the door)
 let _fishIntro=false, _introT=0, _introFish=null, _introBeam=null, _introDoorPos=null;
+let _fishView=0, _viewPrev=false;   // 0 = third person · 1 = first person (slight head bob). Toggle: V / X·Square
+function _viewToggle(inp){ const v=(Input.keys&&Input.keys['KeyV'])||inp.alt<-0.5; if(v&&!_viewPrev) _fishView=_fishView?0:1; _viewPrev=v; }
 let _cornField=null;           // FARMLANDS: a lake-sized corn plot laid in rows parallel to a road
 const _cornBenders=[];         // corn InstancedMeshes whose tufts bend away from passing humvees {im,baseM,bx,bz,lean,ax,az}
 const _crows=[];               // crows that graze the corn + flee the saucer/beam/humvee
@@ -7512,6 +7515,7 @@ function updateFishing(dt,T){
     if(_fishSpot){ const a=T*0.09; camera.position.set(_fishSpot.x+Math.cos(a)*24,_fishSpot.y+13,_fishSpot.z+Math.sin(a)*24); camera.lookAt(_fishSpot.x,_fishSpot.y+1.2,_fishSpot.z); }
     return;
   }
+  _angler.visible=true;                                               // shown by default; first-person gameplay hides it below
   if(_fishIntro){ updateFishIntro(dt,T); return; }                    // entry cutscene owns the camera
   if(_boat){ updateBoat(dt,T); return; }                              // ISLES: drive + troll + cast from the boat
   if(_quotaScene){                                                    // telepathy cutscene owns input + camera until the phone menu resolves
@@ -7527,6 +7531,7 @@ function updateFishing(dt,T){
     camera.position.set(px-fx*7.5, py+4.4, pz-fz*7.5); camera.lookAt(px, py+1.4, pz); return;
   }
   const inp=Input.read(), speed=5.2;
+  _viewToggle(inp);
   _fishCamYaw += ((inp.camX||0) + (inp.turn||0)) * dt*2.4;            // right stick / Q-E orbit the camera
   let moveX=0, moveZ=0, moving=false;
   if(_autoWalk){
@@ -7567,8 +7572,15 @@ function updateFishing(dt,T){
   _angler.rotation.y=_anglerYaw;
   _anglerAtSpot = onPierHead(_angler.position.x,_angler.position.z) || nearDeepWater(_angler.position.x,_angler.position.z);
   const fx=Math.sin(_fishCamYaw), fz=Math.cos(_fishCamYaw), px=_angler.position.x, py=_angler.position.y, pz=_angler.position.z;
-  camera.position.set(px-fx*7.5, py+4.4, pz-fz*7.5);
-  camera.lookAt(px, py+1.4, pz);
+  _angler.visible = _fishView!==1;                                   // hide own body in first person
+  if(_fishView===1){                                                 // first person — eye height + the slightest head bob
+    const bob = moving ? Math.sin(_angler.userData.walkPhase)*0.045 : 0;
+    camera.position.set(px+fx*0.12, py+1.55+bob, pz+fz*0.12);
+    camera.lookAt(px+fx*8, py+1.45+bob, pz+fz*8);
+  } else {                                                           // third person
+    camera.position.set(px-fx*7.5, py+4.4, pz-fz*7.5);
+    camera.lookAt(px, py+1.4, pz);
+  }
   // step into the Bait & Tackle hut → open the gear shop (sells the creel on the way in); arm only after you've left it
   if(_baitShop){ const dHut=Math.hypot(px-_baitShop.position.x, pz-_baitShop.position.z);
     if(dHut>6) _shopArmed=true;                         // arm only after leaving the hut, so it won't reopen on spawn
@@ -7743,19 +7755,20 @@ function updateBoat(dt,T){
     const a=_boatYaw+0.6; camera.position.set(_boat.position.x-Math.sin(a)*6,_boat.position.y+3.4,_boat.position.z-Math.cos(a)*6); camera.lookAt(_boat.position.x,_boat.position.y+2,_boat.position.z);
     if(_quotaT>2.6 && !_phoneShown) showQuotaPhone(); return; }
   if(_fishShopOpen){ const fx=Math.sin(_fishCamYaw),fz=Math.cos(_fishCamYaw); camera.position.set(_boat.position.x-fx*10,_boat.position.y+5.5,_boat.position.z-fz*10); camera.lookAt(_boat.position.x,_boat.position.y+1,_boat.position.z); return; }
-  const inp=Input.read(), driving=_castPhase==='ready';
+  const inp=Input.read(), driving=_castPhase==='ready'; _viewToggle(inp);
+  const topF=BOAT_TOP*_boatPower;                                                   // upgraded materials add diesel power
   if(driving){
-    _boatYaw += -inp.mx*dt*1.0*clamp(0.3+Math.abs(_boatSpeed)/BOAT_TOP,0.3,1);     // steering bites more with way on
-    const target = inp.my<-0.1?BOAT_TOP : inp.my>0.1?-BOAT_REV : 0;
+    _boatYaw += -inp.mx*dt*1.0*clamp(0.3+Math.abs(_boatSpeed)/topF,0.3,1);          // steering bites more with way on
+    const target = inp.my<-0.1?topF : inp.my>0.1?-BOAT_REV*_boatPower : 0;
     _boatSpeed = lerp(_boatSpeed,target,1-Math.pow(0.25,dt));
     const hx=Math.sin(_boatYaw), hz=Math.cos(_boatYaw), nx=_boat.position.x+hx*_boatSpeed*dt, nz=_boat.position.z+hz*_boatSpeed*dt;
     if(heightAt(nx,nz)<WATER_LEVEL-0.3){ _boat.position.x=clamp(nx,-WORLD*0.95,WORLD*0.95); _boat.position.z=clamp(nz,-WORLD*0.95,WORLD*0.95); }
     else _boatSpeed*=0.25;                                                          // nosed into a shore/island
   } else _boatSpeed*=Math.pow(0.3,dt);
   _boat.position.y=WATER_LEVEL+0.15+Math.sin(T*1.6)*0.1;
-  _boat.rotation.set(Math.sin(T*1.2)*0.03,_boatYaw,-inp.mx*0.07*clamp(Math.abs(_boatSpeed)/BOAT_TOP,0,1));
-  _boatGearN = Math.abs(_boatSpeed)<0.5?0:Math.min(BOAT_GEARS,1+Math.floor(Math.abs(_boatSpeed)/BOAT_TOP*BOAT_GEARS));
-  try{ Audio.setHumveeEngine(clamp(Math.abs(_boatSpeed)/BOAT_TOP,0,1)); }catch(e){}   // the limited diesel gearbox, audibly
+  _boat.rotation.set(Math.sin(T*1.2)*0.03,_boatYaw,-inp.mx*0.07*clamp(Math.abs(_boatSpeed)/topF,0,1));
+  _boatGearN = Math.abs(_boatSpeed)<0.5?0:Math.min(BOAT_GEARS,1+Math.floor(Math.abs(_boatSpeed)/topF*BOAT_GEARS));
+  try{ Audio.setHumveeEngine(clamp(Math.abs(_boatSpeed)/topF*(0.7+0.3*_boatPower),0,1)); }catch(e){}   // diesel rev — upgraded materials rev harder
   _fishCamYaw += ((inp.camX||0)+(inp.turn||0))*dt*2.0;
   if(driving && Math.abs(_boatSpeed)>1 && Math.abs(inp.camX||0)<0.1 && Math.abs(inp.turn||0)<0.1){ let dY=_boatYaw-_fishCamYaw; while(dY>Math.PI)dY-=TAU; while(dY<-Math.PI)dY+=TAU; _fishCamYaw+=dY*(1-Math.pow(0.06,dt)); }
   _angler.position.set(_boat.position.x,_boat.position.y+0.55,_boat.position.z); _angler.rotation.y=_boatYaw;
@@ -7763,7 +7776,9 @@ function updateBoat(dt,T){
   _anglerAtSpot=Math.abs(_boatSpeed)<2.5;                   // ease off the throttle to cast
   if(_boat.userData.rod) _boat.userData.rod.visible = !(_castPhase!=='ready');   // rod leaves the holder once you're working a fish
   const fx=Math.sin(_fishCamYaw), fz=Math.cos(_fishCamYaw), px=_boat.position.x, py=_boat.position.y, pz=_boat.position.z;
-  camera.position.set(px-fx*10, py+5.5, pz-fz*10); camera.lookAt(px, py+1, pz);
+  if(_fishView===1){ const bob=Math.sin(T*1.6)*0.04; const cy=Math.sin(_fishCamYaw), cz=Math.cos(_fishCamYaw);
+    camera.position.set(px+cy*0.2, py+1.5+bob, pz+cz*0.2); camera.lookAt(px+cy*9, py+1.4+bob, pz+cz*9); if(_angler) _angler.visible=false; }
+  else { camera.position.set(px-fx*10, py+5.5, pz-fz*10); camera.lookAt(px, py+1, pz); if(_angler) _angler.visible=true; }
   if(_baitShop){ const dHut=Math.hypot(px-_baitShop.position.x,pz-_baitShop.position.z); if(dHut>8)_shopArmed=true;
     if(_shopArmed && !_fishShopOpen && _castPhase==='ready' && _anglerAtSpot && dHut<5.5) openFishShop(); }
   updateCast(dt,inp); updateFishHud();
