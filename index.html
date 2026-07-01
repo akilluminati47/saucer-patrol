@@ -3965,13 +3965,14 @@ const COSMETICS=[   // ×10 DNA costs (matches the earlier Bait & Tackle shop pr
   {id:'saucer_onyx',    type:'saucer', name:'Onyx Hull',     price:300000, swatch:'#2a2d31'},
   {id:'solo_cockpit',   type:'solo',   name:'Solo Cockpit',  price:500000, swatch:'#8fd95f'},
 ];
-const SAUCER_SKINS={   // metal lowered from ~0.9-1.0 so the base colour reads under the scene's plain hemi+directional lights (no env map → high metalness rendered almost black regardless of hue)
-  default:         {top:0x9fb4c8, under:0x47607a, collar:0x6f8499, metal:0.55},
-  saucer_bronze:   {top:0xcd7f32, under:0x7a4a1e, collar:0x9a6428, metal:0.6},
-  saucer_silver:   {top:0xd8dde3, under:0x9aa4ad, collar:0xc0c8d0, metal:0.7},
-  saucer_gold:     {top:0xffd54a, under:0xb8860b, collar:0xe6b800, metal:0.7},
-  saucer_platinum: {top:0xe5e4e2, under:0xb8bcc0, collar:0xd0d4d8, metal:0.75},
-  saucer_onyx:     {top:0x2a2d31, under:0x101113, collar:0x1c1f24, metal:0.6},
+const SAUCER_SKINS={   // metal lowered from ~0.9-1.0 (except default, kept at its original factory value) so the base colour reads under the scene's plain hemi+directional lights (no env map → high metalness rendered almost black regardless of hue)
+  // default is an EXACT restore of the saucer's original construction (index.html ~1319-1328) — its own metalness + emissive, not the tinted-for-visibility scheme the purchased skins use, so toggling back to default never carries over a leftover look from another skin
+  default:         {top:0x9fb4c8, under:0x47607a, collar:0x6f8499, metal:0.9,  emisTop:0x10233a, emisUnder:0x000000, emisCollar:0x000000, emisI:0.4},
+  saucer_bronze:   {top:0xcd7f32, under:0x7a4a1e, collar:0x9a6428, metal:0.6,  emisTop:0xcd7f32, emisUnder:0x7a4a1e, emisCollar:0x9a6428, emisI:0.22},
+  saucer_silver:   {top:0xd8dde3, under:0x9aa4ad, collar:0xc0c8d0, metal:0.7,  emisTop:0xd8dde3, emisUnder:0x9aa4ad, emisCollar:0xc0c8d0, emisI:0.22},
+  saucer_gold:     {top:0xffd54a, under:0xb8860b, collar:0xe6b800, metal:0.7,  emisTop:0xffd54a, emisUnder:0xb8860b, emisCollar:0xe6b800, emisI:0.22},
+  saucer_platinum: {top:0xe5e4e2, under:0xb8bcc0, collar:0xd0d4d8, metal:0.75, emisTop:0xe5e4e2, emisUnder:0xb8bcc0, emisCollar:0xd0d4d8, emisI:0.22},
+  saucer_onyx:     {top:0x2a2d31, under:0x101113, collar:0x1c1f24, metal:0.6,  emisTop:0x2a2d31, emisUnder:0x101113, emisCollar:0x1c1f24, emisI:0.22},
 };
 const ALIEN_SKINS={
   default:      {color:0x8fd95f, emissive:0x1f4a10},
@@ -3979,9 +3980,10 @@ const ALIEN_SKINS={
   alien_purple: {color:0x9a5fd9, emissive:0x3a1f4a},
 };
 function applySaucerSkin(id){ const s=SAUCER_SKINS[id]||SAUCER_SKINS.default;   // the near-black fuselage body (bodyMat/underMat/collarMat) is what carries the hull colour — tint emissive to the skin hue too so the recolour actually reads (metalness alone was too dark to show it without an env map)
-  Saucer.bodyMat.color.setHex(s.top);    Saucer.bodyMat.metalness=s.metal;   Saucer.bodyMat.emissive.setHex(s.top);     Saucer.bodyMat.emissiveIntensity=0.22;
-  Saucer.underMat.color.setHex(s.under); Saucer.underMat.metalness=s.metal; Saucer.underMat.emissive.setHex(s.under);  Saucer.underMat.emissiveIntensity=0.22;
-  Saucer.collarMat.color.setHex(s.collar); Saucer.collarMat.metalness=s.metal; Saucer.collarMat.emissive.setHex(s.collar); Saucer.collarMat.emissiveIntensity=0.22;
+  // every property is set explicitly from the skin's own spec each call (color/metalness/emissive/intensity) — no property is ever left holding a value from a previously-applied skin
+  Saucer.bodyMat.color.setHex(s.top);      Saucer.bodyMat.metalness=s.metal;   Saucer.bodyMat.emissive.setHex(s.emisTop);      Saucer.bodyMat.emissiveIntensity=s.emisI;
+  Saucer.underMat.color.setHex(s.under);   Saucer.underMat.metalness=s.metal;  Saucer.underMat.emissive.setHex(s.emisUnder);   Saucer.underMat.emissiveIntensity=s.emisI;
+  Saucer.collarMat.color.setHex(s.collar); Saucer.collarMat.metalness=s.metal; Saucer.collarMat.emissive.setHex(s.emisCollar); Saucer.collarMat.emissiveIntensity=s.emisI;
 }
 function applyAlienSkin(id){ const s=ALIEN_SKINS[id]||ALIEN_SKINS.default;
   for(const m of Saucer.alienSkinMats){ m.color.setHex(s.color); m.emissive.setHex(s.emissive); }
@@ -4725,6 +4727,7 @@ const vel=new THREE.Vector3();
 const ALT_MIN=6, ALT_MAX=45, ALT_DEFAULT=9;
 let altClearance=ALT_DEFAULT;
 let _altHold=ALT_DEFAULT, _manualAlt=false;   // RAISE = manual absolute height hold; LOWER = terrain auto-follow
+let _boostHoldT=0;   // tracks how long boost has been continuously held — only a sustained hold climbs toward hyperspeed altitude
 let shakeT=0, shakeMag=0;
 function addShake(m){ shakeMag=Math.max(shakeMag,m*settings.shake); shakeT=0.4; }
 
@@ -5540,8 +5543,12 @@ function updatePlay(dt){
     // reliably begins the abduction. (minY/maxY kept as terrain-clear references.)
     void minY; void maxY;
     const GOLDI = 11;                                            // beam-range clearance: low enough to abduct, still clears terrain/buildings
-    const altGoal = inp.boost ? ALT_MAX : GOLDI;
-    const altRate = inp.boost ? 60 : 26;                         // units/sec: climb fast on boost, ease back down gently
+    // only a SUSTAINED boost hold climbs toward hyperspeed altitude — fluttering/tapping boost rapidly stays low
+    // (still gets the instant speed burst below, just doesn't ratchet upward like a real dash shouldn't)
+    _boostHoldT = inp.boost ? Math.min(1.2,_boostHoldT+dt) : Math.max(0,_boostHoldT-dt*2.5);
+    const sustainedBoost = _boostHoldT>0.35;
+    const altGoal = sustainedBoost ? ALT_MAX : GOLDI;
+    const altRate = sustainedBoost ? 60 : 26;                    // units/sec: climb fast on sustained boost, ease back down gently
     altClearance += clamp(altGoal - altClearance, -altRate*dt, altRate*dt);
     altClearance = clamp(altClearance, ALT_MIN, ALT_MAX);
     let altTarget = Math.max(gH + altClearance, WATER_LEVEL+8);  // hug the terrain at the auto clearance
