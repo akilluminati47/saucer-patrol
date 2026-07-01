@@ -178,7 +178,7 @@
   #fishQuota.wide #fishQuotaDefault{opacity:0;clip-path:inset(0 100% 0 0)}
   #fishQuota.wide #fishQuotaCatch{opacity:1;clip-path:inset(0 0 0 0)}
   #fishPreviewTrack{position:relative;height:40px;margin-top:6px}
-  #fishPreviewFish{position:absolute;left:0;top:4px;font-size:28px;transition:left .12s linear;transform:scaleX(-1)}
+  #fishPreviewFish{position:absolute;left:0;top:50%;font-size:28px;transition:left .12s linear;transform:translateY(-50%) scaleX(-1)}   /* vertically centred in the track so the biggest fish never has its belly clipped by the badge */
   #fishPreviewHook{position:absolute;right:8px;top:8px;font-size:24px;transform:scaleX(-1)}
   @keyframes fishBlink{50%{opacity:.35}}
   #fishReel{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);width:320px;display:none;color:#fff}
@@ -1000,6 +1000,7 @@ const Audio = (()=> {
     splash(k){ const m=clamp(k||1,0.4,1.6); noise(0.34,0.20*m,820); noise(0.16,0.14*m,2600); tone(440,0.13,'sine',0.07*m,170); },   // a fish breaks the surface on a finished reel
     crash(k){ const m=clamp(k||1,0.3,1.5); tone(92,0.22,'square',0.18*m,40); tone(150,0.14,'triangle',0.12*m,60,0.01); noise(0.16,0.18*m,500); noise(0.1,0.12*m,2200); },   // vehicle-crash impact — reused for the tackle-box slam
     jump(){ tone(300,0.22,'sine',0.16,780); tone(620,0.16,'triangle',0.07,1080,0.03); noise(0.06,0.05,2200); },   // lofty — an airy upward glide, light landing sparkle
+    arrive(){ const seq=[523,659,784,1046]; seq.forEach((f,i)=>{ tone(f,0.32,'sine',0.14,null,i*0.075); tone(f*2,0.16,'sine',0.035,null,i*0.075+0.02); }); },   // warm rising C-major arpeggio + octave sparkle — a pleasant "you've reached the spot" chime when the cast waypoint clears
     duck(){ tone(190,0.07,'triangle',0.15,95); noise(0.05,0.09,320); },   // quick duck — short, snappy, low
     slide(){ slideSfx(); }   // fast slide — self-interrupting (see slideSfx above), so spamming crouch replays the crisp quick version instead of stacking
   };
@@ -7718,7 +7719,9 @@ function buildPlayerAngler(){
   const eyeL=mkEye(-1), eyeR=mkEye(1);
   const hat=new THREE.Mesh(new THREE.ConeGeometry(0.4,0.26,16),mat('#1f6f4a')); hat.position.y=1.85; g.add(hat);   // bigger sun hat, raised so the round head tucks inside
   // grip arms reaching to the rod butt (mirrors the NPC angler) — the hands come together at the rod grip
-  const gripL=cyl(0.07,0.07,0.5,skin,1.15,-0.12,0.22); gripL.rotation.x=-1.0; gripL.rotation.z=0.12;   // support hand
+  // LEFT arm hangs free at the shoulder (only the RIGHT hand grips the rod) — pivots at the shoulder joint so it waves with the stride (rotation.x animated in updateFisherman)
+  const gripL=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.055,0.52,10),mat(skin)); gripL.geometry.translate(0,-0.26,0);
+  gripL.position.set(-0.25,1.34,0.02); gripL.rotation.set(0.04,0,-0.2); gripL.castShadow=true; g.add(gripL);   // straight down at its own shoulder, angled a touch outboard to clear the torso
   const gripR=cyl(0.07,0.07,0.5,skin,1.15, 0.22,0.22); gripR.rotation.x=-1.0; gripR.rotation.z=-0.06;   // right hand out on the rod
   // rod pivots at its BUTT, held on the OUTSIDE of the right hand, so it swings like a real rod as it animates; geometry shifted so local +Y (2.3) is the tip and rodTipPos reads that
   const rod=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.035,2.3,6),mat('#6a4a2a')); rod.geometry.translate(0,1.15,0); rod.position.set(0.24,1.0,0.42); rod.rotation.set(-0.5,0,ROD_TIP_ROLL); rod.castShadow=true; g.add(rod);   // rest: tip up & back over the shoulder, rolled out to the right
@@ -7734,7 +7737,7 @@ function buildPlayerAngler(){
   // arms reaching forward-down from the shoulders to grip the handle (shown only while carrying)
   const mkArm=sx=>{ const arm=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.05,0.78,6),mat(shirt)); arm.geometry.translate(0,-0.39,0); arm.position.set(sx,1.3,0.16); arm.rotation.x=-0.85; arm.castShadow=true; arm.visible=false; g.add(arm); return arm; };
   const armL=mkArm(-0.17), armR=mkArm(0.17);
-  g.userData={legL, legR, walkPhase:0, _rod:rod, _carryBox:carry, _carryBody:body, _carryArms:[armL,armR], _gripArms:[gripL,gripR], _fpHide:[head,hat,neck,torso,shoulders,legL,legR,eyeL,eyeR], _rodHome:rod.position.clone()};   // first person = rod-only viewmodel (grip arms handled separately)
+  g.userData={legL, legR, walkPhase:0, _rod:rod, _carryBox:carry, _carryBody:body, _carryArms:[armL,armR], _gripArms:[gripL,gripR], _restArm:gripL, _fpHide:[head,hat,neck,torso,shoulders,legL,legR,eyeL,eyeR], _rodHome:rod.position.clone()};   // first person = rod-only viewmodel (grip arms handled separately)
   g.rotation.order='YXZ';   // yaw first, then local pitch (lean back) + roll (lean side) so the fight pose composes in the angler's facing frame
   return g;
 }
@@ -7931,8 +7934,10 @@ function updateFishing(dt,T){
     }
     _angler.userData.walkPhase+=dt*(sprinting?13:_slideT>0?4:9); const sw=Math.sin(_angler.userData.walkPhase)*0.55;
     _angler.userData.legL.rotation.x=sw; _angler.userData.legR.rotation.x=-sw;
+    { const ra=_angler.userData._restArm; if(ra) ra.rotation.x = 0.04 - sw*0.7; }   // the free (left) arm waves at the shoulder, opposite its own leg (bigger swing at a run)
     const ss=sw>=0?1:-1; if(ss!==_stepSignPrev){ _stepSignPrev=ss; const k=sprinting?0.5:_slideT>0?0.72:carrying?0.42:0.3; try{ vibrate(k*settings.shake, k*0.5*settings.shake, 55); }catch(e){} }   // a short rumble pulse on each footfall
-  } else { _angler.userData.legL.rotation.x*=0.8; _angler.userData.legR.rotation.x*=0.8; }
+  } else { _angler.userData.legL.rotation.x*=0.8; _angler.userData.legR.rotation.x*=0.8;
+    const ra=_angler.userData._restArm; if(ra) ra.rotation.x += (0.04-ra.rotation.x)*0.2; }   // arm eases back to a relaxed hang when standing still
   // jump: a vertical hop while roaming (not at the cast spot, not carrying); gravity integrates every frame
   if(jumpEdge && !carrying && !_anglerAtSpot && _castPhase==='ready' && _jumpY<=0.02){ _jumpVel=6.4; try{Audio.sfx.jump();}catch(e){} }
   _jumpVel -= 18*dt; _jumpY = Math.max(0, _jumpY + _jumpVel*dt); if(_jumpY===0 && _jumpVel<0) _jumpVel=0;
@@ -7969,7 +7974,7 @@ function updateFishing(dt,T){
   // walking into the cast waypoint clears it (reached the spot, or within 2.2m of the marker)
   if(_fishWaypoint && _fishWaypoint.visible && (onPierHead(_angler.position.x,_angler.position.z) ||
      Math.hypot(_angler.position.x-_fishWaypoint.position.x,_angler.position.z-_fishWaypoint.position.z)<2.2)){
-    _fishWaypoint.visible=false; DBG.log('FISHWP cleared @('+Math.round(_angler.position.x)+','+Math.round(_angler.position.z)+')'); }
+    _fishWaypoint.visible=false; try{Audio.sfx.arrive();}catch(e){} DBG.log('FISHWP cleared @('+Math.round(_angler.position.x)+','+Math.round(_angler.position.z)+')'); }
   const fx=Math.sin(_fishCamYaw), fz=Math.cos(_fishCamYaw), px=_angler.position.x, py=_angler.position.y, pz=_angler.position.z;
   if(_autoWalk){                                                     // cutscene front-follow: hold a head-on view of the angler's face as he auto-walks; any movement/camera input hands control back
     _angler.visible=true; const hx=Math.sin(_anglerYaw), hz=Math.cos(_anglerYaw);
