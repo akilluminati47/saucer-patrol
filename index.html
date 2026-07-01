@@ -7841,7 +7841,7 @@ function buildPlayerAngler(){
   // gripR is the +X arm: an EXACT mirror of gripL — same tapered geometry, same length, pivoted at the SAME shoulder height —
   // so both shoulders read identical. animateRod aims it (quaternion) at the rod grip/reel seat; it never leaves its shoulder.
   const gripR=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.055,0.52,10),mat(skin)); gripR.geometry.translate(0,-0.26,0);
-  gripR.position.set(0.25,1.34,0.02); gripR.rotation.set(-1.0,0,-0.06); gripR.castShadow=true; g.add(gripR);
+  gripR.position.set(0.25,1.34,0.02); gripR.quaternion.setFromUnitVectors(new THREE.Vector3(0,-1,0), new THREE.Vector3(0.197,-0.512,0.836)); gripR.scale.y=0.966; gripR.castShadow=true; g.add(gripR);   // build pose = EXACTLY the animateRod rest aim onto the reel seat (rod home 0.28/0.9/0.54 + 0.22 up-shaft) — the shop-exit/intro walk-out cutscenes skip animateRod, so a stale build rotation there showed the hand off the shaft
   // resting RIGHT arm — a mirror of the free left arm; shown ONLY while DRIVING the boat (rod stowed astern, so both hands just rest at the sides)
   const gripRrest=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.055,0.52,10),mat(skin)); gripRrest.geometry.translate(0,-0.26,0);
   gripRrest.position.set(0.25,1.34,0.02); gripRrest.rotation.set(0.04,0,0.2); gripRrest.visible=false; gripRrest.castShadow=true; g.add(gripRrest);
@@ -8341,7 +8341,7 @@ function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) retu
   if(fighting){ let z = -s*0.32 + Math.sin(now*0.006)*0.14 + (_thrashT>0?Math.sin(now*0.04)*_thrashT*0.9:0);   // the fight lean MIRRORS to the last angle direction (default +1 = the +X-shoulder lean, = the old ROD_TIP_ROLL look)
     z += -_angleCockSide*0.7;                                                                 // + the transient cock toward the side you just ANGLED (stacks with the held lean, eases back to it)
     rod.rotation.z = lerp(rod.rotation.z, z, 1-Math.pow(0.03,dt)); }   // pole whips left/right with the fight, around its mirrored tip roll
-  else if(_castPhase==='charging'){ rod.rotation.z = lerp(rod.rotation.z, ROD_TIP_ROLL - hs*(0.12 + Math.min(1,_castPower*1.5)*0.46), 1-Math.pow(0.004,dt)); }   // wind-up roll: MONOTONIC sweep to his RIGHT (−0.44 at a feather touch → −0.9 by ~⅔ power) — the old +hs*0.5 base leaned the tip LEFT first, so charge start / the meter's down-swing tipped the rod down-left across his front; now the whole cock path (and the ping-pong ride-down) stays on the +X side, rounding the head to park back-right behind the hat
+  else if(_castPhase==='charging'){ rod.rotation.z = lerp(rod.rotation.z, ROD_TIP_ROLL + hs*(0.76 + Math.min(1,_castPower*1.5)*0.46), 1-Math.pow(0.004,dt)); }   // wind-up roll: MONOTONIC sweep to the THROW side, −X/his LEFT (total +0.44 at a feather touch → +0.9 by ~⅔ power) — one clean swing over from the rest roll, and the meter's ping-pong ride-down never re-crosses his front; the butt already rides the −X holder hand so the shaft stays on that side of the head, parking back behind the hat
   else if(_castPhase!=='ready') rod.rotation.z = lerp(rod.rotation.z, -s*0.32, 1-Math.pow(0.05,dt));   // cast/throw/land hold the tip rolled to the CURRENT fight side (default +1 = the old rightward roll; walk-bob owns it in 'ready' on foot)
   // ---- BODY BRUSH: like the corn parting around the angler, the shaft BRUSHES AROUND the torso/head column instead of
   // clipping through it — sample points along the shaft, find the deepest one inside the body capsule (x0,z≈0, y 0.5–2.0,
