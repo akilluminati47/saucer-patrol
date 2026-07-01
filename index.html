@@ -1265,10 +1265,18 @@ function _horizonTexture(B,weather){
     x.fillStyle=dark; let px=0; while(px<W){ const w=30+Math.random()*50, h=24+Math.random()*46; x.fillRect(px,ground-h,w,h);
       if(Math.random()<0.4){ x.beginPath(); x.moveTo(px,ground-h); x.lineTo(px+w/2,ground-h-14); x.lineTo(px+w,ground-h); x.fill(); } px+=w+18+Math.random()*30; }
   } else {
-    // FARMLANDS / VILLAGE → rolling hills + a tree line
+    // FARMLANDS / VILLAGE → clean rolling hills backed by a soft, continuous forest tree-line
     ridge(120,4,18,dark,0);
     ridge(70,4,16,mid,0);
-    x.fillStyle=lite; for(let px=0;px<W;px+=14){ const h=18+Math.random()*26; x.beginPath(); x.arc(px,ground-h*0.4,h*0.5,Math.PI,0); x.fill(); x.fillRect(px-1,ground-h*0.4,2,h*0.4); }   // little trees
+    // two layered forest canopies — each a SOLID band filled to the ground with a finely-scalloped treetop edge
+    // (no stick-figure trunks, no gaps): a hazy far line, then a darker green near line for depth. Replaces the old
+    // row of little lollipop trees whose thin trunk-bars read as "small bars all over" the lower horizon.
+    const canopy=(base,amp,col,ph)=>{ x.fillStyle=col; x.beginPath(); x.moveTo(0,ground);
+      for(let px=0;px<=W;px+=6){ const n=Math.sin(px*0.09+ph)*0.5+Math.sin(px*0.21+1.3+ph)*0.3+Math.sin(px*0.53+ph)*0.2;
+        x.lineTo(px, ground-base-(n*0.5+0.5)*amp); }
+      x.lineTo(W,ground); x.lineTo(0,ground); x.closePath(); x.fill(); };
+    canopy(30,26,lite,0);                                                        // far, hazy treetops
+    canopy(14,30, night?'#0a1422':sunset?'#2e1b27':'#2f4034', 2.3);              // near, darker green tree-line
   }
   const t=new THREE.CanvasTexture(c); t.wrapS=THREE.RepeatWrapping; t.repeat.x=2; return t;
 }
@@ -7805,6 +7813,26 @@ function dockFromShore(px,pz){
   const n=shoreNormalInto(base.x,base.z)||n0;              // true-perpendicular jut, measured right at the water's edge
   return {sx:base.x, sz:base.z, dx:n.nx, dz:n.nz};
 }
+// When a road/bridge cuts across the fishing pond it can split the water into two portions; find which side holds the
+// most open water so the dock (and the boat moored at its head) never spawns trapped on the small piece. Returns the
+// splitting road line (centroid + normal) plus the sign of the LARGER side, or null if the pond isn't meaningfully divided.
+function pondRoadSplit(L){
+  if(!L || !_roadPts.length) return null;
+  let inx=0,inz=0,snx=0,snz=0,n=0;
+  for(const p of _roadPts){ const dx=p.x-L.x, dz=p.z-L.z; if(dx*dx+dz*dz < L.r*L.r){ inx+=p.x; inz+=p.z; snx+=p.nx; snz+=p.nz; n++; } }
+  if(n<3) return null;                                    // not enough road samples inside the disc → the road doesn't really cross this pond
+  const cx=inx/n, cz=inz/n, nl=Math.hypot(snx,snz);
+  if(nl<1e-3) return null; const nx=snx/nl, nz=snz/nl;    // averaged road normal = the direction that splits the pond
+  let pos=0, neg=0;                                        // sample the disc, tally OPEN WATER either side of the road line
+  for(let gx=-L.r; gx<=L.r; gx+=L.r/12) for(let gz=-L.r; gz<=L.r; gz+=L.r/12){
+    if(gx*gx+gz*gz>L.r*L.r) continue; const wx=L.x+gx, wz=L.z+gz;
+    if(heightAt(wx,wz)>=WATER_LEVEL) continue;            // land, not water
+    if(nearRoad(wx,wz,4)) continue;                       // ignore the bridge-deck strip itself
+    if((wx-cx)*nx+(wz-cz)*nz>=0) pos++; else neg++;
+  }
+  if(pos+neg<6 || Math.min(pos,neg)/Math.max(pos,neg,1)>0.8) return null;   // roughly even split → either bank is fine, no constraint
+  return {cx,cz,nx,nz,sign: pos>=neg?1:-1};
+}
 // build the pier + hut + waypoint + tackle box around the biome's water, and set the spawn/cast spots
 function setupFishingGrounds(){
   disposeFishRig();
@@ -7812,11 +7840,13 @@ function setupFishingGrounds(){
   let sx,sz,dx,dz,found=false;
   if(_fishLake){                                   // march out from the lake centre to a clean shore, road-free
     const lx=_fishLake.x, lz=_fishLake.z, r=_fishLake.r;
-    for(let tries=0; tries<40 && !found; tries++){
+    const split=pondRoadSplit(_fishLake);          // if a road/bridge bisects the pond, keep the dock+boat on the LARGER portion
+    for(let tries=0; tries<60 && !found; tries++){
       const a=rand(0,TAU), ux=Math.cos(a), uz=Math.sin(a);
       let shoreT=null;
       for(let t=3;t<=r*1.5;t+=1){ if(heightAt(lx+ux*t,lz+uz*t)>WATER_LEVEL+0.3){ shoreT=t; break; } }
       if(shoreT==null) continue;
+      if(split){ const sx0=lx+ux*shoreT, sz0=lz+uz*shoreT, s=(sx0-split.cx)*split.nx+(sz0-split.cz)*split.nz; if((s>=0?1:-1)!==split.sign) continue; }   // skip shores on the smaller side of the dividing road
       const d=dockFromShore(lx+ux*shoreT,lz+uz*shoreT); if(!d) continue;   // snap to the waterline + jut straight out (perpendicular to the shore)
       if(nearRoad(d.sx,d.sz,9)) continue;
       const hx=d.sx-d.dx*HUT_IN, hz=d.sz-d.dz*HUT_IN;
@@ -8335,6 +8365,16 @@ function baitShopCam(){ const h=_baitShop;
   const fdx=Math.sin(h.rotation.y), fdz=Math.cos(h.rotation.y);
   return { px:h.position.x+fdx*7.5, py:h.position.y+13, pz:h.position.z+fdz*7.5,
            lx:h.position.x, ly:h.position.y+4.4, lz:h.position.z }; }
+// PAUSE framing for FISHERMAN: a fixed scenic vantage OUT over the water past the dock head, elevated, looking back
+// across to the bait store — guarantees a clean, un-clipped view of the biome regardless of where (or how buried) the
+// player was standing/floating when they hit pause. Returns null if the grounds aren't built (leave the camera as-is).
+function fishPauseCam(){ const h=_baitShop, pd=_fishPierDef; if(!h) return null;
+  const dx = pd?pd.dx:Math.sin(h.rotation.y), dz = pd?pd.dz:Math.cos(h.rotation.y);   // shore→water direction (the dock jut)
+  const headX = _fishSpot?_fishSpot.x : h.position.x+dx*14, headZ = _fishSpot?_fishSpot.z : h.position.z+dz*14;
+  const outX = headX+dx*9, outZ = headZ+dz*9;                                          // stand a touch past the pier head, out on the water
+  const perpx=dz, perpz=-dx;                                                           // slide sideways so the dock leads diagonally to the store (3/4 view)
+  const px = outX+perpx*6, pz = outZ+perpz*6, py = Math.max(heightAt(outX,outZ),WATER_LEVEL)+8;
+  return { px, py, pz, lx:h.position.x, ly:h.position.y+2.4, lz:h.position.z }; }
 function _anglerWalk(a,dt,from,to,f){ a.position.lerpVectors(from,to,clamp(f,0,1));
   const gy=pierGroundY(a.position.x,a.position.z), ty=terrainSurfaceY(a.position.x,a.position.z); a.position.y = gy!=null?Math.max(gy,ty):ty;   // follow the land grade; only stand on the deck where it clears the ground (no sinking into the buried shore end)
   _anglerYaw=Math.atan2(to.x-from.x,to.z-from.z)||_anglerYaw; a.rotation.y=_anglerYaw;
@@ -8708,7 +8748,9 @@ function togglePause(instant){
   clearTimeout(_pauseFadeT);   // kill any pending fade callback so a fast re-toggle can't re-open the menu after we've left it
   if(state===ST.PLAY){ state=ST.PAUSE; _wasDefense=false; _wasFishing=false; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED';
     Audio.beamOn(false); $('#beamHint').style.opacity='0'; setCamTarget(0); markSaveDirty(); }
-  else if(state===ST.FISHING){ state=ST.PAUSE; _wasFishing=true; _wasDefense=false; swapControls('fish'); $('#fishHud').style.display='none'; $('#fishShop').classList.add('hidden'); _fishShopOpen=false; try{ Audio.muteEngines(); }catch(e){} $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED'; setCamTarget(0); markSaveDirty(); }   // stay silent while paused — was wrongly restoring the saucer purr
+  else if(state===ST.FISHING){ state=ST.PAUSE; _wasFishing=true; _wasDefense=false; swapControls('fish'); $('#fishHud').style.display='none'; $('#fishShop').classList.add('hidden'); _fishShopOpen=false; try{ Audio.muteEngines(); }catch(e){} $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED'; setCamTarget(0);
+    try{ const pc=fishPauseCam(); if(pc){ camera.position.set(pc.px,pc.py,pc.pz); camera.lookAt(pc.lx,pc.ly,pc.lz); } }catch(e){}   // scenic vantage across the water to the bait store — never clipped into terrain/objects (world is frozen during PAUSE so this pose sticks)
+    markSaveDirty(); }   // stay silent while paused — was wrongly restoring the saucer purr
   else if(state===ST.DEFENSE){ state=ST.PAUSE; _wasDefense=true; _wasFishing=false; $('#pauseTitle').textContent='PAUSED';
     // fade to black 1200ms → wait 800ms pitch black → fade in 1000ms + show humvee controls menu
     swapControls(true); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true);
