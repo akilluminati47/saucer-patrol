@@ -1768,6 +1768,20 @@ function heightAt(x,z){
   if(h<WATER_LEVEL && h>WATER_LEVEL-3.5) h=WATER_LEVEL-(WATER_LEVEL-h)*1.5;
   return h;
 }
+// height of the VISIBLE ground MESH (bilinear across the 120² displacement grid), not the smooth heightAt() field.
+// The ground is a PlaneGeometry(WORLD*2.2,120,120) whose vertices are displaced to heightAt(); between vertices the
+// surface is a flat facet, so on hills the faceted mesh and the smooth field diverge by up to a cell — enough for the
+// on-foot angler (placed at heightAt) to sink into / float over the slope you actually see. Sampling heightAt at the 4
+// surrounding grid vertices and bilerping reconstructs that facet, so the feet ride the grade of the rendered land.
+function terrainSurfaceY(x,z){
+  const S=WORLD*2.2, half=S/2, cell=S/120;
+  let fx=(x+half)/cell, fz=(z+half)/cell;
+  fx=clamp(fx,0,120-1e-4); fz=clamp(fz,0,120-1e-4);
+  const i=Math.floor(fx), j=Math.floor(fz), tx=fx-i, tz=fz-j;
+  const x0=-half+i*cell, x1=x0+cell, z0=-half+j*cell, z1=z0+cell;
+  const h00=heightAt(x0,z0), h10=heightAt(x1,z0), h01=heightAt(x0,z1), h11=heightAt(x1,z1);
+  return (h00*(1-tx)+h10*tx)*(1-tz)+(h01*(1-tx)+h11*tx)*tz;
+}
 
 const BIOMES=[
   {key:'FARMLANDS', ground:0x4f8a3a, accent:0x7cc24a, sky:0x6fa8d8, day:true,
@@ -1853,14 +1867,19 @@ function buildTarget(kind, biome, forceMale){
     if(kind==='villager' && !female){ const cap=new THREE.Mesh(new THREE.SphereGeometry(0.3,18,14,0,TAU,0,1.2),mat('#6a4a2a',{flat:false})); cap.position.y=1.49; cap.castShadow=true; body.add(cap); }   // a cap hugging the dome (men only — village women go bare-headed with hair)
     if(kind==='islander' && !female){ box(0.4,0.18,0.44,'#3f8f6a',1.66); }
     if(kind==='townie' && !female){ box(0.44,0.1,0.4,pick(['#c0392b','#2980b9']),1.69); }
-    if(female && !burka){   // ONE longhair style, no random variants: a full soft crown + a layered flowing fall + curved face-framing locks, all overlapping to close any seams
+    if(female && !burka){   // two styles (bobcut / long), each built on one gap-free cap — the old crown's thetaLength (1.45 rad ≈ 83°) only
+      // covered the very top of the skull, leaving the temples/ears/nape bald; this cap runs to 2.3 rad (≈132°, past the jawline) so
+      // there's no seam to begin with (regular peds have no visible eyes/face to occlude, so full coverage is safe)
       const hairCol=pick(['#0f0f12','#9c3b26','#5a3a1e','#caa45a']);                        // black · red · brown · blonde
       const hmat={flat:false, r:0.5, m:0.06};                                              // a soft sheen so hair reads as hair, not skin
       const HAIR=(geo,y,x=0,z=0)=>{ const m=new THREE.Mesh(geo,mat(hairCol,hmat)); m.position.set(x,y,z); m.castShadow=true; body.add(m); return m; };
-      HAIR(new THREE.SphereGeometry(0.32,22,18,0,TAU,0,1.45), 1.45);                        // full soft crown hugging the dome, clear of the eyes, over the ears
-      const fall=HAIR(new THREE.SphereGeometry(0.24,18,16), 1.02, 0, -0.14); fall.scale.set(1.05,2.1,0.76);   // layered back fall flowing down the back — overlaps the crown above
-      HAIR(new THREE.SphereGeometry(0.19,14,12), 0.68, 0, -0.16).scale.set(1.05,1.55,0.78);  // softly rounded hair ends reaching further down the back — overlaps the fall above
-      [-1,1].forEach(s=>{ const lock=HAIR(new THREE.CylinderGeometry(0.065,0.035,0.5,10), 1.22, s*0.25, 0.06); lock.rotation.set(0.16,0,s*0.14); });   // curved locks hugging the ears, overlapping the crown
+      HAIR(new THREE.SphereGeometry(0.315,22,18,0,TAU,0,2.3), 1.42);                        // full head-enveloping cap: crown → temples → nape, well past the ears
+      if(Math.random()<0.5){   // bobcut: a flared hem at jaw level, no back-fall
+        HAIR(new THREE.SphereGeometry(0.24,16,12), 1.15).scale.set(1.16,0.62,1.1);
+      } else {                 // long: flowing fall down the back + tapered ends, overlapping the cap above
+        const fall=HAIR(new THREE.SphereGeometry(0.26,18,16), 0.94, 0, -0.11); fall.scale.set(1.0,2.05,0.82);
+        HAIR(new THREE.SphereGeometry(0.2,14,12), 0.56, 0, -0.13).scale.set(0.95,1.5,0.8);
+      }
     }
     size=1.0; points=12; faceY=1.7; faceScale=1.0;
   } else {
@@ -4572,6 +4591,7 @@ function genBiome(idx){
       }
     }
   }
+  if(B.key==='ISLES' && !enabledModes.fisherman) buildAnglerEasterEgg();   // hidden angler nod while flying SAUCER/FBI (the real interactive one spawns in ANGLER mode). Placed AFTER all spawns so its own purge can clear anything overlapping the hut.
   // spawn summary
   if(_spawnDebug.length){
     const xs=targets.map(t=>t.position.x), zs=targets.map(t=>t.position.z);
@@ -7546,7 +7566,19 @@ function disposeFishRig(){ for(const o of _fishRig){ scene.remove(o); disposeObj
   _fishIntro=false; _introFish=null; _introBeam=null; _introDoorPos=null;
   _shopCut=null; _shopCutT=0; _shopWalkFrom=null; _shopWalkTo=null; }
 
-// Bait & Tackle hut: weatherboard cabin, an OPEN doorway you step into for the shop, and a big fish on the facade.
+// a mounted trophy fish (broadside faces +Z, head toward -X, tail toward +X) — reused on all three of the hut's side walls.
+// the `inner` group is offset so the fish's visual mass is centred over the mount point.
+function makeTrophyFish(){
+  const f=new THREE.Group();
+  const inner=new THREE.Group(); inner.position.x=-0.42; f.add(inner);
+  const fb=new THREE.Mesh(new THREE.SphereGeometry(0.62,14,12),mat('#39b0c8')); fb.scale.set(1.6,0.85,0.4); fb.userData.noEm=true; inner.add(fb);   // body
+  const ft=new THREE.Mesh(new THREE.ConeGeometry(0.46,0.7,4),mat('#2f93a8')); ft.rotation.z=Math.PI/2; ft.position.x=1.15; ft.scale.set(1,1,0.35); ft.userData.noEm=true; inner.add(ft);   // tail wrist
+  const fin=new THREE.Mesh(new THREE.ConeGeometry(0.42,0.62,3),mat('#2f93a8')); fin.rotation.z=-Math.PI/2; fin.position.x=1.66; fin.scale.set(1,1.35,0.14); fin.userData.noEm=true; inner.add(fin);   // caudal TAIL FIN — tall, flat, fanning out past the wrist
+  const fe=new THREE.Mesh(new THREE.SphereGeometry(0.08,8,8),mat('#0a0a0a')); fe.position.set(-0.78,0.12,0.18); inner.add(fe);   // eye
+  f.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
+  return f;
+}
+// Bait & Tackle hut: weatherboard cabin, an OPEN doorway you step into for the shop, and trophy fish on the three side walls.
 function buildBaitTackleHut(){
   const g=new THREE.Group();
   const M=(w,h,d,c,y=0,x=0,z=0)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c)); m.position.set(x,y,z); m.castShadow=m.receiveShadow=true; g.add(m); return m; };
@@ -7557,12 +7589,12 @@ function buildBaitTackleHut(){
   M(1.5,2.5,0.36,'#100f0c',1.25,0,2.44);                          // re-cut the dark opening over the frame
   // BAIT & TACKLE sign board over the door (emissive so it reads at dusk)
   const sign=M(4.4,0.95,0.18,'#1d2a33',3.05,0,2.5); sign.material.emissive.set(0xffcf33); sign.material.emissiveIntensity=0.8; sign.userData.noEm=true;
-  // a trophy fish mounted on the facade
-  const fish=new THREE.Group(); fish.position.set(-1.7,1.9,2.46);
-  const fb=new THREE.Mesh(new THREE.SphereGeometry(0.62,14,12),mat('#39b0c8')); fb.scale.set(1.6,0.85,0.4); fb.userData.noEm=true; fish.add(fb);
-  const ft=new THREE.Mesh(new THREE.ConeGeometry(0.46,0.7,4),mat('#2f93a8')); ft.rotation.z=Math.PI/2; ft.position.x=1.15; ft.scale.set(1,1,0.35); ft.userData.noEm=true; fish.add(ft);
-  const fe=new THREE.Mesh(new THREE.SphereGeometry(0.08,8,8),mat('#0a0a0a')); fe.position.set(-0.78,0.12,0.18); fish.add(fe);
-  g.add(fish);
+  // trophy fish centred on each of the three NON-door walls (back + both sides); the +Z storefront keeps the door/sign.
+  // each fish's +Z broadside is turned to face outward from its wall, and sits just proud of the weatherboard.
+  const mountFish=(x,y,z,ry)=>{ const fish=makeTrophyFish(); fish.position.set(x,y,z); fish.rotation.y=ry; g.add(fish); };
+  mountFish(0,1.9,-2.46,Math.PI);        // back wall  (-Z), broadside → -Z
+  mountFish(-2.86,1.9,0,-Math.PI/2);     // left wall  (-X), broadside → -X
+  mountFish(2.86,1.9,0,Math.PI/2);       // right wall (+X), broadside → +X
   g.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
   return g;
 }
@@ -7708,33 +7740,69 @@ function pierGroundY(x,z){
 function onPierHead(x,z){ const P=_fishPierDef; if(!P) return false; const along=(x-P.sx)*P.dx+(z-P.sz)*P.dz; return pierGroundY(x,z)!=null && along>P.len-1.6; }
 // castable from any shore/bridge edge: scan a few rings out (not just one tight one) so you're "at the spot" whenever water is within reach, not only on the pier head
 function nearDeepWater(x,z){ for(let r=2.4;r<=5.2;r+=1.4){ for(let a=0;a<TAU;a+=TAU/10){ if(heightAt(x+Math.cos(a)*r,z+Math.sin(a)*r)<WATER_LEVEL-0.2) return true; } } return false; }
+// remove any pedestrian/animal/vehicle/foliage/structure whose centre falls inside the bait-hut footprint, so nothing
+// spawns clipping through the shop. The hut is 5.6(width)×4.8(depth), storefront +Z along (dx,dz); we test in that local
+// frame with a small margin. Rig meshes tagged userData.baitRig (the hut/pier/boat themselves) are never purged.
+function clearInsideBaitShop(hx,hz,dx,dz){
+  const halfDepth=2.4+0.6, halfWidth=2.8+0.6;   // hut half-dims + a little clearance so nothing pokes through a wall
+  const inside=o=>{ if(!o||!o.position||(o.userData&&o.userData.baitRig)) return false;
+    const rx=o.position.x-hx, rz=o.position.z-hz, along=rx*dx+rz*dz, perp=rx*(-dz)+rz*dx;
+    return Math.abs(along)<halfDepth && Math.abs(perp)<halfWidth; };
+  for(let i=targets.length-1;i>=0;i--){ const o=targets[i]; if(inside(o)){ scene.remove(o); disposeObj(o); targets.splice(i,1); const ci=chasers.indexOf(o); if(ci>=0)chasers.splice(ci,1); } }
+  for(let i=decor.length-1;i>=0;i--){ const o=decor[i]; if(o.userData&&(o.userData.folKind||o.userData.struct)&&inside(o)){ scene.remove(o); disposeObj(o); decor.splice(i,1); } }
+}
 
+// unit shore normal pointing INTO the water = the terrain's steepest-descent direction (perpendicular to the waterline)
+function shoreNormalInto(x,z){ const e=2.0;
+  let nx=-(heightAt(x+e,z)-heightAt(x-e,z)), nz=-(heightAt(x,z+e)-heightAt(x,z-e));
+  const l=Math.hypot(nx,nz); return l<1e-3?null:{nx:nx/l,nz:nz/l}; }
+// derive a "T"-shaped dock from a rough shore/land point: snap the base DOWN to the actual waterline along the shore
+// normal, then take the (recomputed) normal there as the jut direction — so the pier always sticks straight out from
+// the land, perpendicular to the shoreline, instead of skimming along it.
+function dockFromShore(px,pz){
+  const n0=shoreNormalInto(px,pz); if(!n0) return null;
+  let base=null;
+  for(let t=0;t<=24;t+=0.5){ const x=px+n0.nx*t, z=pz+n0.nz*t;
+    if(heightAt(x,z)<=WATER_LEVEL+0.2){ const b=Math.max(0,t-0.5); base={x:px+n0.nx*b, z:pz+n0.nz*b}; break; } }
+  if(!base) return null;                                   // no water down-slope within reach
+  const n=shoreNormalInto(base.x,base.z)||n0;              // true-perpendicular jut, measured right at the water's edge
+  return {sx:base.x, sz:base.z, dx:n.nx, dz:n.nz};
+}
 // build the pier + hut + waypoint + tackle box around the biome's water, and set the spawn/cast spots
 function setupFishingGrounds(){
   disposeFishRig();
-  if(BIOMES[curBiomeIdx] && BIOMES[curBiomeIdx].water){ setupBoatGrounds(); return; }   // ISLES/ocean → fish from the boat
-  try{ Audio.muteEngines(); }catch(e){}   // on foot at a lake/river there is no engine — kill the leftover saucer purr / any diesel carried over from ISLES
+  try{ Audio.muteEngines(); }catch(e){}   // on foot at a lake/river/ocean shore there is no engine — kill the leftover saucer purr / any diesel carried over from a previous ISLES boat session
   let sx,sz,dx,dz,found=false;
   if(_fishLake){                                   // march out from the lake centre to a clean shore, road-free
     const lx=_fishLake.x, lz=_fishLake.z, r=_fishLake.r;
-    for(let tries=0; tries<30 && !found; tries++){
+    for(let tries=0; tries<40 && !found; tries++){
       const a=rand(0,TAU), ux=Math.cos(a), uz=Math.sin(a);
       let shoreT=null;
       for(let t=3;t<=r*1.5;t+=1){ if(heightAt(lx+ux*t,lz+uz*t)>WATER_LEVEL+0.3){ shoreT=t; break; } }
-      if(shoreT==null || nearRoad(lx+ux*shoreT,lz+uz*shoreT,9)) continue;
-      const hx=lx+ux*(shoreT+HUT_IN), hz=lz+uz*(shoreT+HUT_IN);
-      if(heightAt(hx,hz)<=WATER_LEVEL || nearRoad(hx,hz,7)) continue;   // the hut spot itself must be solid, road-free ground — not just the shore point
-      sx=lx+ux*shoreT; sz=lz+uz*shoreT; dx=-ux; dz=-uz; found=true;   // dir points back toward the deep centre
+      if(shoreT==null) continue;
+      const d=dockFromShore(lx+ux*shoreT,lz+uz*shoreT); if(!d) continue;   // snap to the waterline + jut straight out (perpendicular to the shore)
+      if(nearRoad(d.sx,d.sz,9)) continue;
+      const hx=d.sx-d.dx*HUT_IN, hz=d.sz-d.dz*HUT_IN;
+      if(heightAt(hx,hz)<=WATER_LEVEL || nearRoad(hx,hz,12)) continue;   // the store must sit WELL BACK from any road (12u), and on solid ground behind the dock
+      let reaches=false; for(let t=3;t<=16;t+=1.5){ if(heightAt(d.sx+d.dx*t,d.sz+d.dz*t)<WATER_LEVEL-0.4){ reaches=true; break; } }
+      if(!reaches) continue;
+      sx=d.sx; sz=d.sz; dx=d.dx; dz=d.dz; found=true;
     }
   }
-  if(!found){                                      // rivers / ocean / fallback: any shore with deep water ahead
-    for(let i=0;i<400 && !found;i++){
+  if(!found){                                      // rivers / ocean / fallback: any shore with deep water ahead — this is also the ISLES path now (the
+    // ocean is just a very large "lake"), so the bait shop + dock + moored boat spawn the exact same way on every biome
+    const hiH = BIOMES[curBiomeIdx] && BIOMES[curBiomeIdx].water ? 6 : 3;   // island beaches can sit higher above the waterline than a lake bank
+    for(let i=0;i<600 && !found;i++){
       const x=rand(-WORLD*0.7,WORLD*0.7), z=rand(-WORLD*0.7,WORLD*0.7), h=heightAt(x,z);
-      if(h<=WATER_LEVEL+0.3 || h>WATER_LEVEL+3 || nearRoad(x,z,9)) continue;
-      const a=rand(0,TAU), ux=Math.cos(a), uz=Math.sin(a);
-      const hx=x-ux*HUT_IN, hz=z-uz*HUT_IN;
-      if(heightAt(hx,hz)<=WATER_LEVEL || nearRoad(hx,hz,7)) continue;   // the hut spot itself must be solid, road-free ground
-      for(let t=3;t<28;t+=2){ if(heightAt(x+ux*t,z+uz*t)<WATER_LEVEL-0.4){ sx=x; sz=z; dx=ux; dz=uz; found=true; break; } }
+      if(h<=WATER_LEVEL+0.3 || h>WATER_LEVEL+hiH || onVolcano(x,z,4) || nearRoad(x,z,9)) continue;   // never on/near an ISLES volcano cone
+      const d=dockFromShore(x,z); if(!d) continue;                        // base snapped to the waterline, dock juts perpendicular OUT from the land (T-shape)
+      if(onVolcano(d.sx,d.sz,3) || nearRoad(d.sx,d.sz,9)) continue;
+      const hx=d.sx-d.dx*HUT_IN, hz=d.sz-d.dz*HUT_IN;
+      if(heightAt(hx,hz)<=WATER_LEVEL || onVolcano(hx,hz,2) || nearRoad(hx,hz,12)) continue;   // the store must sit WELL BACK from any road + on solid ground behind the dock
+      // the deep water must fall within the dock's own length (≤14u), so the pier truly runs from shore OUT INTO the water
+      let reaches=false; for(let t=3;t<=14;t+=1.5){ if(heightAt(d.sx+d.dx*t,d.sz+d.dz*t)<WATER_LEVEL-0.4){ reaches=true; break; } }
+      if(!reaches) continue;
+      sx=d.sx; sz=d.sz; dx=d.dx; dz=d.dz; found=true;
     }
   }
   if(!found){ DBG.log('FISHGROUNDS no water edge'); return; }
@@ -7746,13 +7814,16 @@ function setupFishingGrounds(){
   const hutX=sx-dx*HUT_IN, hutZ=sz-dz*HUT_IN, hutY=heightAt(hutX,hutZ);
   const hut=buildBaitTackleHut(); hut.position.set(hutX,hutY-0.2,hutZ); hut.rotation.y=ang; scene.add(hut); _fishRig.push(hut); _baitShop=hut;
   _buildingFootprints.push({x:hutX,z:hutZ,r:3.0,top:Math.max(hutY,WATER_LEVEL)+5,base:Math.max(hutY,WATER_LEVEL),kind:'baitHut',rotY:ang,w:5.6,d:4.8,isBox:true});   // footprint so the angler can't clip through the cabin
+  clearInsideBaitShop(hutX,hutZ,dx,dz);   // the hut is placed AFTER genBiome spawned everything → sweep out anything now standing inside it
   _fishSpawn=new THREE.Vector3(hutX+dx*3.0, heightAt(hutX+dx*3.0,hutZ+dz*3.0), hutZ+dz*3.0);   // out FRONT of the door, toward the water
   const wp=buildFishWaypoint(); wp.position.set(headX, WATER_LEVEL+3.2, headZ); scene.add(wp); _fishRig.push(wp); _fishWaypoint=wp;
   const tb=buildTackleBox(); tb.visible=false; scene.add(tb); _fishRig.push(tb); _tackleBox=tb;   // hidden prop; updateTackleBox parks it beside the angler during a cast
-  // a fully-drivable boat moored at the end of every dock, not just ISLES — off to one side of the platform so it doesn't block the direct casting lane
-  { const pdx=dz, pdz=-dx; let bx=headX+pdx*3.2+dx*1.5, bz=headZ+pdz*3.2+dz*1.5;
-    if(heightAt(bx,bz)>WATER_LEVEL-0.3){ bx=headX-pdx*3.2+dx*1.5; bz=headZ-pdz*3.2+dz*1.5; }   // try the other side of the dock
-    if(heightAt(bx,bz)>WATER_LEVEL-0.3){ bx=headX+dx*4.5; bz=headZ+dz*4.5; }                    // last resort: straight out past the head platform
+  // a fully-drivable boat moored at the end of every dock — in GUARANTEED deep water (bed well below the surface, never a
+  // shallow shelf the hull would sit on the sand of): try beside the platform first, then march straight out past the head
+  { const pdx=dz, pdz=-dx, deep=(x,z)=>heightAt(x,z)<WATER_LEVEL-0.8;   // clearly submerged, not a knee-deep shelf
+    let bx=headX+pdx*3.2+dx*1.5, bz=headZ+pdz*3.2+dz*1.5;
+    if(!deep(bx,bz)){ bx=headX-pdx*3.2+dx*1.5; bz=headZ-pdz*3.2+dz*1.5; }                        // try the far side of the dock
+    if(!deep(bx,bz)){ for(let t=2;t<=20;t+=1.5){ const tx=headX+dx*t, tz=headZ+dz*t; bx=tx; bz=tz; if(deep(tx,tz)) break; } }   // else walk out from the head until the bed drops away
     _boat=buildMotorboat(); _boat.position.set(bx,WATER_LEVEL+0.15,bz); _boatYaw=ang; _boat.rotation.y=ang; scene.add(_boat); _fishRig.push(_boat);
     _boatSpeed=0; _boatGearN=0; _fishOnBoat=false; applyBoatSkin(); }
   // on-foot player: starts AT THE DOOR for the intro walk-out, then auto-walks to a stand spot on the pier head
@@ -7857,8 +7928,11 @@ function updateFishing(dt,T){
       if(along>-0.2 && along<P.len+2.6){ const lim=Math.max(0.1,(along>P.len-0.6?1.9:1.25)-ANGLER_R*0.6);
         const perp=clamp(dxp*(-P.dz)+dzp*P.dx, -lim, lim);
         _angler.position.x=P.sx+P.dx*along-P.dz*perp; _angler.position.z=P.sz+P.dz*along+P.dx*perp; } } }
-  const gy=pierGroundY(_angler.position.x,_angler.position.z);
-  _angler.position.y = (gy!=null ? gy : heightAt(_angler.position.x,_angler.position.z)) + _jumpY;
+  const gy=pierGroundY(_angler.position.x,_angler.position.z), ty=terrainSurfaceY(_angler.position.x,_angler.position.z);
+  // ride the VISIBLE ground grade (ty), but where the pier deck rises above it (out over the water) stand on the deck.
+  // Near the shore the flat deck (WATER_LEVEL+0.55) is cut down INTO the higher land, so snapping to it made the fisherman
+  // sink into the hillside — max() keeps him on the land there and only lifts him onto the planks once they clear the ground.
+  _angler.position.y = (gy!=null ? Math.max(gy, ty) : ty) + _jumpY;
   _angler.scale.y = (_slideT>0||crouching) ? 0.62 : lerp(_angler.scale.y, 1, 1-Math.pow(0.04,dt));   // squat while sliding or crouching, snappy spring-back
   _angler.rotation.y=_anglerYaw;
   // full box hauled in both hands (rod stowed) while selling; the handle+arms stay stable, the box body bobs. Otherwise the rod sways with the walk.
@@ -8147,7 +8221,7 @@ function updateFishIntro(dt,T){
     if(ct>=cruiseDur){ _fishCamYaw=_boatYaw; try{Audio.setHumveeEngine(0);}catch(e){} endFishIntro(); }
   } else {                                                 // beat 3 — the fisherman steps out of the shop
     const f=clamp((_introT-4.2)/2.0,0,1);
-    if(_introDoorPos && _fishSpawn){ _angler.position.lerpVectors(_introDoorPos,_fishSpawn,f); _angler.position.y=heightAt(_angler.position.x,_angler.position.z);
+    if(_introDoorPos && _fishSpawn){ _angler.position.lerpVectors(_introDoorPos,_fishSpawn,f); _angler.position.y=terrainSurfaceY(_angler.position.x,_angler.position.z);
       _anglerYaw=Math.atan2(_fishSpawn.x-_introDoorPos.x,_fishSpawn.z-_introDoorPos.z)||_anglerYaw; _angler.rotation.y=_anglerYaw;
       _angler.userData.walkPhase+=dt*9; const sw=Math.sin(_angler.userData.walkPhase)*0.5; if(_angler.userData.legL){ _angler.userData.legL.rotation.x=sw; _angler.userData.legR.rotation.x=-sw; } }
     const px=_angler.position.x,py=_angler.position.y,pz=_angler.position.z;
@@ -8164,7 +8238,7 @@ function baitShopCam(){ const h=_baitShop;
   return { px:h.position.x+fdx*7.5, py:h.position.y+13, pz:h.position.z+fdz*7.5,
            lx:h.position.x, ly:h.position.y+4.4, lz:h.position.z }; }
 function _anglerWalk(a,dt,from,to,f){ a.position.lerpVectors(from,to,clamp(f,0,1));
-  const gy=pierGroundY(a.position.x,a.position.z); a.position.y = gy!=null?gy:heightAt(a.position.x,a.position.z);
+  const gy=pierGroundY(a.position.x,a.position.z), ty=terrainSurfaceY(a.position.x,a.position.z); a.position.y = gy!=null?Math.max(gy,ty):ty;   // follow the land grade; only stand on the deck where it clears the ground (no sinking into the buried shore end)
   _anglerYaw=Math.atan2(to.x-from.x,to.z-from.z)||_anglerYaw; a.rotation.y=_anglerYaw;
   a.userData.walkPhase+=dt*9; const sw=Math.sin(a.userData.walkPhase)*0.5;
   if(a.userData.legL){ a.userData.legL.rotation.x=sw; a.userData.legR.rotation.x=-sw; } }
@@ -8221,33 +8295,35 @@ function buildMotorboat(){
 function applyBoatSkin(){ const b=BOAT_CAT.find(x=>x.id===_fishGear.boat)||BOAT_CAT[0];
   _boatPower=b.power;
   if(_boat && _boat.userData && _boat.userData.hull) _boat.userData.hull.material.color.set(b.hull); }
-function setupBoatGrounds(){
-  // an island shore with open water ahead → hut on the land side, boat moored on the water side
-  // same validation strength as the on-foot lake/river placement: the hut SPOT itself (not just the shore point) must be verified solid + road-free
-  let sx,sz,dx,dz,found=false,hutX,hutZ,hutY;
-  for(let i=0;i<500 && !found;i++){
-    const x=rand(-WORLD*0.6,WORLD*0.6), z=rand(-WORLD*0.6,WORLD*0.6), h=heightAt(x,z);
-    if(h<=WATER_LEVEL+0.3 || h>WATER_LEVEL+6) continue;
-    if(onVolcano(x,z,6) || nearRoad(x,z,9)) continue;       // the bait store belongs on a main island shore — never a volcano cone or a road
-    const a=rand(0,TAU), ux=Math.cos(a), uz=Math.sin(a); let okW=true;
-    for(let t=4;t<28;t+=3){ if(heightAt(x+ux*t,z+uz*t)>WATER_LEVEL-0.5){ okW=false; break; } }
-    if(!okW) continue;
-    const hx=x-ux*HUT_IN, hz=z-uz*HUT_IN, hy=heightAt(hx,hz);
-    if(hy<=WATER_LEVEL || onVolcano(hx,hz,2) || nearRoad(hx,hz,7)) continue;   // the hut spot itself must be solid, clear ground — the actual fix for the off-land hut bug
-    sx=x; sz=z; dx=ux; dz=uz; hutX=hx; hutZ=hz; hutY=hy; found=true;
+// ISLES-only angler easter egg: while flying SAUCER/FBI (never during an actual ANGLER run — that builds the real,
+// interactive Bait & Tackle grounds via setupFishingGrounds), drop the same hut + dock + moored boat in as ordinary
+// scenery so an observant player can spot it. Purely decorative: no _fishPierDef/_baitShop/_boat/_fishRig wiring —
+// just meshes tracked in `decor` (auto-cleared every genBiome) plus a footprint so traffic/peds don't clip through the hut.
+function buildAnglerEasterEgg(){
+  let sx,sz,ux,uz,found=false;
+  for(let i=0;i<400 && !found;i++){
+    const x=rand(-WORLD*0.7,WORLD*0.7), z=rand(-WORLD*0.7,WORLD*0.7), h=heightAt(x,z);
+    if(h<=WATER_LEVEL+0.3 || h>WATER_LEVEL+6 || onVolcano(x,z,4) || nearRoad(x,z,9)) continue;
+    const d=dockFromShore(x,z); if(!d) continue;                        // waterline base + perpendicular jut (T-shape), same as the real grounds
+    if(onVolcano(d.sx,d.sz,3) || nearRoad(d.sx,d.sz,9)) continue;
+    const hx=d.sx-d.dx*HUT_IN, hz=d.sz-d.dz*HUT_IN;
+    if(heightAt(hx,hz)<=WATER_LEVEL || onVolcano(hx,hz,2) || nearRoad(hx,hz,12)) continue;   // store well back from roads, on solid ground
+    let reaches=false; for(let t=3;t<=14;t+=1.5){ if(heightAt(d.sx+d.dx*t,d.sz+d.dz*t)<WATER_LEVEL-0.4){ reaches=true; break; } }
+    if(reaches){ sx=d.sx; sz=d.sz; ux=d.dx; uz=d.dz; found=true; }
   }
-  if(!found){ sx=0; sz=-WORLD*0.4; dx=0; dz=1; hutX=sx-dx*HUT_IN; hutZ=sz-dz*HUT_IN; hutY=heightAt(hutX,hutZ); }   // fallback: open water near a map edge
-  const ang=Math.atan2(dx,dz);
-  const hut=buildBaitTackleHut(); hut.position.set(hutX,Math.max(hutY,WATER_LEVEL)-0.2,hutZ); hut.rotation.y=ang; scene.add(hut); _fishRig.push(hut); _baitShop=hut;
-  _buildingFootprints.push({x:hutX,z:hutZ,r:3.0,top:Math.max(hutY,WATER_LEVEL)+5,base:Math.max(hutY,WATER_LEVEL),kind:'baitHut',rotY:ang,w:5.6,d:4.8,isBox:true});   // footprint so the angler can't clip through the cabin
-  const bx=sx+dx*5, bz=sz+dz*5;
-  _boat=buildMotorboat(); _boat.position.set(bx,WATER_LEVEL+0.15,bz); _boatYaw=ang; _boat.rotation.y=ang; scene.add(_boat); _fishRig.push(_boat);
-  _boatSpeed=0; _boatGearN=0; _fishOnBoat=true; _fishCamYaw=ang; _shopArmed=false;
-  _angler=buildPlayerAngler(); _angler.position.set(bx,WATER_LEVEL+0.7,bz); _angler.rotation.y=ang; scene.add(_angler); _fishRig.push(_angler);
-  _anglerYaw=ang; _autoWalk=false; _anglerAtSpot=true; _fishSpot=new THREE.Vector3(bx+dx*10,WATER_LEVEL,bz+dz*10);
-  applyRodSkin(); syncFishGear(); applyTackleBoxScale(); applyBoatSkin();   // paint the hull + set diesel power from the equipped boat material
-  startFishIntro();
-  DBG.log('BOATGROUNDS hut('+Math.round(hutX)+','+Math.round(hutZ)+') boat('+Math.round(bx)+','+Math.round(bz)+')');
+  if(!found) return;
+  const len=13, ang=Math.atan2(ux,uz);
+  const pier=buildFishPier(sx,sz,len,ang); pier.userData.baitRig=true; scene.add(pier); decor.push(pier);
+  const headX=sx+ux*(len+1), headZ=sz+uz*(len+1);
+  const hutX=sx-ux*HUT_IN, hutZ=sz-uz*HUT_IN, hutY=heightAt(hutX,hutZ);
+  const hut=buildBaitTackleHut(); hut.userData.baitRig=true; hut.position.set(hutX,hutY-0.2,hutZ); hut.rotation.y=ang; scene.add(hut); decor.push(hut);
+  _buildingFootprints.push({x:hutX,z:hutZ,r:3.0,top:Math.max(hutY,WATER_LEVEL)+5,base:Math.max(hutY,WATER_LEVEL),kind:'baitHut',rotY:ang,w:5.6,d:4.8,isBox:true});
+  const pdx=uz, pdz=-ux, deep=(x,z)=>heightAt(x,z)<WATER_LEVEL-0.8; let bx=headX+pdx*3.2+ux*1.5, bz=headZ+pdz*3.2+uz*1.5;
+  if(!deep(bx,bz)){ bx=headX-pdx*3.2+ux*1.5; bz=headZ-pdz*3.2+uz*1.5; }
+  if(!deep(bx,bz)){ for(let t=2;t<=20;t+=1.5){ const tx=headX+ux*t, tz=headZ+uz*t; bx=tx; bz=tz; if(deep(tx,tz)) break; } }
+  const boat=buildMotorboat(); boat.userData.baitRig=true; boat.position.set(bx,WATER_LEVEL+0.15,bz); boat.rotation.y=ang; scene.add(boat); decor.push(boat);
+  clearInsideBaitShop(hutX,hutZ,ux,uz);   // sweep out any foliage/target/structure that landed inside the egg hut (rig is tagged baitRig, so it survives)
+  DBG.log('EGGDOCK hut('+Math.round(hutX)+','+Math.round(hutZ)+') boat('+Math.round(bx)+','+Math.round(bz)+')');
 }
 // ---- ISLES: step ashore when beached / climb back aboard (hold Q on keyboard, hold Ⓨ on the pad) ----
 function boatLandSpot(){ if(!_boat) return null; const b=_boat.position;        // nearest dry ground within reach of the hull
@@ -8260,7 +8336,7 @@ function boatLandSpot(){ if(!_boat) return null; const b=_boat.position;        
 }
 function disembarkBoat(){ const land=boatLandSpot(); if(!land){ toast('Nose the boat onto the shore to step off','var(--warn)',2200); return false; }
   _fishOnBoat=false; _autoWalk=false; _anglerAtSpot=false; _boatSpeed=0; _castPhase='ready'; hideBobber();
-  _angler.position.set(land.x, heightAt(land.x,land.z), land.z);
+  _angler.position.set(land.x, terrainSurfaceY(land.x,land.z), land.z);
   _anglerYaw=Math.atan2(_boat.position.x-land.x, _boat.position.z-land.z); _fishCamYaw=_anglerYaw; _angler.rotation.y=_anglerYaw;
   if(_boat.userData.rod) _boat.userData.rod.visible=false; if(_angler.userData._rod) _angler.userData._rod.visible=true;
   toast('Ashore — hold Q / Ⓨ by the boat to climb back in','var(--neon)',2600);
@@ -8512,10 +8588,10 @@ function swapControls(mode){ const s=$('#saucerCtrls'),f=$('#fbiCtrls'),fi=$('#f
 function togglePause(instant){
   if(!$('#levels').classList.contains('hidden')){ closeLevels(); return; }
   clearTimeout(_pauseFadeT);   // kill any pending fade callback so a fast re-toggle can't re-open the menu after we've left it
-  if(state===ST.PLAY){ state=ST.PAUSE; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED';
+  if(state===ST.PLAY){ state=ST.PAUSE; _wasDefense=false; _wasFishing=false; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED';
     Audio.beamOn(false); $('#beamHint').style.opacity='0'; setCamTarget(0); markSaveDirty(); }
-  else if(state===ST.FISHING){ state=ST.PAUSE; _wasFishing=true; swapControls('fish'); $('#fishHud').style.display='none'; $('#fishShop').classList.add('hidden'); _fishShopOpen=false; try{ Audio.muteEngines(); }catch(e){} $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED'; setCamTarget(0); markSaveDirty(); }   // stay silent while paused — was wrongly restoring the saucer purr
-  else if(state===ST.DEFENSE){ state=ST.PAUSE; _wasDefense=true; $('#pauseTitle').textContent='PAUSED';
+  else if(state===ST.FISHING){ state=ST.PAUSE; _wasFishing=true; _wasDefense=false; swapControls('fish'); $('#fishHud').style.display='none'; $('#fishShop').classList.add('hidden'); _fishShopOpen=false; try{ Audio.muteEngines(); }catch(e){} $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED'; setCamTarget(0); markSaveDirty(); }   // stay silent while paused — was wrongly restoring the saucer purr
+  else if(state===ST.DEFENSE){ state=ST.PAUSE; _wasDefense=true; _wasFishing=false; $('#pauseTitle').textContent='PAUSED';
     // fade to black 1200ms → wait 800ms pitch black → fade in 1000ms + show humvee controls menu
     swapControls(true); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true);
     if(instant){ clearTimeout(_pauseFadeT); fade(0,0); setCamTarget(0); $('#pause').classList.remove('hidden'); }   // focus-loss: menu immediately (a fade-to-black here can stick if timers are throttled while backgrounded)
@@ -8615,23 +8691,34 @@ function buildBiomeChips(){
   });
 }
 function modeInProgress(){ return $('#resumeGameBtn').style.display!=='none' || state===ST.PAUSE; }
-function applyModeSwitch(key){
+// pure prediction of what applyModeSwitch(key) would do to enabledModes, without mutating anything —
+// shared by applyModeSwitch (the real mutation) and openModeConfirm (the confirm-dialog preview) so the
+// dialog can never claim a different outcome than what actually happens. null = the switch is blocked.
+function nextModes(key){
+  const m={saucer:enabledModes.saucer, fbi:enabledModes.fbi, fisherman:enabledModes.fisherman};
   if(key==='fisherman'){
-    if(enabledModes.fisherman){ enabledModes.fisherman=false; enabledModes.saucer=true; enabledModes.fbi=true; }   // off → back to the standard saucer+FBI pair
-    else { enabledModes.fisherman=true; enabledModes.saucer=false; enabledModes.fbi=false; }                       // on → fishing owns the run; the abduction pair switches off
-  } else if(enabledModes.fisherman){                 // picking an abduction mode while fishing → leave fishing, this one only
-    enabledModes.fisherman=false; enabledModes.saucer=false; enabledModes.fbi=false; enabledModes[key]=true;
-  } else if(enabledModes[key]){
-    if(!(enabledModes.saucer&&enabledModes.fbi)) return;   // never disable the last abduction mode
-    enabledModes[key]=false;
-  } else enabledModes[key]=true;
+    if(m.fisherman){ m.fisherman=false; m.saucer=true; m.fbi=true; }   // off → back to the standard saucer+FBI pair
+    else { m.fisherman=true; m.saucer=false; m.fbi=false; }            // on → fishing owns the run; the abduction pair switches off
+  } else if(m.fisherman){                            // picking an abduction mode while fishing → leave fishing, this one only
+    m.fisherman=false; m.saucer=false; m.fbi=false; m[key]=true;
+  } else if(m[key]){
+    if(!(m.saucer&&m.fbi)) return null;               // never disable the last abduction mode
+    m[key]=false;
+  } else m[key]=true;
+  return m;
+}
+function modeLabel(m){ return m.fisherman?'ANGLER':(m.saucer&&m.fbi?'SAUCER + FBI':(m.fbi?'FBI':'SAUCER')); }
+function applyModeSwitch(key){
+  const m=nextModes(key); if(!m) return;
+  enabledModes.saucer=m.saucer; enabledModes.fbi=m.fbi; enabledModes.fisherman=m.fisherman;
   buildModeChips(); buildBiomeChips(); markSaveDirty();   // exclusivity flips several chips at once; biome row regrays METROPOLIS for fishing
 }
 let _modeConfirmKey=null;
 function openModeConfirm(key){
+  const m=nextModes(key);
+  if(!m) return;                                          // switch is blocked (last abduction mode) — nothing to confirm, same as the silent no-op elsewhere
   _modeConfirmKey=key;
-  const goingTo = key==='fisherman' ? (enabledModes.fisherman?'the abduction modes':'ANGLER') : key.toUpperCase();
-  $('#modeConfirmMsg').textContent='Your current run will end and switch to '+goingTo+'.';
+  $('#modeConfirmMsg').textContent='Your current run will end and switch to '+modeLabel(m)+'.';
   $('#modeConfirmVeil').style.display='block';
   $('#modeConfirm').classList.remove('hidden');
   focusIndex=0; refreshFocus();   // default focus lands on YES
@@ -8646,8 +8733,10 @@ function closeModeConfirm(){
     // switching mid-run abandons it outright (no partial resume into a mismatched mode) — same teardown as MAIN MENU
     // (this is the fix for the saucer-missing bug: applyModeSwitch alone never restored Saucer.group.visible/HUD/audio)
     disposeFishRig(); resetRunState();
+    _wasDefense=false; _wasFishing=false;   // this run is gone for good (no resume) — a stale flag here would hijack a LATER, unrelated pause→menu→resume into the wrong mode
     $('#resumeGameBtn').style.display='none'; $('#restartBtn').style.display='none'; $('#startBtn').style.display='';
     applyModeSwitch(key);
+    swapControls(enabledModes.fisherman?'fish':(!enabledModes.saucer&&enabledModes.fbi));   // show the controls for the mode we're actually switching to, not the abandoned one (resetRunState above only knew the old mode)
   }
 }; }
 { const nb=$('#modeConfirmNo'); if(nb) nb.onclick=()=>{ Audio.sfx.ui(); closeModeConfirm(); }; }
