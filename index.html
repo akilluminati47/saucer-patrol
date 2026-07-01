@@ -1669,7 +1669,7 @@ let _hookTension=0, _landProgress=0, _idleHookT=0, _fightT=0, _beamPrev=false;
 let _castBtnPrev=false, _ctxPrev=false, _fishPitch=0;   // X=cast (edge-triggered), Y=cancel/context, first-person look pitch
 let _handSwap=0;                                        // cast wind-up: 0 = rod held out on the +X (screen-left) side · 1 = rod MIRRORED across to the −X side with the +X holder hand reaching over to it for the throw
 let _reelHand=0, _reelCrankT=0, _reelBob=0, _fightSide=1;   // fight rig blend: 0 = cast/rest pose → 1 = fight pose. The +X (screen-left) hand HOLDS the rod throughout; the −X hand is the REELING hand that swings across to the pole only while fighting; _reelCrankT/_reelBob drive its crank-bounce. _fightSide = which shoulder the fight lift-over leans over, mirrored to the LAST angle direction (+1 default = the +X shoulder)
-let _angleCD=0, _angleAnimT=0, _angleAnimSide=0, _angleCockSide=0, _anglePull=0, _angleLPrev=false, _angleRPrev=false, _angleAxisPrev=0;   // ANGLE move (Q·LB = his LEFT / E·RB = his right / touch alternates): cooldown, side-sweep timer, raw side, SMOOTHED cock side (−1 the fisherman's left / +1 his right, +z leans the tip left), queued green-bar pull (delivered smoothly, no teleport), + edge trackers
+let _angleCD=0, _angleAnimT=0, _angleAnimSide=0, _angleCockSide=0, _anglePull=0, _angleLPrev=false, _angleRPrev=false, _angleAxisPrev=0, _lureDartT=0;   // ANGLE move (Q·LB = his LEFT / E·RB = his right / touch alternates): cooldown, side-sweep timer, raw side, SMOOTHED cock side (−1 the fisherman's left / +1 his right, +z leans the tip left), queued green-bar pull (delivered smoothly, no teleport), + edge trackers
 // on-foot moveset (sprint/jump/crouch-slide) + adjustable third-person camera (zoom + pitch)
 let _fishZoom=12, _fishZoomCam=12, _fishCamPitch=0.55;  // third-person camera distance (d-pad/scroll) + smoothed ground-hug distance + downward tilt (right-stick/RMB)
 let _jumpVel=0, _jumpY=0, _jumpPrev=false;              // jump physics (vertical hop above the ground)
@@ -7671,7 +7671,7 @@ function disposeFishRig(){ for(const o of _fishRig){ scene.remove(o); disposeObj
   _angler=null; _autoWalk=false; _walkTarget=null; _anglerAtSpot=false; _fishPierDef=null;
   _castPhase='ready'; _bobber=null; _fishLine=null; _biteFish=null; _castPower=0; _hookTension=0; _landProgress=0; _idleHookT=0; _beamPrev=false; _castBtnPrev=false; _ctxPrev=false; _fishPitch=0;
   _throwT=0; _throwFrom=null; _throwTo=null; _landAnimT=0; _ripples.length=0; _wakeDist=0; _wakeZig=0; _reelStart=null; _reelFishStart=null; _thrashT=0; _stepSignPrev=0; _reelFishOffX=0; _reelFishOffZ=0; try{Audio.reelReset();}catch(e){}
-  _handSwap=0; _reelHand=0; _reelCrankT=0; _reelBob=0; _fightSide=1; _angleCD=0; _angleAnimT=0; _angleAnimSide=0; _angleCockSide=0; _anglePull=0; _angleLPrev=false; _angleRPrev=false; _angleAxisPrev=0;   // reset the cast hand-swap, the fight rig + the ANGLE move
+  _handSwap=0; _reelHand=0; _reelCrankT=0; _reelBob=0; _fightSide=1; _angleCD=0; _angleAnimT=0; _angleAnimSide=0; _angleCockSide=0; _anglePull=0; _angleLPrev=false; _angleRPrev=false; _angleAxisPrev=0; _lureDartT=0;   // reset the cast hand-swap, the fight rig + the ANGLE move (incl. the CATCH ME lure-twitch dart)
   _jumpVel=0; _jumpY=0; _jumpPrev=false; _slideT=0; _slideVX=0; _slideVZ=0; _slidePrev=false; _crouchPrev=false; _sprintOn=false; _sprTogPrev=false; _tbPopT=0; _tbStoreT=0; _fishZoom=12; _fishZoomCam=12; _fishCamPitch=0.55; _boardHoldT=0;
   _quotaScene=false; _quotaT=0; _telBeam=null; _phoneShown=false; const ph=document.getElementById('fishPhone'); if(ph) ph.classList.remove('on');
   _boat=null; _boatSpeed=0; _boatGearN=0;
@@ -8449,17 +8449,34 @@ function updateCast(dt,inp){
     if(_bobber && _throwTo){ const tip=rodTipPos(), e=f*f;       // hang under the tip early (as it cocks forward), accelerate out to the water
       _bobber.position.set(lerp(tip.x,_throwTo.x,e), lerp(tip.y-0.35,_throwTo.y,e)+Math.sin(f*Math.PI)*1.2, lerp(tip.z,_throwTo.z,e)); _bobber.visible=true; }
     if(f>=1 && _throwTo){ const lx=_throwTo.x, lz=_throwTo.z; placeBobber(lx,lz); spawnWaterRing(lx,lz); try{ Audio.sfx.ploop(); }catch(e){}   // splashdown ripple + ploop
-      _castPhase='cast'; _biteApproach=0; _biteWaitT=0; _biteFish=null;
+      _castPhase='cast'; _biteApproach=0; _biteWaitT=0; _biteFish=null; _lureDartT=0;
       let bd=1e9; for(const fsh of _fishes){ if(!fsh.userData.alive) continue; const dd=(fsh.position.x-lx)**2+(fsh.position.z-lz)**2; if(dd<bd && dd<34*34){ bd=dd; _biteFish=fsh; } }
       if(_biteFish) _biteFish.userData._biteStart=Math.max(1,Math.sqrt(bd)); }
     return;
   }
   if(_castPhase==='cast'){
     _biteWaitT+=dt;
+    if(_lureDartT>0) _lureDartT=Math.max(0,_lureDartT-dt);
+    // ANGLE during CATCH ME: twitch the lure — a slight pull in toward the angler + the ring wake & splash. The commotion
+    // attracts a farther fish that hasn't started the chase yet (re-scans wider than the splashdown's 34), and a fish
+    // already chasing DARTS once per angle. Same per-pole _angleCD as the fight, so it can't be spammed.
+    if((alEdge||arEdge||axEdgeL||axEdgeR) && _angleCD<=0 && _bobber){
+      _angleCD=angleTimer();
+      const b=_bobber.position, tax=_angler.position.x-b.x, taz=_angler.position.z-b.z, tal=Math.hypot(tax,taz)||1;
+      if(tal>3.0){ const nx2=b.x+tax/tal*0.8, nz2=b.z+taz/tal*0.8;                        // never drag it up to his feet
+        if(heightAt(nx2,nz2) < WATER_LEVEL+0.05){ b.x=nx2; b.z=nz2; } }                   // stay on water — skip the pull at the bank, keep the commotion
+      spawnWaterRing(b.x,b.z); try{ Audio.sfx.splash(0.55); }catch(e){} try{ vibrate(0.3*settings.shake,0.2*settings.shake,70); }catch(e){}
+      if(_biteFish && _biteFish.userData.alive){ _lureDartT=0.55; }                       // chasing fish surges on the twitch
+      else { let bd2=1e9, pick=null;                                                      // no chaser yet → the splash carries farther than the splashdown did
+        for(const fsh of _fishes){ if(!fsh.userData.alive) continue; const dd=(fsh.position.x-b.x)**2+(fsh.position.z-b.z)**2; if(dd<bd2 && dd<60*60){ bd2=dd; pick=fsh; } }
+        if(pick){ _biteFish=pick; pick.userData._biteStart=Math.max(1,Math.sqrt(bd2)); } }
+      DBG.log('LURETWITCH '+(_biteFish?(_lureDartT>0?'dart':'attract d='+Math.round(Math.sqrt((_biteFish.position.x-b.x)**2+(_biteFish.position.z-b.z)**2))):'no fish')+' cd='+_angleCD);
+    }
     if(_biteFish && _biteFish.userData.alive && _bobber){
       const b=_bobber.position, fxd=b.x-_biteFish.position.x, fzd=b.z-_biteFish.position.z, d=Math.hypot(fxd,fzd);
       const riverFish=_biteFish.userData.riverT!==undefined;     // PYRAMIDS Nile fish flow by fast → they dart onto the bait quickly
-      const step=Math.min(d,(2.2+_lureTier*1.0+(riverFish?3.2:0))*dt);   // better lure → fish comes faster
+      const dartK=1+(_lureDartT>0?2.6*(_lureDartT/0.55):0);      // ANGLE twitch: one hard dart that eases off over ~half a second
+      const step=Math.min(d,(2.2+_lureTier*1.0+(riverFish?3.2:0))*dartK*dt);   // better lure → fish comes faster
       if(d>0.6){ _biteFish.position.x+=fxd/d*step; _biteFish.position.z+=fzd/d*step; _biteFish.rotation.y=Math.atan2(fxd,fzd); }
       _biteApproach=clamp(1-d/(_biteFish.userData._biteStart||1),0,1);
       if(_bobber&&_bobber.userData.hook) _bobber.userData.hook.rotation.y=Math.atan2(fxd,fzd);   // hook cone angles toward the incoming fish
