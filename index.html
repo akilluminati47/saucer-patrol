@@ -1679,7 +1679,7 @@ let _sprintOn=false, _sprTogPrev=false;                 // L3 toggles sustained 
 let _tbPopT=0, _tbStoreT=0;                               // tackle box pop-in (0 hidden → 1 full beside the angler) + post-catch shake timer
 let _lureTier=0;                        // 0 bare hook · 1 nightcrawler · 2 frog · 3 shiner (shop sets this in pass 6). Start bare — buy a lure to land the big ones
 const _LURE_NAME=['bare hook','nightcrawler','frog','shiner'];
-const LURE_FISH_SCALE=[1.0,1.5,2.0,2.8];   // a better bait pulls way bigger fish — the pond visibly jumps in size when you tie one on (bare hook fishes small)
+const LURE_FISH_SCALE=[1.0,1.5,2.0,1.5];   // a better bait pulls way bigger fish (bare hook fishes small); the shiner matches the nightcrawler's size pump — its edge is the payout, not giants
 const PRIZE_DNA=[0,1000,2500,5000];        // a landed prize/trophy fish pays by the lure that fooled it: bare(snaps) · nightcrawler 1k · frog 2.5k · shiner 5k
 function fishLureMul(){ return (typeof enabledModes!=='undefined'&&enabledModes.fisherman)?(LURE_FISH_SCALE[_lureTier]||1):1; }   // current bait's size pump (fishing mode only)
 function fishVisualScale(base,rough){ return base*Math.min((rough?2:1)*fishLureMul(), 3.2); }   // mesh scale = species size × prize(2×) × lure pump, capped so a prize+shiner stays sane; fightScale stays un-pumped
