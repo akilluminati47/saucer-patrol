@@ -8211,7 +8211,11 @@ function updateCast(dt,inp){
   }
   if(_castPhase==='bite'){
     _biteWindowT-=dt;
-    if(cbEdge){ _castPhase='hooked'; _hookTension=0.15; _landProgress=0; _idleHookT=0; _fightT=rand(0.6,1.4); _thrashT=0;
+    if(cbEdge){ _castPhase='hooked'; _hookTension=0.15; _landProgress=0; _idleHookT=0; _fightT=rand(0.6,1.4);
+      const rough=_biteFish?!!_biteFish.userData.rough:false;
+      _thrashT=rough?0.95:0.75;                                                                            // setting the hook → the fish gives an AGGRESSIVE shake right away (decays over ~0.8s)
+      try{ vibrate((rough?1.0:0.8)*settings.shake,(rough?0.75:0.55)*settings.shake,rough?240:190); }catch(e){}   // sharp set-the-hook rumble
+      try{ Audio.sfx.arrive(); }catch(e){}                                                                 // punctuate the hook-set with the waypoint chime
       if(_bobber)_reelStart=_bobber.position.clone();
       _reelFishStart=_biteFish?_biteFish.position.clone():null;   // capture where the fish WAITS (real depth + distance) → it's pulled up at an angle from there, never snapped onto the bobber
       if(_bobber&&_bobber.userData.hook) _bobber.userData.hook.rotation.y=0;   // the group aim (aimBobberAtFish) now points the cone at the fish
