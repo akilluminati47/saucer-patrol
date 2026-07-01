@@ -1873,9 +1873,12 @@ function buildTarget(kind, biome, forceMale){
       const hairCol=pick(['#0f0f12','#9c3b26','#5a3a1e','#caa45a']);                        // black · red · brown · blonde
       const hmat={flat:false, r:0.5, m:0.06};                                              // a soft sheen so hair reads as hair, not skin
       const HAIR=(geo,y,x=0,z=0)=>{ const m=new THREE.Mesh(geo,mat(hairCol,hmat)); m.position.set(x,y,z); m.castShadow=true; body.add(m); return m; };
-      HAIR(new THREE.SphereGeometry(0.315,22,18,0,TAU,0,2.3), 1.42);                        // full head-enveloping cap: crown → temples → nape, well past the ears
-      if(Math.random()<0.5){   // bobcut: a flared hem at jaw level, no back-fall
-        HAIR(new THREE.SphereGeometry(0.24,16,12), 1.15).scale.set(1.16,0.62,1.1);
+      // face-revealing: a full crown cap keeps the top + hairline, then a temples→nape fall that FRAMES the face with an open wedge at the front (+Z) so the face shows
+      const FRONT=Math.PI/2, GAP=1.55;                                                       // ~89° opening centred on the face (phi=π/2 is the +Z front)
+      HAIR(new THREE.SphereGeometry(0.32,22,12,0,TAU,0,1.12), 1.42);                          // crown cap: whole top of the skull incl. the front hairline
+      HAIR(new THREE.SphereGeometry(0.315,24,16, FRONT+GAP/2, TAU-GAP, 0.92,1.4), 1.42);      // temples→nape fall, past the ears; front wedge left open so the face is revealed
+      if(Math.random()<0.5){   // bobcut: a flared hem at jaw level, tucked to the sides (open at the front so the cheeks/chin stay clear)
+        HAIR(new THREE.SphereGeometry(0.24,18,12, FRONT+GAP/2, TAU-GAP), 1.15, 0, -0.02).scale.set(1.16,0.62,1.1);
       } else {                 // long: flowing fall down the back + tapered ends, overlapping the cap above
         const fall=HAIR(new THREE.SphereGeometry(0.26,18,16), 0.94, 0, -0.11); fall.scale.set(1.0,2.05,0.82);
         HAIR(new THREE.SphereGeometry(0.2,14,12), 0.56, 0, -0.13).scale.set(0.95,1.5,0.8);
@@ -2391,8 +2394,8 @@ function buildFishingPedestrian(x,y,z,outX,outZ){
   box(0.42,0.18,0.34,shirt,1.12);                                          // shoulders
   sph(0.27,sk,1.42);                                                       // head
   cyl(0.05,0.05,0.14,sk,1.18);                                             // neck
-  { const eyeMat=new THREE.MeshStandardMaterial({color:0x050505,emissive:0x0a0a0a,emissiveIntensity:0.15,roughness:0.3,metalness:0.3});   // fishermen get black 3D-dash eyes (regular pedestrians go eyeless)
-    [-0.1,0.1].forEach(ex=>{ const dash=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.028,0.02),eyeMat); dash.position.set(ex,1.5,0.205); dash.userData.noEm=true; bodyGroup.add(dash); }); }
+  { const eyeMat=new THREE.MeshStandardMaterial({color:0x050505,emissive:0x0a0a0a,emissiveIntensity:0.15,roughness:0.3,metalness:0.3});   // fishermen get thick black 3D-dash "- -" eyes (regular pedestrians go eyeless)
+    [-0.1,0.1].forEach(ex=>{ const dash=new THREE.Mesh(new THREE.BoxGeometry(0.10,0.05,0.03),eyeMat); dash.position.set(ex,1.46,0.215); dash.userData.noEm=true; bodyGroup.add(dash); }); }
   const hat=new THREE.Mesh(new THREE.ConeGeometry(0.36,0.22,16),mat('#caa05a')); hat.position.y=1.71; bodyGroup.add(hat);   // bigger straw hat, raised to clear the round head
   // arms reaching forward/down, hands together as if gripping a rod
   const lal=cyl(0.07,0.07,0.5,sk,1.0,-0.16,0.22); lal.rotation.x=-1.0; lal.rotation.z=0.12;
@@ -4675,6 +4678,7 @@ const Particles=(()=>{
 const Input=(()=>{
   const keys={};
   addEventListener('keydown',e=>{ keys[e.code]=true;
+    if((e.ctrlKey||e.metaKey) && ['KeyW','KeyA','KeyS','KeyD'].includes(e.code)) e.preventDefault();   // WASD are movement keys — swallow browser Ctrl/⌘+W/A/S/D (close-tab/select-all/save/bookmark) in every state (Ctrl+W may still be browser-reserved)
     if(gateDone && e.code==='Escape' && !$('#modeConfirm').classList.contains('hidden')){ e.preventDefault(); closeModeConfirm(); }   // Esc cancels the mode-switch confirm first
     else if(gateDone && e.code==='Escape' && !$('#shop').classList.contains('hidden')){ e.preventDefault(); closeShop(); }   // …or backs out of the shop
     else if(gateDone && e.code==='Escape' && _fishShopOpen){ e.preventDefault(); closeFishShop(); }                   // …or the Bait & Tackle shop
@@ -7704,8 +7708,8 @@ function buildPlayerAngler(){
   const neck=cyl(0.06,0.06,0.16,skin,1.33);                        // neck
   const head=new THREE.Mesh(new THREE.SphereGeometry(0.28,32,24),mat(skin,{flat:false})); head.position.y=1.57; head.castShadow=true; g.add(head);   // smooth round head (alien-style)
   const eyeMat=new THREE.MeshStandardMaterial({color:0x050505,emissive:0x0a0a0a,emissiveIntensity:0.15,roughness:0.3,metalness:0.3});   // fishermen get black 3D-dash eyes (regular pedestrians go eyeless)
-  const eyeL=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.028,0.02),eyeMat); eyeL.position.set(-0.1,1.65,0.215); eyeL.userData.noEm=true; g.add(eyeL);
-  const eyeR=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.028,0.02),eyeMat); eyeR.position.set(0.1,1.65,0.215); eyeR.userData.noEm=true; g.add(eyeR);
+  const eyeL=new THREE.Mesh(new THREE.BoxGeometry(0.10,0.05,0.03),eyeMat); eyeL.position.set(-0.1,1.60,0.23); eyeL.userData.noEm=true; g.add(eyeL);
+  const eyeR=new THREE.Mesh(new THREE.BoxGeometry(0.10,0.05,0.03),eyeMat); eyeR.position.set(0.1,1.60,0.23); eyeR.userData.noEm=true; g.add(eyeR);
   const hat=new THREE.Mesh(new THREE.ConeGeometry(0.4,0.26,16),mat('#1f6f4a')); hat.position.y=1.85; g.add(hat);   // bigger sun hat, raised so the round head tucks inside
   // grip arms reaching to the rod butt (mirrors the NPC angler) — the hands come together at the rod grip
   const gripL=cyl(0.07,0.07,0.5,skin,1.15,-0.12,0.22); gripL.rotation.x=-1.0; gripL.rotation.z=0.12;   // support hand
@@ -8342,11 +8346,11 @@ function disembarkBoat(){ const land=boatLandSpot(); if(!land){ toast('Nose the 
   _angler.position.set(land.x, terrainSurfaceY(land.x,land.z), land.z);
   _anglerYaw=Math.atan2(_boat.position.x-land.x, _boat.position.z-land.z); _fishCamYaw=_anglerYaw; _angler.rotation.y=_anglerYaw;
   if(_boat.userData.rod) _boat.userData.rod.visible=false; if(_angler.userData._rod) _angler.userData._rod.visible=true;
-  toast('Ashore — hold Q / Ⓨ by the boat to climb back in','var(--neon)',2600);
+  toast('Ashore: hold Q / Ⓨ by the boat to climb back in','var(--neon)',2600);
   DBG.log('BOAT disembark @('+Math.round(land.x)+','+Math.round(land.z)+')'); return true;
 }
 function boardBoat(){ if(!_boat) return; _fishOnBoat=true; _anglerAtSpot=true; _autoWalk=false; _castPhase='ready'; hideBobber();
-  toast('Aboard — drive out to troll','var(--neon)',2000); DBG.log('BOAT board'); }
+  toast('Aboard: drive out to troll','var(--neon)',2000); DBG.log('BOAT board'); }
 function updateBoat(dt,T){
   // telepathy cutscene / shop hold reuse the angler position (which we keep glued to the boat)
   if(_quotaScene){ _quotaT+=dt; if(_telBeam){ _telBeam.position.set(_boat.position.x,_boat.position.y,_boat.position.z); _telBeam.rotation.y+=dt*0.7; const rs=_telBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_quotaT*2+i)%4); }
