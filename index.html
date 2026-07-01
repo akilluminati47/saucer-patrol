@@ -7846,7 +7846,7 @@ function buildPlayerAngler(){
   const gripRrest=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.055,0.52,10),mat(skin)); gripRrest.geometry.translate(0,-0.26,0);
   gripRrest.position.set(0.25,1.34,0.02); gripRrest.rotation.set(0.04,0,0.2); gripRrest.visible=false; gripRrest.castShadow=true; g.add(gripRrest);
   // rod pivots at its BUTT, held on the OUTSIDE of the right hand, so it swings like a real rod as it animates; geometry shifted so local +Y (2.3) is the tip and rodTipPos reads that
-  const rod=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.035,2.3,6),mat('#6a4a2a')); rod.geometry.translate(0,1.15,0); rod.position.set(0.24,1.0,0.42); rod.rotation.set(-0.5,0,ROD_TIP_ROLL); rod.castShadow=true; g.add(rod);   // rest: tip up & back over the shoulder, rolled out to the right
+  const rod=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.035,2.3,6),mat('#6a4a2a')); rod.geometry.translate(0,1.15,0); rod.position.set(0.28,0.9,0.54); rod.rotation.set(-0.5,0,ROD_TIP_ROLL); rod.castShadow=true; g.add(rod);   // rest: tip up & back over the shoulder, rolled out to the right. Home sits OUT at the knuckles: the reel seat (+0.30 up-shaft) lands ~0.45 from the holder shoulder = the aimed hand's TIP exactly (arm 0.52 × min-scale 0.8 ≈ 0.42 reach) — any closer and the clamped arm overshoots the shaft, reading as the rod impaling the wrist
   // full-box carry visual: the creel hauled out front, gripped by the SIDES with our bare relaxed arms (NO handle). The box BODY bobs on the walk.
   const carry=new THREE.Group(); carry.position.set(0,1.22,0.6);           // held in front at chest/belly height
   const body=new THREE.Group(); carry.add(body);                          // the part that bobs
@@ -8317,8 +8317,8 @@ function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) retu
   const home=_angler.userData._rodHome;
   if(gL && w>0.005){
     _vTip.set(0,-0.52,0).applyQuaternion(gL.quaternion).add(gL.position);
-    rod.position.x=lerp(home?home.x:0.24,_vTip.x,w); rod.position.y=lerp(home?home.y:1.0,_vTip.y,w); rod.position.z=lerp(home?home.z:0.42,_vTip.z,w);
-  } else { rod.position.x=home?home.x:0.24; rod.position.y=home?home.y:1.0; }   // z stays with the walk-bob in 'ready'
+    rod.position.x=lerp(home?home.x:0.28,_vTip.x,w); rod.position.y=lerp(home?home.y:0.9,_vTip.y,w); rod.position.z=lerp(home?home.z:0.54,_vTip.z,w);
+  } else { rod.position.x=home?home.x:0.28; rod.position.y=home?home.y:0.9; }   // z stays with the walk-bob in 'ready'
   // butt-pivot angles: negative = tip up & back over the shoulder, positive = tip forward/down over the water
   let tgt=-0.5, ret=0.04;                                       // rest: rod up & back over the shoulder
   if(_castPhase==='charging'){ tgt=-0.5 - _castPower*0.6; ret=0.005; }   // COCKBACK rides the power meter — the rod winds further back the fuller it gets and rides back down as the meter falls, so the charge reads truthfully. Pitch tops at −1.1: the power-scaled RIGHTWARD roll below carries the deep wind-up out beside/behind the hat (tip ends up-right-BACK), clear of the body-brush capsule
