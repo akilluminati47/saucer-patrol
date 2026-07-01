@@ -8460,6 +8460,7 @@ function endFishIntro(){
   if(_introFish){ scene.remove(_introFish); disposeObj(_introFish); const i=_fishRig.indexOf(_introFish); if(i>=0)_fishRig.splice(i,1); _introFish=null; }
   if(_introBeam){ scene.remove(_introBeam); disposeObj(_introBeam); const i=_fishRig.indexOf(_introBeam); if(i>=0)_fishRig.splice(i,1); _introBeam=null; }
   if(!_fishOnBoat) _autoWalk=true;                        // on-foot (boat may be moored nearby but not boarded) → now auto-walk out to the spot
+  anglerPhase(1,false);                                   // fully materialised out of the doorway → back to solid, normal-depth rendering
   DBG.log('FISHINTRO end t='+_introT.toFixed(1)+' → '+(_fishOnBoat?'boat ready':'autoWalk to spot'));
 }
 function updateFishIntro(dt,T){
@@ -8493,7 +8494,8 @@ function updateFishIntro(dt,T){
     const f=clamp((_introT-4.2)/2.0,0,1);
     if(_introDoorPos && _fishSpawn){ _angler.position.lerpVectors(_introDoorPos,_fishSpawn,f); _angler.position.y=terrainSurfaceY(_angler.position.x,_angler.position.z);
       _anglerYaw=Math.atan2(_fishSpawn.x-_introDoorPos.x,_fishSpawn.z-_introDoorPos.z)||_anglerYaw; _angler.rotation.y=_anglerYaw;
-      _angler.userData.walkPhase+=dt*9; const sw=Math.sin(_angler.userData.walkPhase)*0.5; if(_angler.userData.legL){ _angler.userData.legL.rotation.x=sw; _angler.userData.legR.rotation.x=-sw; } }
+      _angler.userData.walkPhase+=dt*9; const sw=Math.sin(_angler.userData.walkPhase)*0.5; if(_angler.userData.legL){ _angler.userData.legL.rotation.x=sw; _angler.userData.legR.rotation.x=-sw; }
+      const op=clamp(f/0.34,0,1); anglerPhase(op, f<0.55); }          // first emergence: phase him OUT of the black doorway centre → fade in from the shadow, drawn above the door panel until clear
     const px=_angler.position.x,py=_angler.position.y,pz=_angler.position.z;
     const hx=Math.sin(_anglerYaw), hz=Math.cos(_anglerYaw);
     camera.position.set(px+hx*5.5, py+2.6, pz+hz*5.5); camera.lookAt(px, py+1.4, pz);   // head-on: watch him step out the door toward us, hut behind him
@@ -8527,6 +8529,15 @@ function _anglerWalk(a,dt,from,to,f){ a.position.lerpVectors(from,to,clamp(f,0,1
   _anglerYaw=Math.atan2(to.x-from.x,to.z-from.z)||_anglerYaw; a.rotation.y=_anglerYaw;
   a.userData.walkPhase+=dt*9; const sw=Math.sin(a.userData.walkPhase)*0.5;
   if(a.userData.legL){ a.userData.legL.rotation.x=sw; a.userData.legR.rotation.x=-sw; } }
+// Doorway PHASE effect for the shop/intro cutscenes: fade the whole angler in/out through the hut's black doorway. op 0..1 is
+// his opacity (0 = fully melted into the shadow). `above`=true draws him OVER the dark door panel (depthTest off + a high
+// renderOrder) — the panel sits between the exit camera and the recessed door spot, so without this it would hide him; with it
+// he reads clearly phasing at the doorway centre. Call anglerPhase(1,false) to hand him back to solid, normal-depth rendering.
+function anglerPhase(op, above){ const a=_angler; if(!a) return; const o=clamp(op,0,1), solid=o>=0.999;
+  a.traverse(n=>{ if(!n.isMesh||!n.material) return;
+    const ms=Array.isArray(n.material)?n.material:[n.material];
+    for(const m of ms){ m.transparent=!solid; m.opacity=o; m.depthWrite=solid; m.depthTest=!above; }
+    n.renderOrder = above?30:0; }); }
 function startShopEnter(){ _shopCut='in'; _shopCutT=0; $('#fishHud').style.display='none';
   const h=_baitShop, fdx=Math.sin(h.rotation.y), fdz=Math.cos(h.rotation.y);
   _shopWalkFrom=_angler.position.clone();
@@ -8538,14 +8549,15 @@ function startShopExit(spent){ _shopCut='out'; _shopCutT=0; $('#fishHud').style.
   if(_angler && _introDoorPos) _angler.position.copy(_introDoorPos);
   _shopWalkFrom=_angler? _angler.position.clone() : null;
   _shopWalkTo=_fishSpawn? _fishSpawn.clone() : (_angler? _angler.position.clone() : null);
-  if(_angler) _angler.visible=true;
+  if(_angler){ _angler.visible=true; anglerPhase(0,true); }   // start melted into the black doorway (drawn above the panel) → updateShopCut fades him in as he emerges
   if(spent>0) toast('Spent −'+_dna(spent)+' 🧬','var(--warn)',2600);
   DBG.log('SHOPCUT out spent='+spent); }
 function updateShopCut(dt,T){ _shopCutT+=dt; const a=_angler, be=baitShopCam();
   showAnglerFullBody();                                                          // walked/framed from outside → keep a full body + arms even if the FP toggle is on
   if(_shopCut==='in'){
     const dur=1.5, f=clamp(_shopCutT/dur,0,1), e=f*f*(3-2*f);
-    if(a && _shopWalkFrom && _shopWalkTo){ _anglerWalk(a,dt,_shopWalkFrom,_shopWalkTo,Math.min(1,f*1.2)); a.visible=f<0.85; }   // step into the doorway → vanish inside
+    if(a && _shopWalkFrom && _shopWalkTo){ _anglerWalk(a,dt,_shopWalkFrom,_shopWalkTo,Math.min(1,f*1.2)); a.visible=true;
+      const op=clamp((0.82-f)/0.34,0,1); anglerPhase(op, f>0.48); }   // step into the doorway → FADE INTO the black (drawn above the door panel as he dissolves), gone by ~82%
     anglerCarryBobber();                                                         // the bobber follows him to the door and vanishes with him (no floating outside)
     const tx=a?a.position.x:be.lx, ty=a?a.position.y:be.ly-4.4, tz=a?a.position.z:be.lz;
     camera.position.set(lerp(tx-Math.sin(_fishCamYaw)*7.5,be.px,e), lerp(ty+4.4,be.py,e), lerp(tz-Math.cos(_fishCamYaw)*7.5,be.pz,e));
@@ -8556,7 +8568,8 @@ function updateShopCut(dt,T){ _shopCutT+=dt; const a=_angler, be=baitShopCam();
   // 'out' — head-on: watch the fisherman walk OUT the door toward us, then hand off to the front-follow auto-walk (no pan-behind)
   const dur=1.9, f=clamp(_shopCutT/dur,0,1);
   const wf=clamp(_shopCutT/(dur*0.9),0,1);                             // walk most of the way out across the cutscene
-  if(a && _shopWalkFrom && _shopWalkTo){ a.visible=true; _anglerWalk(a,dt,_shopWalkFrom,_shopWalkTo,wf); }
+  if(a && _shopWalkFrom && _shopWalkTo){ a.visible=true; _anglerWalk(a,dt,_shopWalkFrom,_shopWalkTo,wf);
+    const op=clamp(wf/0.34,0,1); anglerPhase(op, wf<0.55); }           // emerge from the doorway centre → FADE IN from the shadow (drawn above the black door panel until he clears it)
   hideBobber(); updateFishLine();                                      // no dangling bobber on the walk out — it reappears at the rod tip once he's back at the spot
   const ax=a?a.position.x:be.lx, ay=a?a.position.y:be.ly-4.4, az=a?a.position.z:be.lz;
   const dvx=(_shopWalkTo&&_shopWalkFrom)?(_shopWalkTo.x-_shopWalkFrom.x):Math.sin(_fishCamYaw),
@@ -8564,7 +8577,7 @@ function updateShopCut(dt,T){ _shopCutT+=dt; const a=_angler, be=baitShopCam();
   const dl=Math.hypot(dvx,dvz)||1, wx=dvx/dl, wz=dvz/dl;               // walk direction (door → spawn)
   camera.position.set(ax+wx*5.2, ay+2.6, az+wz*5.2);                   // hold ahead of him, looking back at the doorway → he walks toward camera
   camera.lookAt(ax, ay+1.4, az);
-  if(_shopCutT>=dur){ _shopCut=null; _shopArmed=false; _anglerAtSpot=false; _fishCamYaw=Math.atan2(wx,wz); $('#fishHud').style.display='block';   // resume cam aligned behind him for when the player takes control
+  if(_shopCutT>=dur){ _shopCut=null; _shopArmed=false; _anglerAtSpot=false; _fishCamYaw=Math.atan2(wx,wz); $('#fishHud').style.display='block'; anglerPhase(1,false);   // solid again + resume cam aligned behind him for when the player takes control
     if(!_fishOnBoat && _walkTarget) _autoWalk=true;                   // hand to the front-follow auto-walk out to the fishing spot
     DBG.log('SHOPCUT out done → autoWalk='+_autoWalk); }
 }
