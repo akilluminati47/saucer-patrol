@@ -1596,8 +1596,8 @@ const ROD_TIP_ROLL=-0.32;               // rod held on the outside of the right 
 let _castPhase='ready';                 // ready · charging · cast · bite · hooked
 let _castPower=0, _castDir=1;           // power meter ping-pongs while the cast button is held
 let _bobber=null, _fishLine=null, _biteFish=null, _biteApproach=0, _biteWaitT=0, _biteWindowT=0;
-let _throwT=0, _throwFrom=null, _throwTo=null, _landAnimT=0, _ripples=[];   // cast-throw arc, fish-on-pole landing, water-ring ripples
-let _reelStart=null, _thrashT=0, _stepSignPrev=0;   // reel-in lead anchor, fish-thrash impulse timer, footstep-rumble sign tracker
+let _throwT=0, _throwFrom=null, _throwTo=null, _landAnimT=0, _ripples=[], _wakeAcc=0;   // cast-throw arc, fish-on-pole landing, water-ring ripples, speed-scaled boat-wake spawn accumulator
+let _reelStart=null, _reelFishStart=null, _thrashT=0, _stepSignPrev=0;   // reel-in lead anchor, fish's waiting spot at hook (real depth+distance), fish-thrash impulse timer, footstep-rumble sign tracker
 let _reelFishOffX=0, _reelFishOffZ=0;   // fish's real offset from the bobber at hook-set — decays to 0 instead of snapping the fish onto the bobber
 let _hookTension=0, _landProgress=0, _idleHookT=0, _fightT=0, _beamPrev=false;
 let _castBtnPrev=false, _ctxPrev=false, _fishPitch=0;   // X=cast (edge-triggered), Y=cancel/context, first-person look pitch
@@ -7582,7 +7582,7 @@ function disposeFishRig(){ for(const o of _fishRig){ scene.remove(o); disposeObj
   _baitShop=_fishWaypoint=_tackleBox=null; _fishSpot=null; _fishSpawn=null;
   _angler=null; _autoWalk=false; _walkTarget=null; _anglerAtSpot=false; _fishPierDef=null;
   _castPhase='ready'; _bobber=null; _fishLine=null; _biteFish=null; _castPower=0; _hookTension=0; _landProgress=0; _idleHookT=0; _beamPrev=false; _castBtnPrev=false; _ctxPrev=false; _fishPitch=0;
-  _throwT=0; _throwFrom=null; _throwTo=null; _landAnimT=0; _ripples.length=0; _reelStart=null; _thrashT=0; _stepSignPrev=0; _reelFishOffX=0; _reelFishOffZ=0; try{Audio.reelReset();}catch(e){}
+  _throwT=0; _throwFrom=null; _throwTo=null; _landAnimT=0; _ripples.length=0; _wakeAcc=0; _reelStart=null; _reelFishStart=null; _thrashT=0; _stepSignPrev=0; _reelFishOffX=0; _reelFishOffZ=0; try{Audio.reelReset();}catch(e){}
   _jumpVel=0; _jumpY=0; _jumpPrev=false; _slideT=0; _slideVX=0; _slideVZ=0; _slidePrev=false; _crouchPrev=false; _sprintOn=false; _sprTogPrev=false; _tbPopT=0; _tbStoreT=0; _fishZoom=12; _fishZoomCam=12; _fishCamPitch=0.55; _boardHoldT=0;
   _quotaScene=false; _quotaT=0; _telBeam=null; _phoneShown=false; const ph=document.getElementById('fishPhone'); if(ph) ph.classList.remove('on');
   _boat=null; _boatSpeed=0; _boatGearN=0;
@@ -7870,8 +7870,19 @@ function setupFishingGrounds(){
   DBG.log('FISHGROUNDS hut('+Math.round(hutX)+','+Math.round(hutZ)+') spot('+Math.round(headX)+','+Math.round(headZ)+') pierLen='+Math.round(len)+' fish='+_fishes.length);
 }
 // pass 3: drive the on-foot angler (auto-walk to the spot, then manual WASD/stick) + a trailing third-person camera
+// a boat left idling on the shore while you're on foot → a 3D-placed diesel that pans L/R and fades to SILENCE with distance
+// (steep falloff so it's faint by mid-range and gone past ~30m — never a biome-wide hum). Runs from the top of updateFishing
+// so it keeps attenuating in EVERY on-foot sub-state (roam / shop / quota cutscene) instead of freezing loud when one takes over.
+function updateIdleBoatAudio(){
+  if(!_boat || _fishOnBoat || !_boatRunning) return;
+  const R=30, rdx=_boat.position.x-camera.position.x, rdz=_boat.position.z-camera.position.z, rd=Math.hypot(rdx,rdz)||1;
+  const cr=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion);   // camera right-vector → screen-space L/R pan
+  const g=Math.pow(clamp(1-rd/R,0,1),1.8);                                // loud up close → faint mid-range → 0 past R
+  try{ Audio.setHumveeEngine(0.01, clamp((rdx*cr.x+rdz*cr.z)/rd,-1,1), g); }catch(e){}
+}
 function updateFishing(dt,T){
   updateRipples(dt);                                                  // water-ring ripples animate in every fishing sub-state (foot + boat)
+  updateIdleBoatAudio();                                              // idle-boat diesel: pans + fades to silence with distance (every on-foot sub-state)
   if(_fishWaypoint){ _fishWaypoint.rotation.y+=dt*1.2; _fishWaypoint.position.y=(_fishWaypoint.userData.baseY||WATER_LEVEL+3.2)+Math.sin(T*2)*0.25; }   // baseY lets it hover over the shop door while carrying the box
   if(!_angler){                                                       // no avatar (e.g. no water found) → calm overview
     if(_fishSpot){ const a=T*0.09; camera.position.set(_fishSpot.x+Math.cos(a)*24,_fishSpot.y+13,_fishSpot.z+Math.sin(a)*24); camera.lookAt(_fishSpot.x,_fishSpot.y+1.2,_fishSpot.z); }
@@ -7986,13 +7997,8 @@ function updateFishing(dt,T){
     if(carrying){ if(body){ body.position.y=(moving?wob*0.05:0); body.rotation.z=(moving?wob*0.05:0); } }   // box sways gently in the arms on the walk
     else if(rod && ud._rodHome){ rod.position.z = ud._rodHome.z + (moving&&_castPhase==='ready'?wob*0.06:0); rod.rotation.z = ROD_TIP_ROLL + (moving&&_castPhase==='ready'?wob*0.05:0); } }   // keep the rightward tip roll under the walk sway
   _anglerAtSpot = onPierHead(_angler.position.x,_angler.position.z) || nearDeepWater(_angler.position.x,_angler.position.z);
-  if(_boat && !_fishOnBoat){                                          // disembarked → bob the moored boat + allow re-boarding
+  if(_boat && !_fishOnBoat){                                          // disembarked → bob the moored boat + allow re-boarding (idle-engine audio handled by updateIdleBoatAudio at the top)
     _boat.position.y=WATER_LEVEL+0.15+Math.sin(T*1.6)*0.08;
-    if(_boatRunning){                                                // engine left idling → 3D-placed diesel that recedes + pans as you walk off (listener = camera)
-      const rdx=_boat.position.x-camera.position.x, rdz=_boat.position.z-camera.position.z, rd=Math.hypot(rdx,rdz)||1;
-      const cr=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion);   // camera right-vector → screen-space L/R pan
-      try{ Audio.setHumveeEngine(0.01, clamp((rdx*cr.x+rdz*cr.z)/rd,-1,1), clamp(1-rd/46,0,1)); }catch(e){}   // idle rev, panned + distance-faded over ~46m
-    }
     const dB=Math.hypot(_angler.position.x-_boat.position.x, _angler.position.z-_boat.position.z);
     if(inp.board && _castPhase==='ready' && dB<3.4){ if(_boardHoldT>=0){ _boardHoldT+=dt; if(_boardHoldT>=0.5){ boardBoat(); _boardHoldT=-1; } } }
     else if(!inp.board) _boardHoldT=0;
@@ -8054,13 +8060,21 @@ function updateFishLine(){ if(!_bobber||!_bobber.visible||!_angler||!_angler.use
   if(len<0.02){ if(_fishLine)_fishLine.visible=false; return; }
   const ln=ensureFishLine(); ln.visible=true; ln.position.copy(tip).addScaledVector(dir,0.5); ln.scale.set(1,len,1);
   ln.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.normalize()); }
-function placeBobber(x,z){ ensureBobber(); _bobber.position.set(x,WATER_LEVEL+0.06,z); _bobber.visible=true; }
+function placeBobber(x,z){ ensureBobber(); _bobber.position.set(x,WATER_LEVEL+0.06,z); _bobber.rotation.set(0,0,0); _bobber.visible=true; }   // upright on splashdown (a prior fight may have left it tipped over)
 function hideBobber(){ if(_bobber) _bobber.visible=false; }
+// the bobber tips over so its lower cone/hook (local -Y) points down toward the hooked fish → reads as "engaged", the fish dragged up from behind it
+const _BOBBER_DOWN=new THREE.Vector3(0,-1,0), _BOBBER_AIM=new THREE.Vector3();
+function aimBobberAtFish(){ if(!_bobber||!_biteFish) return;
+  const dx=_biteFish.position.x-_bobber.position.x, dy=_biteFish.position.y-_bobber.position.y, dz=_biteFish.position.z-_bobber.position.z, l=Math.hypot(dx,dy,dz);
+  if(l<1e-3) return; _bobber.quaternion.setFromUnitVectors(_BOBBER_DOWN, _BOBBER_AIM.set(dx/l,dy/l,dz/l)); }
 // expanding water ring that fades — splashdown on a cast landing + the take on a bite
 function spawnWaterRing(x,z){ const ring=new THREE.Mesh(new THREE.RingGeometry(0.18,0.34,22), new THREE.MeshBasicMaterial({color:0xbfe8ff,transparent:true,opacity:0.7,side:THREE.DoubleSide}));
   ring.rotation.x=-Math.PI/2; ring.position.set(x,WATER_LEVEL+0.05,z); ring.renderOrder=2; scene.add(ring); _fishRig.push(ring); _ripples.push({m:ring,t:0}); }
-function updateRipples(dt){ for(let i=_ripples.length-1;i>=0;i--){ const r=_ripples[i]; r.t+=dt; const s=1+r.t*7; r.m.scale.set(s,s,1); r.m.material.opacity=Math.max(0,0.7*(1-r.t/1.1));
-  if(r.t>1.1){ scene.remove(r.m); disposeObj(r.m); const fi=_fishRig.indexOf(r.m); if(fi>=0)_fishRig.splice(fi,1); _ripples.splice(i,1); } } }
+// small, short-lived foam puff for the boat wake (k = 0..1 speed) — brighter/bigger the faster you go, dies quick so it trails behind the stern
+function spawnWake(x,z,k){ const m=new THREE.Mesh(new THREE.RingGeometry(0.06,0.18,12), new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.3+k*0.4,side:THREE.DoubleSide,depthWrite:false}));
+  m.rotation.x=-Math.PI/2; m.position.set(x,WATER_LEVEL+0.05,z); m.renderOrder=2; scene.add(m); _fishRig.push(m); _ripples.push({m,t:0,grow:1.5+k*2.5,life:0.7,op0:0.3+k*0.4}); }
+function updateRipples(dt){ for(let i=_ripples.length-1;i>=0;i--){ const r=_ripples[i]; r.t+=dt; const grow=r.grow||7, life=r.life||1.1, op0=r.op0||0.7; const s=1+r.t*grow; r.m.scale.set(s,s,1); r.m.material.opacity=Math.max(0,op0*(1-r.t/life));
+  if(r.t>life){ scene.remove(r.m); disposeObj(r.m); const fi=_fishRig.indexOf(r.m); if(fi>=0)_fishRig.splice(fi,1); _ripples.splice(i,1); } } }
 // world position of the rod tip (the rod is the angler's local +Y cylinder end), for hanging/throwing the bobber + dangling the catch
 function rodTipPos(){ const a=_angler; if(!a||!a.userData._rod) return new THREE.Vector3(); a.updateMatrixWorld(true); return a.userData._rod.localToWorld(new THREE.Vector3(0,2.3,0)); }   // butt-pivot rod: the tip is local +Y 2.3 (scale-aware for the taller pro rod)
 // phase-driven rod tilt: slow wind-up back while charging → snap forward on the throw → bent while fighting → up while the catch dangles
@@ -8086,7 +8100,7 @@ function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) retu
 }
 function endCatch(msg,col){ if(msg) toast(msg,col||'var(--neon2)'); DBG.log('FISHEND '+(msg||'')); _biteFish=null; _castPhase='ready'; hideBobber(); _hookTension=0; _landProgress=0; _idleHookT=0;
   if(_angler&&_angler.userData._rod) _angler.userData._rod.rotation.z=ROD_TIP_ROLL;   // drop the fight whip back to the resting rightward tip roll (the angler's lean eases to 0 via animateRod)
-  if(_bobber&&_bobber.userData.hook) _bobber.userData.hook.rotation.y=0;   // reset the hook's aim
+  if(_bobber){ if(_bobber.userData.hook) _bobber.userData.hook.rotation.y=0; _bobber.rotation.set(0,0,0); }   // reset the hook's aim + un-tip the bobber
 }
 function updateCast(dt,inp){
   const cb=!!inp.cast, cbEdge=cb&&!_castBtnPrev; _castBtnPrev=cb;          // X / E / click — hold to charge, release to cast, tap to set the hook
@@ -8154,10 +8168,12 @@ function updateCast(dt,inp){
     _biteWindowT-=dt;
     if(cbEdge){ _castPhase='hooked'; _hookTension=0.15; _landProgress=0; _idleHookT=0; _fightT=rand(0.6,1.4); _thrashT=0;
       if(_bobber)_reelStart=_bobber.position.clone();
-      _reelFishOffX=(_biteFish&&_bobber)?_biteFish.position.x-_bobber.position.x:0; _reelFishOffZ=(_biteFish&&_bobber)?_biteFish.position.z-_bobber.position.z:0;   // keep the fish at its real bite-distance instead of snapping it onto the bobber
+      _reelFishStart=_biteFish?_biteFish.position.clone():null;   // capture where the fish WAITS (real depth + distance) → it's pulled up at an angle from there, never snapped onto the bobber
+      if(_bobber&&_bobber.userData.hook) _bobber.userData.hook.rotation.y=0;   // the group aim (aimBobberAtFish) now points the cone at the fish
       if(_biteFish)_biteFish.userData.hooked=true;
       DBG.log('FISHHOOK set size='+(_biteFish?_biteFish.scale.x.toFixed(2):'?')+(_biteFish&&_biteFish.userData.rough?' TROPHY':'')); }
     else if(_biteWindowT<=0){ endCatch('It spat the hook!'); }
+    aimBobberAtFish();   // the take tips the bobber toward the waiting fish
     return;
   }
   if(_castPhase==='hooked'){
@@ -8174,19 +8190,24 @@ function updateCast(dt,inp){
       if(_biteFish)_biteFish.userData.hooked=false; try{ vibrate(settings.shake, 0.8*settings.shake, 260); }catch(e){}
       endCatch('💥 The prize fish snapped your bare hook! Tie on a lure to land it','var(--warn)'); return; }
     try{ const fm=clamp((rough?0.3:0.12)+_hookTension*0.4+(rb?0.22:0),0,1); vibrate(fm*settings.shake, fm*0.65*settings.shake, 90); }catch(e){}   // reactive fight rumble: builds with tension, harder while cranking; trophies churn constantly
-    // reel-in: the bobber LEADS in toward the angler; the hooked fish trails just behind it, thrashing
+    // reel-in: the bobber LEADS in toward the angler along the surface; the hooked fish is dragged UP from where it waits, trailing behind the turned bobber
     if(_biteFish && _bobber && _reelStart){
-      const ax=_angler.position.x, az=_angler.position.z, now=performance.now();
-      _bobber.position.x=lerp(_reelStart.x, lerp(_reelStart.x,ax,0.82), _landProgress);
-      _bobber.position.z=lerp(_reelStart.z, lerp(_reelStart.z,az,0.82), _landProgress);
+      const ax=_angler.position.x, az=_angler.position.z, now=performance.now(), lp=_landProgress;
+      _bobber.position.x=lerp(_reelStart.x, lerp(_reelStart.x,ax,0.82), lp);
+      _bobber.position.z=lerp(_reelStart.z, lerp(_reelStart.z,az,0.82), lp);
       _bobber.position.y=WATER_LEVEL+0.06; _bobber.visible=true;
-      const thr=_thrashT>0?Math.sin(now*0.045)*_thrashT:0, wob=rough?Math.sin(now*0.02)*0.08:0, back=0.18+0.06*Math.sin(now*0.01);   // fish sits a touch behind the bobber (farther out)
-      const realFade=1-_landProgress;   // real bite-distance offset — starts truthful, decays out as the fish is reeled in
-      _biteFish.position.x=lerp(_bobber.position.x,_reelStart.x,back)+thr*0.18+_reelFishOffX*realFade;
-      _biteFish.position.z=lerp(_bobber.position.z,_reelStart.z,back)+_reelFishOffZ*realFade;
-      _biteFish.position.y=WATER_LEVEL-0.1;
+      const thr=_thrashT>0?Math.sin(now*0.045)*_thrashT:0, wob=rough?Math.sin(now*0.02)*0.08:0;
+      // trail the fish BEHIND the bobber (away from the angler) along the reel line, drawing in + rising as it's landed
+      let lx=_bobber.position.x-ax, lz=_bobber.position.z-az; const ll=Math.hypot(lx,lz)||1; lx/=ll; lz/=ll;
+      const back=lerp(0.55,0.2,lp)+0.05*Math.sin(now*0.01);                                     // starts well behind the engaged bobber, closes in as it's landed
+      const idX=_bobber.position.x+lx*back, idZ=_bobber.position.z+lz*back, fade=1-lp;           // ideal trailing spot; blend from the REAL waiting spot so there's no snap at hook
+      _biteFish.position.x=idX + (_reelFishStart?(_reelFishStart.x-idX):0)*fade + thr*0.18;
+      _biteFish.position.z=idZ + (_reelFishStart?(_reelFishStart.z-idZ):0)*fade;
+      const startY=_reelFishStart?_reelFishStart.y:WATER_LEVEL-0.6;                              // pulled up at an angle from its waiting DEPTH to just under the surface
+      _biteFish.position.y=lerp(startY, WATER_LEVEL-0.08, lp);
       _biteFish.rotation.z=thr*1.1+wob; _biteFish.rotation.y=Math.atan2(_bobber.position.x-_biteFish.position.x,_bobber.position.z-_biteFish.position.z);
-      const tp=_biteFish.userData.tailPivot; if(tp){ _biteFish.userData.tailPhase+=dt*(rough?22:14); tp.rotation.y=Math.sin(_biteFish.userData.tailPhase)*(rough?1.0:0.7); } }
+      const tp=_biteFish.userData.tailPivot; if(tp){ _biteFish.userData.tailPhase+=dt*(rough?22:14); tp.rotation.y=Math.sin(_biteFish.userData.tailPhase)*(rough?1.0:0.7); }
+      aimBobberAtFish(); }   // the bobber stays engaged: its lower cone tracks the fish as it comes up
     if(_idleHookT>=15){ if(_biteFish)_biteFish.userData.hooked=false; const ln=_LURE_NAME[_lureTier]; loseLure(); endCatch(_lureTier>0?('It took your '+ln+' and ran! 🎣'):'It ran off with your hook!','var(--warn)'); return; }
     if(_hookTension>=1){   // shiner can snap too — it just costs nothing (loseLure() no-ops for shiner) so you can cast right back out
       if(_biteFish)_biteFish.userData.hooked=false; const ln=_LURE_NAME[_lureTier]; loseLure(); endCatch(_lureTier>0?('Line snapped: lost your '+ln+'!'):'Line snapped! Re-rig a hook','var(--warn)'); return;
@@ -8199,7 +8220,7 @@ function updateCast(dt,inp){
   if(_castPhase==='landing'){                                   // per-catch beat: the fish dangles off the rod tip, flapping, before it's tallied
     _landAnimT+=dt;
     const rough=_biteFish?!!_biteFish.userData.rough:false, prize=rough||_lureTier===3, tip=rodTipPos();   // shiner catches get the trophy dangle/flap treatment too
-    if(_bobber){ _bobber.position.set(tip.x, tip.y-0.3, tip.z); _bobber.visible=true; }            // bobber stays ON, leading just above the catch
+    if(_bobber){ _bobber.position.set(tip.x, tip.y-0.3, tip.z); _bobber.rotation.set(0,0,0); _bobber.visible=true; }            // bobber stays ON, upright, leading just above the catch
     if(_biteFish){ const flap=prize?0.16:0.08;
       _biteFish.position.set(tip.x, tip.y-0.72+Math.sin(_landAnimT*12)*flap, tip.z);               // dangle lowered a touch so the leading bobber fits in frame above it
       _biteFish.rotation.set(Math.sin(_landAnimT*9)*(prize?0.5:0.25), _anglerYaw+Math.PI, Math.sin(_landAnimT*15)*(prize?0.4:0));   // trophies (and shiner catches) thrash harder on the line
@@ -8353,7 +8374,10 @@ function buildMotorboat(){
   M(0.5,0.7,0.5,'#1a1a1a',0.5,0,-2.25);                    // outboard motor (stern)
   const holder=M(0.16,0.5,0.16,'#222',0.85,0.55,-1.9);     // rod holder
   const rod=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.045,2.8,6),mat('#6a4a2a')); rod.position.set(0.55,1.4,-2.2); rod.rotation.x=-0.55; rod.castShadow=true; g.add(rod);  // reel stowed astern = trolling
-  g.userData={rod,holder,hull}; return g;
+  // speed-scaled wake foam strip trailing from the stern (length + width + opacity driven in updateBoat) — local -z is astern
+  const wake=new THREE.Mesh(new THREE.PlaneGeometry(1,1,1,1), new THREE.MeshBasicMaterial({color:0xeaf6ff,transparent:true,opacity:0,side:THREE.DoubleSide,depthWrite:false}));
+  wake.rotation.x=-Math.PI/2; wake.position.set(0,-0.12,-4.6); wake.renderOrder=2; g.add(wake);
+  g.userData={rod,holder,hull,wake}; return g;
 }
 // boat-material cosmetics: set the diesel power multiplier + recolour the hull (mirrors applySaucerSkin)
 function applyBoatSkin(){ const b=BOAT_CAT.find(x=>x.id===_fishGear.boat)||BOAT_CAT[0];
@@ -8403,11 +8427,10 @@ function disembarkBoat(){ const land=boatLandSpot(); if(!land){ toast('Nose the 
   _angler.position.set(land.x, terrainSurfaceY(land.x,land.z), land.z);
   _anglerYaw=Math.atan2(_boat.position.x-land.x, _boat.position.z-land.z); _fishCamYaw=_anglerYaw; _angler.rotation.y=_anglerYaw;
   if(_boat.userData.rod) _boat.userData.rod.visible=false; if(_angler.userData._rod) _angler.userData._rod.visible=true;
-  toast('Ashore: hold Q / Ⓨ by the boat to climb back in','var(--neon)',2600);
-  DBG.log('BOAT disembark @('+Math.round(land.x)+','+Math.round(land.z)+')'); return true;
+  DBG.log('BOAT disembark @('+Math.round(land.x)+','+Math.round(land.z)+')'); return true;   // no center-screen toast — the HUD hint covers board/ashore prompts
 }
 function boardBoat(){ if(!_boat) return; _fishOnBoat=true; _anglerAtSpot=true; _autoWalk=false; _castPhase='ready'; _boatRunning=false; hideBobber();   // back aboard → the listener rides the boat, engine recentres
-  toast('Aboard: drive out to troll','var(--neon)',2000); DBG.log('BOAT board'); }
+  DBG.log('BOAT board'); }   // no center-screen toast — the HUD hint covers board/ashore prompts
 function updateBoat(dt,T){
   // telepathy cutscene / shop hold reuse the angler position (which we keep glued to the boat)
   if(_quotaScene){ _quotaT+=dt; if(_telBeam){ _telBeam.position.set(_boat.position.x,_boat.position.y,_boat.position.z); _telBeam.rotation.y+=dt*0.7; const rs=_telBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_quotaT*2+i)%4); }
@@ -8437,6 +8460,15 @@ function updateBoat(dt,T){
   _boatGearN = Math.abs(_boatSpeed)<0.5?0:Math.min(BOAT_GEARS,1+Math.floor(Math.abs(_boatSpeed)/topF*BOAT_GEARS));
   try{ Audio.setHumveeEngine(clamp(Math.abs(_boatSpeed)/topF*(0.7+0.3*_boatPower),0,1)); }catch(e){}   // diesel rev — upgraded materials rev harder
   try{ const bs=clamp(Math.abs(_boatSpeed)/topF,0,1); if(bs>0.04) vibrate(bs*0.32*settings.shake, bs*0.2*settings.shake, 90); }catch(e){}   // boat-engine rumble, builds with way
+  // speed-scaled wake: the stern foam strip lengthens/widens/brightens with way, + diverging foam puffs churn off the transom the faster you go
+  { const sp=clamp(Math.abs(_boatSpeed)/topF,0,1), wk=_boat.userData.wake;
+    if(wk){ wk.material.opacity=lerp(wk.material.opacity, sp>0.05?0.14+sp*0.5:0, 1-Math.pow(0.02,dt));
+      const len=2+sp*7, wid=1.1+sp*1.9; wk.scale.set(wid,len,1); wk.position.z=-2.2-len*0.5; }   // trail from the stern (-z), centred so the near edge sits at the transom
+    if(sp>0.08){ _wakeAcc+=dt*(3+sp*10);                                                          // spawn rate climbs with speed
+      while(_wakeAcc>=1){ _wakeAcc-=1; const hx=Math.sin(_boatYaw),hz=Math.cos(_boatYaw),rx=Math.cos(_boatYaw),rz=-Math.sin(_boatYaw), bx=_boat.position.x-hx*2.4, bz=_boat.position.z-hz*2.4, sprd=0.4+sp*1.3;
+        spawnWake(bx+rx*sprd, bz+rz*sprd, sp); spawnWake(bx-rx*sprd, bz-rz*sprd, sp); }                // diverging V off the port + starboard quarters
+    } else _wakeAcc=0;
+  }
   _fishCamYaw += ((inp.turn||0)-(inp.camX||0))*dt*2.0;               // stick X inverted to match screen
   if(driving && Math.abs(_boatSpeed)>1 && Math.abs(inp.camX||0)<0.1 && Math.abs(inp.turn||0)<0.1){ let dY=_boatYaw-_fishCamYaw; while(dY>Math.PI)dY-=TAU; while(dY<-Math.PI)dY+=TAU; _fishCamYaw+=dY*(1-Math.pow(0.06,dt)); }
   _angler.position.set(_boat.position.x,_boat.position.y+0.55,_boat.position.z);
