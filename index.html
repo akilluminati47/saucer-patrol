@@ -8372,7 +8372,7 @@ function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) retu
   // stretches a touch (scale.y) so the hand stays ON the reel instead of floating beside it. ----
   if(gR){
     _vRod.set(0,1,0).applyQuaternion(rod.quaternion);                                          // shaft direction (butt → tip)
-    _vReel.copy(rod.position).addScaledVector(_vRod,0.30);
+    _vReel.copy(rod.position).addScaledVector(_vRod,0.22);   // reel seat pulled down the shaft a touch — the reel hand sits closer to the holder hand at the butt
     if(rh>0.01 && _reelBob>0.01){ const amp=0.055*_reelBob;
       _vE1.set(1,0,0).applyQuaternion(rod.quaternion); _vE2.crossVectors(_vRod,_vE1);
       _vReel.addScaledVector(_vE1,Math.cos(_reelCrankT)*amp).addScaledVector(_vE2,Math.sin(_reelCrankT)*amp); }
