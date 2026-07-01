@@ -299,6 +299,9 @@
   /* saucer touch cluster (bottom-right column): BEAM green (lower), BOOST yellow (upper). Altitude is now fully automatic — no ▲/▼ */
   .tBtn.shoot{background:rgba(124,255,178,.35);border-color:rgba(124,255,178,.7);right:30px;bottom:110px} /* BEAM (green) */
   .tBtn.beam{background:rgba(255,224,102,.4);border-color:rgba(255,224,102,.78);right:30px;bottom:190px}  /* BOOST (yellow) beside UP */
+  /* ANGLER (fisherman) touch cluster — SAME two-slot column as saucer, but both buttons RELABEL by context (JUMP/CROUCH · CAST/CANCEL · GAS/REV · BOARD/LAND) */
+  .tBtn.fishA{background:rgba(124,255,178,.35);border-color:rgba(124,255,178,.7);right:30px;bottom:110px}   /* primary (green): CAST / HOOK / REEL / JUMP / GAS / LAND */
+  .tBtn.fishB{background:rgba(255,224,102,.4);border-color:rgba(255,224,102,.78);right:30px;bottom:190px}   /* secondary (amber): CANCEL / CROUCH / BOARD / REVERSE */
   /* FBI defense touch buttons — 2×2 corner grid matching saucer spacing, ROCKET on 3rd row above right column */
   .tBtn.fbi{padding:4px}
   .tBtn.strafeL{background:rgba(124,255,178,.3);right:105px;bottom:25px;font-size:16px}
@@ -345,6 +348,9 @@
     /* saucer buttons */
     body.touch .tBtn.shoot{right:25px;bottom:25px}
     body.touch .tBtn.beam{right:25px;bottom:105px}
+    /* angler buttons — same two-slot column as saucer */
+    body.touch .tBtn.fishA{right:25px;bottom:25px}
+    body.touch .tBtn.fishB{right:25px;bottom:105px}
     /* fbi buttons — same 2×2 grid + ROCKET 3rd row */
     body.touch .tBtn.strafeL{right:105px;bottom:25px}
     body.touch .tBtn.strafeR{right:25px;bottom:25px}
@@ -374,6 +380,8 @@
   @media (orientation:landscape){
     body.touch .tBtn.shoot{right:28px;bottom:100px}
     body.touch .tBtn.beam{right:28px;bottom:180px}
+    body.touch .tBtn.fishA{right:28px;bottom:100px}
+    body.touch .tBtn.fishB{right:28px;bottom:180px}
     /* fbi buttons landscape — same positions as default */
     body.touch .tBtn.strafeL{right:105px;bottom:25px}
     body.touch .tBtn.strafeR{right:25px;bottom:25px}
@@ -5345,12 +5353,18 @@ function frame(){
 
   // touch controls overlay — standalone (NOT part of the state chain above); runs every frame on touch devices
   if(_isTouchDevice && _tEl.overlay){
-    const playMode=(state===ST.PLAY||state===ST.TRANSITION);
-    _tEl.overlay.classList.toggle('on', playMode||state===ST.DEFENSE);
-    const tMode = state===ST.DEFENSE ? 'fbi' : (playMode ? 'saucer' : null);
+    const playMode=(state===ST.PLAY||state===ST.TRANSITION), fishing=state===ST.FISHING;
+    _tEl.overlay.classList.toggle('on', playMode||state===ST.DEFENSE||fishing);
+    const tMode = state===ST.DEFENSE ? 'fbi' : (playMode ? 'saucer' : (fishing ? 'angler' : null));
     if(tMode && tMode!==_tModeShown){ window._showTouchMode(tMode); _tModeShown=tMode; }   // only swap button set when the mode actually changes
-    // touch aim → camera (match the mouse/gamepad pitch range per mode: PLAY -0.12..1.15, DEFENSE -0.5..0.95)
-    if(_touchAimDx||_touchAimDy){
+    if(fishing){
+      // relabel the two context buttons from the live map (computed each frame in _foldFishTouch); hide them during the cutscenes that own input
+      const m=_fishTouchMap, inCut=_fishIntro||_shopCut||_quotaScene||_fishShopOpen;
+      const setBtn=(el,label)=>{ if(!el) return; const on=!!label && !inCut; el.style.visibility=on?'visible':'hidden'; if(on) el.textContent=label; };
+      setBtn(_tEl.fisha, m&&m.la); setBtn(_tEl.fishb, m&&m.lb);
+      _touchAimDx=0; _touchAimDy=0;   // fishing swipe-look is consumed inside _foldFishTouch; drop any leftover (e.g. from a cutscene frame) so it can't bleed into the saucer cam
+    } else if(_touchAimDx||_touchAimDy){
+      // touch aim → camera (match the mouse/gamepad pitch range per mode: PLAY -0.12..1.15, DEFENSE -0.5..0.95)
       const _pMin = state===ST.DEFENSE ? -0.5 : -0.12, _pMax = state===ST.DEFENSE ? 0.95 : 1.15;
       camYaw-=_touchAimDx*0.0061; camPitch=clamp(camPitch-_touchAimDy*0.0051,_pMin,_pMax);   // +33% pan sensitivity (both modes)
       _touchAimDx=0;_touchAimDy=0;
@@ -7933,6 +7947,50 @@ function updateIdleBoatAudio(){
   }
   try{ Audio.setBoatSub(running?g:1); }catch(e){}   // duck BOTH engine layers with the SAME distance: diesel (dieselDistG) + sub-bass → full silence as you walk off; sub restored to base otherwise
 }
+/* ---- ANGLER touch controls: a saucer-style rig (L-thumb joystick + swipe camera + pinch zoom) folded into the Input.read() result ----
+   The whole scheme rides on just TWO on-screen buttons that RELABEL by context; _computeFishTouchMap decides what each does right now. */
+function _computeFishTouchMap(){
+  const onBoat=_boat&&_fishOnBoat;
+  const carrying=!onBoat && _fishermanCaught>=FISH_QUOTA && _creel.length>0;
+  const ph=_castPhase, atSpot=_anglerAtSpot;
+  const castLabel = ph==='hooked' ? 'REEL' : (ph==='cast'||ph==='bite') ? 'HOOK!' : 'CAST';   // the primary button reads the cast state
+  if(carrying) return {a:'none',b:'none',la:'HAUL',lb:''};                                    // hands full → walk the box to the hut, no actions
+  if(onBoat){
+    if(atSpot && ph==='ready' && boatLandSpot()!=null) return {a:'land',b:'none',la:'LAND',lb:''};   // beached + eased off → hold to step ashore (the cast button becomes LAND)
+    if(atSpot) return {a: ph==='hooked'?'reel':'cast', b:'cancel', la:castLabel, lb: ph==='hooked'?'':'CANCEL'};   // stopped/trolling eased off → cast from the boat
+    return {a:'gas',b:'reverse',la:'GAS',lb:'REV'};                                            // underway → drive: A throttle, B brake/reverse (the L-thumb steers + also throttles forward)
+  }
+  const nearBoat = _boat && _angler && Math.hypot(_angler.position.x-_boat.position.x,_angler.position.z-_boat.position.z)<3.4;   // stood by the moored hull → offer BOARD
+  if(atSpot) return {a: ph==='hooked'?'reel':'cast', b: nearBoat?'board':'cancel', la:castLabel, lb: nearBoat?'BOARD':(ph==='hooked'?'':'CANCEL')};   // at the water's edge → cast / cancel
+  return {a:'jump', b: nearBoat?'board':'crouch', la:'JUMP', lb: nearBoat?'BOARD':'CROUCH'};   // roaming on land → the default crouch + jump
+}
+function _applyFishAct(inp,act){                                    // translate one held context button into the matching Input.read() field
+  switch(act){
+    case 'jump':   inp.jump=true; break;
+    case 'crouch': inp.slide=true; break;                          // hold with no momentum = crouch (updateFishing decides crouch vs slide)
+    case 'cast':   inp.cast=true; inp.reel=true; break;            // hold-charge / release-cast / tap-hook — doubles as reel so one button plays the whole fight
+    case 'reel':   inp.reel=true; break;
+    case 'cancel': inp.context=true; break;                        // bail a cast in progress (phase-gated in updateCast; never cancels a fight)
+    case 'board': case 'land': inp.board=true; break;              // hold to board / step ashore
+    case 'gas':    inp.throttle=1; break;
+    case 'reverse':inp.brake=1; break;
+  }
+}
+function _foldFishTouch(inp){                                       // overlay the live touch state onto a fresh Input.read() (on foot AND aboard)
+  if(!_isTouchDevice) return;
+  _fishTouchMap=_computeFishTouchMap();
+  if(_touchMoveX||_touchMoveY){ inp.mx=_touchMoveX; inp.my=_touchMoveY;                       // joystick → move (push-up = forward, matching -inp.my)
+    if(Math.hypot(_touchMoveX,_touchMoveY)>0.9) inp.sprint=true; }                            // pushed to the ring → auto-sprint
+  if(_touchAimDx||_touchAimDy){                                                               // right-of-screen swipe orbits the fishing camera (consumed here → same-frame)
+    _fishCamYaw -= _touchAimDx*0.006;
+    if(_fishView===1) _fishPitch = clamp(_fishPitch - _touchAimDy*0.005, -0.7, 0.95);         // first person → free-look pitch
+    else _fishCamPitch = clamp(_fishCamPitch + _touchAimDy*0.005, -0.6, 1.2);                 // third person → orbit tilt
+    _touchAimDx=0; _touchAimDy=0;
+  }
+  const m=_fishTouchMap; if(!m) return;
+  if(_touchFishA) _applyFishAct(inp,m.a);
+  if(_touchFishB) _applyFishAct(inp,m.b);
+}
 function updateFishing(dt,T){
   updateRipples(dt);                                                  // water-ring ripples animate in every fishing sub-state (foot + boat)
   updateIdleBoatAudio();                                              // idle-boat diesel: pans + fades to silence with distance (every on-foot sub-state)
@@ -7959,6 +8017,7 @@ function updateFishing(dt,T){
     camera.position.set(be.px, be.py, be.pz); camera.lookAt(be.lx, be.ly, be.lz); return;
   }
   const inp=Input.read();
+  _foldFishTouch(inp);                                                // touch overlay → move / look / context buttons (on foot)
   _viewToggle(inp);
   const carrying = _fishermanCaught>=FISH_QUOTA && _creel.length>0;   // hauling a full box to the hut to sell → encumbered: no sprint/jump/slide
   _fishCamYaw += ((inp.turn||0) - (inp.camX||0)) * dt*2.4;            // right stick / Q-E orbit the camera (stick X inverted to match screen)
@@ -8541,7 +8600,7 @@ function updateBoat(dt,T){
     const a=_boatYaw+0.6; camera.position.set(_boat.position.x-Math.sin(a)*6,_boat.position.y+3.4,_boat.position.z-Math.cos(a)*6); camera.lookAt(_boat.position.x,_boat.position.y+2,_boat.position.z);
     if(_quotaT>2.6 && !_phoneShown) showQuotaPhone(); return; }
   if(_fishShopOpen){ const fx=Math.sin(_fishCamYaw),fz=Math.cos(_fishCamYaw); camera.position.set(_boat.position.x-fx*10,_boat.position.y+5.5,_boat.position.z-fz*10); camera.lookAt(_boat.position.x,_boat.position.y+1,_boat.position.z); return; }
-  const inp=Input.read(), driving=_castPhase==='ready'; _viewToggle(inp);
+  const inp=Input.read(); _foldFishTouch(inp); const driving=_castPhase==='ready'; _viewToggle(inp);   // touch overlay → steer / throttle / cast / land (aboard the boat)
   // hold Q / Ⓨ while eased-off (cast-ready) → step ashore if the hull is beached
   if(inp.board && _anglerAtSpot && _castPhase==='ready'){
     if(_boardHoldT>=0){ _boardHoldT+=dt; if(_boardHoldT>=0.5){ const ok=disembarkBoat(); _boardHoldT=-1; if(ok) return; } }
@@ -9258,6 +9317,8 @@ let _touchBeam=false,_touchShoot=false,_beamTapMin=0;   // _beamTapMin: latch a 
 let _touchStrafe=0,_touchFireR=false,_touchBoost=false;
 let _touchStrafeLHeld=false,_touchStrafeRHeld=false;
 let _touchAutoFireT=0;
+// ANGLER mode: the two context buttons + the pinch-driven 1st/3rd-person crossover accumulator + the live button→action map
+let _touchFishA=false,_touchFishB=false,_fishTouchMap=null,_fishPinchAccum=0;
 let _tMoveId=null,_tAimId=null,_tMoveCX=0,_tMoveCY=0,_tAimLX=0,_tAimLY=0;
 let _tStrafeId=null, _touchSideStrafe=0;   // 3rd L-thumb zone: a 2nd left-side finger = a hard left/right while the joystick is held
 let _tPinchId1=null,_tPinchId2=null,_tPinchDist=0, _tPinchBase=0;
@@ -9269,7 +9330,7 @@ function initTouch(){
   document.body.classList.add('touch');
   // swap beam hint for touch players
   const bhText=$('#beamHintText'); if(bhText) bhText.innerHTML='⚡ PRESS <b>BEAM</b> TO SUPERCHARGE';
-  ['Move','Beam','Fire','StrafeL','StrafeR','FireR','Boost'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
+  ['Move','Beam','Fire','StrafeL','StrafeR','FireR','Boost','FishA','FishB'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
   _tEl.overlay=$('#touchOverlay');   // element id is #touchOverlay, NOT #tOverlay — query it explicitly (this was the bug that kept the overlay hidden)
   // tap the quest/ABDUCT box (saucer) or the FBI center badge to pause — use pointerdown for instant touch response
   const _tapPause=e=>{ e.preventDefault(); if(state===ST.PLAY||state===ST.DEFENSE||state===ST.FISHING) togglePause(); };
@@ -9303,9 +9364,10 @@ function initTouch(){
   _style.textContent='body.touch .btn.focused{outline:none!important;box-shadow:none!important}';
   document.head.appendChild(_style);
   function _showTouchMode(mode){
-    const isFbi=mode==='fbi';
-    ['beam','fire'].forEach(b=>_tEl[b].style.display=isFbi?'none':'');
+    const isSaucer=mode==='saucer', isFbi=mode==='fbi', isFish=mode==='angler';
+    ['beam','fire'].forEach(b=>_tEl[b].style.display=isSaucer?'':'none');
     ['strafel','strafer','firer','boost'].forEach(b=>_tEl[b].style.display=isFbi?'':'none');
+    ['fisha','fishb'].forEach(b=>{ if(_tEl[b]) _tEl[b].style.display=isFish?'':'none'; });
   }
   window._showTouchMode=_showTouchMode;
   // bind hold buttons
@@ -9320,6 +9382,8 @@ function initTouch(){
   bindHold(_tEl.strafer,v=>{_touchStrafeRHeld=v;_touchStrafe=v?1:(_touchStrafeLHeld?-1:0);});
   bindHold(_tEl.boost,v=>_touchBoost=v);   // dual-LB/RB boost + behind-rig camera centering (hold BOOST + push L-thumb forward)
   bindHold(_tEl.firer,v=>{_touchFireR=v;if(v)_touchAutoFireT=0;});   // fire immediately on press so a quick tap shoots
+  bindHold(_tEl.fisha,v=>_touchFishA=v);   // ANGLER primary (CAST/HOOK/REEL · JUMP · GAS · LAND) — meaning set per-frame by _computeFishTouchMap
+  bindHold(_tEl.fishb,v=>_touchFishB=v);   // ANGLER secondary (CANCEL · CROUCH · BOARD · REVERSE)
   // let all sliders & checkboxes work on touch: stop propagation so the window handler never sees them
   document.querySelectorAll('input[type=range], input[type=checkbox]').forEach(inp=>{
     inp.addEventListener('touchstart',e=>{e.stopPropagation();},{passive:true});
@@ -9340,6 +9404,7 @@ function initTouch(){
       _tPinchId1=_tAimId;_tPinchId2=t.identifier;
       _tPinchBase=state===ST.DEFENSE?_humveeCamDist:camDistTarget;
       _tPinchDist=Math.max(1,Math.hypot(_tAimLX-t.clientX,_tAimLY-t.clientY));
+      _fishPinchAccum=0;                            // fresh gesture → reset the 1st/3rd-person crossover build-up
       _tAimId=null;
     }
   }
@@ -9371,9 +9436,20 @@ function initTouch(){
       const a=_findT(e,_tPinchId1), b=_findT(e,_tPinchId2);
       if(a&&b){
         const d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
-        const scale=d/Math.max(1,_tPinchDist);
-        if(state===ST.DEFENSE) _humveeCamDist=clamp(_tPinchBase/scale, HUMVEE_ZOOM[0], HUMVEE_ZOOM[HUMVEE_ZOOM.length-1]);
-        else camDistTarget=clamp(_tPinchBase/scale,6,40);
+        if(state===ST.DEFENSE){ const scale=d/Math.max(1,_tPinchDist); _humveeCamDist=clamp(_tPinchBase/scale, HUMVEE_ZOOM[0], HUMVEE_ZOOM[HUMVEE_ZOOM.length-1]); }
+        else if(state===ST.FISHING){
+          // ANGLER: incremental zoom — spread (delta>0) pulls the 3rd-person camera IN toward the angler; keep spreading at the closest
+          // stop and it POPS to first person. In first person, bring the fingers together to build back out and POP to third.
+          const delta=d-_tPinchDist; _tPinchDist=d;
+          if(_fishView===1){
+            if(delta<0){ _fishPinchAccum-=delta; if(_fishPinchAccum>55){ _fishView=0; _fishZoom=7; _fishPinchAccum=0; } }
+          }else{
+            _fishZoom=clamp(_fishZoom - delta*0.05, 5, 22);
+            if(_fishZoom<=5 && delta>0){ _fishPinchAccum+=delta; if(_fishPinchAccum>55){ _fishView=1; _fishPinchAccum=0; } }
+            else _fishPinchAccum=Math.max(0,_fishPinchAccum-Math.abs(delta));   // decay when not held at the near stop → no accidental flips
+          }
+        }
+        else { const scale=d/Math.max(1,_tPinchDist); camDistTarget=clamp(_tPinchBase/scale,6,40); }
         ours=true;
       }
     }
@@ -9485,6 +9561,9 @@ frame();
   <div id="tStrafeR" class="tBtn strafeR fbi" style="display:none">▶</div>
   <div id="tFireR" class="tBtn fireR fbi" style="display:none">ROCKET</div>
   <div id="tBoost" class="tBtn boostR fbi" style="display:none">BOOST</div>
+  <!-- angler mode — the two buttons relabel by context each frame -->
+  <div id="tFishA" class="tBtn fishA" style="display:none">CAST</div>
+  <div id="tFishB" class="tBtn fishB" style="display:none">CANCEL</div>
 </div>
 
 </body>
