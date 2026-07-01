@@ -8284,7 +8284,7 @@ function updateRipples(dt){ for(let i=_ripples.length-1;i>=0;i--){ const r=_ripp
 // world position of the rod tip (the rod is the angler's local +Y cylinder end), for hanging/throwing the bobber + dangling the catch
 function rodTipPos(){ const a=_angler; if(!a||!a.userData._rod) return new THREE.Vector3(); a.updateMatrixWorld(true); return a.userData._rod.localToWorld(new THREE.Vector3(0,2.3,0)); }   // butt-pivot rod: the tip is local +Y 2.3 (scale-aware for the taller pro rod)
 // phase-driven rod tilt: slow wind-up back while charging → snap forward on the throw → bent while fighting → up while the catch dangles
-const _V_DOWN=new THREE.Vector3(0,-1,0), _vTip=new THREE.Vector3(), _vRod=new THREE.Vector3(), _vReel=new THREE.Vector3(), _vE1=new THREE.Vector3(), _vE2=new THREE.Vector3();   // scratch for the hand-rig math (no per-frame allocs)
+const _V_DOWN=new THREE.Vector3(0,-1,0), _vTip=new THREE.Vector3(), _vRod=new THREE.Vector3(), _vReel=new THREE.Vector3(), _vE1=new THREE.Vector3(), _vE2=new THREE.Vector3(), _qBrush=new THREE.Quaternion();   // scratch for the hand-rig math (no per-frame allocs)
 function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) return;
   // ---- HAND RIG. −X hand (gL) = the HOLDER: it pivots at its (fixed) shoulder and the rod's BUTT rides ON its hand tip through
   // the whole cast + fight — the cockback pivots out in FRONT of the body (never through the chest) and the hand-off in/out of
@@ -8339,6 +8339,30 @@ function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) retu
     rod.rotation.z = lerp(rod.rotation.z, z, 1-Math.pow(0.03,dt)); }   // pole whips left/right with the fight, around its mirrored tip roll
   else if(_castPhase==='charging'){ rod.rotation.z = lerp(rod.rotation.z, ROD_TIP_ROLL + hs*0.5, 1-Math.pow(0.1,dt)); }   // lean the tip over toward the MIRRORED (−X) side as it winds up
   else if(_castPhase!=='ready') rod.rotation.z = lerp(rod.rotation.z, -s*0.32, 1-Math.pow(0.05,dt));   // cast/throw/land hold the tip rolled to the CURRENT fight side (default +1 = the old rightward roll; walk-bob owns it in 'ready' on foot)
+  // ---- BODY BRUSH: like the corn parting around the angler, the shaft BRUSHES AROUND the torso/head column instead of
+  // clipping through it — sample points along the shaft, find the deepest one inside the body capsule (x0,z≈0, y 0.5–2.0,
+  // r 0.38 covers shoulders/head/hat), and rotate the rod about its BUTT to push that point out to the surface. A few
+  // iterations settle the shaft resting against the body as it cocks past; the phase lerps above pull it back once clear. ----
+  if(_castPhase!=='ready'){
+    const rodLen=2.3*rod.scale.y;
+    for(let it=0;it<3;it++){
+      _vRod.set(0,1,0).applyQuaternion(rod.quaternion);                        // shaft dir (butt → tip), angler-local
+      let pen=0, px=0, pz=0, pt=0;
+      for(let t=0.35;t<=rodLen;t+=0.3){
+        const sy=rod.position.y+_vRod.y*t; if(sy<0.5||sy>2.0) continue;        // only the leg-top→hat column
+        const dx=rod.position.x+_vRod.x*t, dz=rod.position.z+_vRod.z*t-0.02, d=Math.hypot(dx,dz), P=0.38-d;
+        if(P>pen){ pen=P; px=dx; pz=dz; pt=t; }
+      }
+      if(pen<=0.002) break;
+      let ux=px, uz=pz; const ul=Math.hypot(ux,uz);
+      if(ul>1e-4){ ux/=ul; uz/=ul; } else { ux=(rod.position.x>=0?1:-1); uz=0; }   // push straight out of the column (toward the butt's side if dead-centre)
+      _vE2.copy(_vRod).multiplyScalar(pt);                                     // butt→sample arm
+      _vE1.crossVectors(_vE2,_vReel.set(ux,0,uz)).normalize();                 // rotation axis that sweeps the sample along the push dir
+      if(_vE1.lengthSq()<0.5) break;                                           // arm ∥ push (degenerate) — leave it
+      _qBrush.setFromAxisAngle(_vE1, Math.min(0.22, pen/Math.max(0.3,pt)));
+      rod.quaternion.premultiply(_qBrush);                                     // writes back into rod.rotation too (THREE keeps them synced)
+    }
+  }
   // ---- REELING hand (+X): aim from its fixed shoulder at the reel seat ~0.3 up the shaft; while reeling the hand cranks a
   // small constant circle ⊥ the rod — the same reel animation wherever the fight stance mirrors the rod to. The arm's reach
   // stretches a touch (scale.y) so the hand stays ON the reel instead of floating beside it. ----
