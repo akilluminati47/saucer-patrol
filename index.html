@@ -7933,7 +7933,7 @@ function updateFishing(dt,T){
   if(_boat && _fishOnBoat){ updateBoat(dt,T); return; }               // ISLES: drive + troll + cast from the boat (until you step ashore)
   if(_shopCut){ updateShopCut(dt,T); return; }                        // bait-shop auto-enter/exit cutscene owns input + camera
   if(_quotaScene){                                                    // telepathy cutscene owns input + camera until the phone menu resolves
-    _quotaT+=dt;
+    _quotaT+=dt; showAnglerFullBody();                                // cutscene frames the angler → full body even in first-person
     if(_telBeam){ _telBeam.rotation.y+=dt*0.7; const rs=_telBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_quotaT*2+i)%4); }
     const px=_angler.position.x, py=_angler.position.y, pz=_angler.position.z, a=_anglerYaw+0.6;
     camera.position.set(px-Math.sin(a)*5, py+3.2, pz-Math.cos(a)*5); camera.lookAt(px, py+2.2, pz);
@@ -8054,7 +8054,7 @@ function updateFishing(dt,T){
   else if(_fishWaypoint && _fishWaypoint.userData._doorArmed){ _fishWaypoint.userData._doorArmed=false; _fishWaypoint.userData.baseY=WATER_LEVEL+3.2; }   // sold → release the door marker
   const fx=Math.sin(_fishCamYaw), fz=Math.cos(_fishCamYaw), px=_angler.position.x, py=_angler.position.y, pz=_angler.position.z;
   if(_autoWalk){                                                     // cutscene front-follow: hold a head-on view of the angler's face as he auto-walks; any movement/camera input hands control back
-    _angler.visible=true; const hx=Math.sin(_anglerYaw), hz=Math.cos(_anglerYaw);
+    _angler.visible=true; showAnglerFullBody(); const hx=Math.sin(_anglerYaw), hz=Math.cos(_anglerYaw);   // face-on walk → keep the full body/arms even if the FP toggle is on
     camera.position.set(px+hx*5.2, py+2.6, pz+hz*5.2); camera.lookAt(px, py+1.5, pz);
     updateCast(dt,inp); updateFishLine(); updateFishHud(); return;
   }
@@ -8102,6 +8102,24 @@ function updateFishLine(){ if(!_bobber||!_bobber.visible||!_angler||!_angler.use
   ln.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.normalize()); }
 function placeBobber(x,z){ ensureBobber(); _bobber.position.set(x,WATER_LEVEL+0.06,z); _bobber.rotation.set(0,0,0); _bobber.visible=true; }   // upright on splashdown (a prior fight may have left it tipped over)
 function hideBobber(){ if(_bobber) _bobber.visible=false; }
+// Cutscenes + the pause view frame the angler from OUTSIDE (intro walk-out, shop enter/exit, quota telepathy, front-follow
+// auto-walk, paused overview). Render him as a FULL third-person body — head/torso/legs + both grip arms holding the rod —
+// even when the first-person view toggle is on (which normally hides the body via _fpHide for the rod-only viewmodel, and
+// hides the grip arms → the "toggling FP in a cutscene removes the arms" bug). Box-haul pose is preserved when selling.
+function showAnglerFullBody(){ const a=_angler; if(!a) return; const ud=a.userData;
+  const carry = _fishermanCaught>=FISH_QUOTA && _creel.length>0;
+  if(ud._fpHide) ud._fpHide.forEach(m=>{ if(m) m.visible=true; });
+  if(ud._gripArms) ud._gripArms.forEach(ar=>{ if(ar) ar.visible=!carry; });   // both hands hold the rod up (unless hauling the full box)
+  if(ud._carryArms) ud._carryArms.forEach(ar=>{ if(ar) ar.visible=carry; });
+  if(ud._carryBox) ud._carryBox.visible=carry;
+  if(ud._restArmR) ud._restArmR.visible=false;
+  if(ud._rod) ud._rod.visible=!carry; }
+// hang the ready bobber off the rod tip so it TRACKS the angler through a cutscene walk (into/out of the shop) instead of
+// floating where the last cast left it; hidden while hauling the box or once the angler mesh vanishes inside the shop.
+function anglerCarryBobber(){ if(!_bobber) return; const a=_angler, carry=_fishermanCaught>=FISH_QUOTA && _creel.length>0;
+  if(carry || !a || !a.visible) _bobber.visible=false;
+  else { const tip=rodTipPos(); _bobber.position.set(tip.x,tip.y-0.45,tip.z); _bobber.rotation.set(0,0,0); _bobber.visible=true; }
+  updateFishLine(); }
 // the bobber tips over so its lower cone/hook (local -Y) points down toward the hooked fish → reads as "engaged", the fish dragged up from behind it
 const _BOBBER_DOWN=new THREE.Vector3(0,-1,0), _BOBBER_AIM=new THREE.Vector3();
 function aimBobberAtFish(){ if(!_bobber||!_biteFish) return;
@@ -8328,6 +8346,7 @@ function endFishIntro(){
 }
 function updateFishIntro(dt,T){
   _introT+=dt;
+  showAnglerFullBody();                                    // the walk-out beat frames the fisherman → full body/arms even if the FP toggle is on (boat-cruise beat overrides the rod below)
   const fp=_introFish?_introFish.position:_fishSpot, hp=_baitShop?_baitShop.position:fp;
   if(_introBeam){ _introBeam.rotation.y+=dt*0.8; const rs=_introBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_introT*2+i)%4); }
   if(_introFish && _introFish.userData.tailPivot){ _introFish.userData.tailPhase+=dt*4; _introFish.userData.tailPivot.rotation.y=Math.sin(_introFish.userData.tailPhase)*0.45; _introFish.position.y=WATER_LEVEL-0.35+Math.sin(T*2)*0.25; }
@@ -8400,9 +8419,11 @@ function startShopExit(spent){ _shopCut='out'; _shopCutT=0; $('#fishHud').style.
   if(spent>0) toast('Spent −'+_dna(spent)+' 🧬','var(--warn)',2600);
   DBG.log('SHOPCUT out spent='+spent); }
 function updateShopCut(dt,T){ _shopCutT+=dt; const a=_angler, be=baitShopCam();
+  showAnglerFullBody();                                                          // walked/framed from outside → keep a full body + arms even if the FP toggle is on
   if(_shopCut==='in'){
     const dur=1.5, f=clamp(_shopCutT/dur,0,1), e=f*f*(3-2*f);
     if(a && _shopWalkFrom && _shopWalkTo){ _anglerWalk(a,dt,_shopWalkFrom,_shopWalkTo,Math.min(1,f*1.2)); a.visible=f<0.85; }   // step into the doorway → vanish inside
+    anglerCarryBobber();                                                         // the bobber follows him to the door and vanishes with him (no floating outside)
     const tx=a?a.position.x:be.lx, ty=a?a.position.y:be.ly-4.4, tz=a?a.position.z:be.lz;
     camera.position.set(lerp(tx-Math.sin(_fishCamYaw)*7.5,be.px,e), lerp(ty+4.4,be.py,e), lerp(tz-Math.cos(_fishCamYaw)*7.5,be.pz,e));
     camera.lookAt(lerp(tx,be.lx,e), lerp(ty+1.4,be.ly,e), lerp(tz,be.lz,e));
@@ -8413,6 +8434,7 @@ function updateShopCut(dt,T){ _shopCutT+=dt; const a=_angler, be=baitShopCam();
   const dur=1.9, f=clamp(_shopCutT/dur,0,1);
   const wf=clamp(_shopCutT/(dur*0.9),0,1);                             // walk most of the way out across the cutscene
   if(a && _shopWalkFrom && _shopWalkTo){ a.visible=true; _anglerWalk(a,dt,_shopWalkFrom,_shopWalkTo,wf); }
+  hideBobber(); updateFishLine();                                      // no dangling bobber on the walk out — it reappears at the rod tip once he's back at the spot
   const ax=a?a.position.x:be.lx, ay=a?a.position.y:be.ly-4.4, az=a?a.position.z:be.lz;
   const dvx=(_shopWalkTo&&_shopWalkFrom)?(_shopWalkTo.x-_shopWalkFrom.x):Math.sin(_fishCamYaw),
         dvz=(_shopWalkTo&&_shopWalkFrom)?(_shopWalkTo.z-_shopWalkFrom.z):Math.cos(_fishCamYaw);
@@ -8489,7 +8511,7 @@ function boardBoat(){ if(!_boat) return; _fishOnBoat=true; _anglerAtSpot=true; _
   DBG.log('BOAT board'); }   // no center-screen toast — the HUD hint covers board/ashore prompts
 function updateBoat(dt,T){
   // telepathy cutscene / shop hold reuse the angler position (which we keep glued to the boat)
-  if(_quotaScene){ _quotaT+=dt; if(_telBeam){ _telBeam.position.set(_boat.position.x,_boat.position.y,_boat.position.z); _telBeam.rotation.y+=dt*0.7; const rs=_telBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_quotaT*2+i)%4); }
+  if(_quotaScene){ _quotaT+=dt; showAnglerFullBody(); if(_telBeam){ _telBeam.position.set(_boat.position.x,_boat.position.y,_boat.position.z); _telBeam.rotation.y+=dt*0.7; const rs=_telBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_quotaT*2+i)%4); }
     const a=_boatYaw+0.6; camera.position.set(_boat.position.x-Math.sin(a)*6,_boat.position.y+3.4,_boat.position.z-Math.cos(a)*6); camera.lookAt(_boat.position.x,_boat.position.y+2,_boat.position.z);
     if(_quotaT>2.6 && !_phoneShown) showQuotaPhone(); return; }
   if(_fishShopOpen){ const fx=Math.sin(_fishCamYaw),fz=Math.cos(_fishCamYaw); camera.position.set(_boat.position.x-fx*10,_boat.position.y+5.5,_boat.position.z-fz*10); camera.lookAt(_boat.position.x,_boat.position.y+1,_boat.position.z); return; }
@@ -8754,7 +8776,7 @@ function togglePause(instant){
   if(state===ST.PLAY){ state=ST.PAUSE; _wasDefense=false; _wasFishing=false; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED';
     Audio.beamOn(false); $('#beamHint').style.opacity='0'; setCamTarget(0); markSaveDirty(); }
   else if(state===ST.FISHING){ state=ST.PAUSE; _wasFishing=true; _wasDefense=false; swapControls('fish'); $('#fishHud').style.display='none'; $('#fishShop').classList.add('hidden'); _fishShopOpen=false; try{ Audio.muteEngines(); }catch(e){} $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED'; setCamTarget(0);
-    try{ const pc=fishPauseCam(); if(pc){ camera.position.set(pc.px,pc.py,pc.pz); camera.lookAt(pc.lx,pc.ly,pc.lz); } }catch(e){}   // scenic vantage across the water to the bait store — never clipped into terrain/objects (world is frozen during PAUSE so this pose sticks)
+    try{ const pc=fishPauseCam(); if(pc){ camera.position.set(pc.px,pc.py,pc.pz); camera.lookAt(pc.lx,pc.ly,pc.lz); } if(_angler)_angler.visible=true; showAnglerFullBody(); }catch(e){}   // scenic vantage across the water to the bait store — never clipped into terrain/objects; show a full body even in first-person (world is frozen during PAUSE so both stick)
     markSaveDirty(); }   // stay silent while paused — was wrongly restoring the saucer purr
   else if(state===ST.DEFENSE){ state=ST.PAUSE; _wasDefense=true; _wasFishing=false; $('#pauseTitle').textContent='PAUSED';
     // fade to black 1200ms → wait 800ms pitch black → fade in 1000ms + show humvee controls menu
