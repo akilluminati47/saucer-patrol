@@ -171,12 +171,13 @@
   #fishPowerBar{position:absolute;left:0;top:0;height:100%;width:0%;background:linear-gradient(90deg,#7cffb2,#ffcf33,#ff5a5e)}
   #fishPower .fishlbl{position:relative;line-height:20px;color:#fff;text-shadow:0 1px 2px #000}
   #fishQuota{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:170px;min-height:64px;padding:10px 16px;text-align:center;
-    pointer-events:auto;overflow:hidden;transition:width .4s cubic-bezier(.4,0,.2,1),min-height .4s cubic-bezier(.4,0,.2,1)}
+    pointer-events:auto;overflow:visible;transition:width .4s cubic-bezier(.4,0,.2,1),min-height .4s cubic-bezier(.4,0,.2,1)}   /* visible so the catch-me fish + its pulse-glow can bleed out past the badge edge (no black cutoff bar) */
   #fishQuota.wide{width:min(340px,92vw);min-height:82px}   /* expand to fit the CATCH ME track: hook parked on the right + a full lane for the fish to cross, then receded back to 170px */
   #fishQuotaDefault,#fishQuotaCatch{transition:opacity .3s ease,clip-path .4s cubic-bezier(.4,0,.2,1)}
-  #fishQuotaCatch{position:absolute;left:0;right:0;top:10px;padding:0 16px;opacity:0;clip-path:inset(0 0 0 100%)}
+  /* the left inset drives the horizontal wipe (100%→0); the top/right/bottom insets are NEGATIVE so the clip box is roomy enough that the pulsing fish/hook + glow never hit a clip edge */
+  #fishQuotaCatch{position:absolute;left:0;right:0;top:10px;padding:0 16px;opacity:0;clip-path:inset(-44px -44px -44px 100%)}
   #fishQuota.wide #fishQuotaDefault{opacity:0;clip-path:inset(0 100% 0 0)}
-  #fishQuota.wide #fishQuotaCatch{opacity:1;clip-path:inset(0 0 0 0)}
+  #fishQuota.wide #fishQuotaCatch{opacity:1;clip-path:inset(-44px -44px -44px 0)}
   #fishPreviewTrack{position:relative;height:40px;margin-top:6px}
   #fishPreviewFish{position:absolute;left:0;top:50%;font-size:28px;transition:left .12s linear;transform:translateY(-50%) scaleX(-1)}   /* vertically centred in the track so the biggest fish never has its belly clipped by the badge */
   #fishPreviewHook{position:absolute;right:8px;top:8px;font-size:24px;transform:scaleX(-1)}
