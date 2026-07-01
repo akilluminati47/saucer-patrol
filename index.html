@@ -2076,8 +2076,7 @@ function buildTarget(kind, biome, forceMale){
         // metallic+clearcoat shell so the sun gives it an iridescent sheen (no env map in the scene, so clearcoat carries the gloss)
         const domeMat=new THREE.MeshPhysicalMaterial({color:new THREE.Color(shell), metalness:0.8, roughness:0.28, clearcoat:0.9, clearcoatRoughness:0.18, flatShading:false});
         const dome=new THREE.Mesh(new THREE.SphereGeometry(0.4,18,12,0,TAU,0,Math.PI/2),domeMat); dome.scale.set(1,0.66,1.32); dome.position.y=0.16; dome.castShadow=true; body.add(dome);
-        box(0.72,0.05,0.96,deep,0.1);                        // flat belly slab underneath
-        { const seam=box(0.05,0.2,0.7,deep,0.3,0,-0.04); seam.material.metalness=0.8; seam.material.roughness=0.3; }   // metallic elytra seam down the back
+        { const seam=box(0.05,0.2,0.7,deep,0.3,0,-0.04); seam.material.metalness=0.8; seam.material.roughness=0.3; }   // metallic elytra seam down the back (no belly slab — the legs poke straight out of the rounded shell)
         { const shield=box(0.46,0.16,0.22,gold,0.22,0,0.46); shield.material.metalness=0.95; shield.material.roughness=0.22; }   // polished gold clypeus head shield (+z front)
         [[-0.17,0.6],[0.17,0.6]].forEach(p=>{ const tt=box(0.14,0.1,0.1,gold,0.22,p[0],p[1]); tt.material.metalness=0.95; tt.material.roughness=0.22; });   // two front teeth (the scarab fan-notch)
         [-0.2,0.2].forEach(ex=>{ const eb=box(0.07,0.07,0.08,'#0a0a0a',0.28,ex,0.42); eb.userData.noEm=true; });   // black box eyes
