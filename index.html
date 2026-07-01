@@ -541,7 +541,7 @@
       <div class="ctrlRow"><b>Walk / Move</b><span class="key"><span class="kc">W</span><span class="kc">A</span><span class="kc">S</span><span class="kc">D</span><span class="kc pad">L-Stick</span></span></div>
       <div class="ctrlRow"><b>Cast / Set Hook (hold)</b><span class="key"><span class="kc">E</span><span class="kc">L-CLICK</span><span class="kc pad">X</span></span></div>
       <div class="ctrlRow"><b>Reel In</b><span class="key"><span class="kc">SPACE</span><span class="kc pad">A</span></span></div>
-      <div class="ctrlRow"><b>Cancel Cast (tap)</b><span class="key"><span class="kc">X</span><span class="kc pad">Y</span></span></div>
+      <div class="ctrlRow"><b>Cancel Cast (tap)</b><span class="key"><span class="kc">SPACE</span><span class="kc pad">Y</span></span></div>
       <div class="ctrlRow"><b>Sprint</b><span class="key"><span class="kc">SHIFT</span><span class="kc pad">L3</span></span></div>
       <div class="ctrlRow"><b>Slide · Crouch</b><span class="key"><span class="kc">CTRL</span><span class="kc">C</span><span class="kc pad">R3</span></span></div>
       <div class="ctrlRow"><b>Jump</b><span class="key"><span class="kc">SPACE</span><span class="kc pad">A</span></span></div>
@@ -1524,7 +1524,7 @@ let _angler=null, _anglerYaw=0, _fishCamYaw=0, _autoWalk=false, _walkTarget=null
 // casting + reeling minigame (pass 4)
 let _castPhase='ready';                 // ready · charging · cast · bite · hooked
 let _castPower=0, _castDir=1;           // power meter ping-pongs while the cast button is held
-let _bobber=null, _biteFish=null, _biteApproach=0, _biteWaitT=0, _biteWindowT=0;
+let _bobber=null, _fishLine=null, _biteFish=null, _biteApproach=0, _biteWaitT=0, _biteWindowT=0;
 let _throwT=0, _throwFrom=null, _throwTo=null, _landAnimT=0, _ripples=[];   // cast-throw arc, fish-on-pole landing, water-ring ripples
 let _reelStart=null, _thrashT=0, _stepSignPrev=0;   // reel-in lead anchor, fish-thrash impulse timer, footstep-rumble sign tracker
 let _hookTension=0, _landProgress=0, _idleHookT=0, _fightT=0, _beamPrev=false;
@@ -2316,7 +2316,7 @@ function buildFishingPedestrian(x,y,z,outX,outZ){
   const lal=cyl(0.07,0.07,0.5,sk,1.0,-0.16,0.22); lal.rotation.x=-1.0; lal.rotation.z=0.12;
   const ral=cyl(0.07,0.07,0.5,sk,1.0, 0.16,0.22); ral.rotation.x=-1.0; ral.rotation.z=-0.12;
   // rod + line cast out over the rail toward the water (local +Z is "outward" once the group is rotated)
-  const rodBase=new THREE.Vector3(0,1.08,0.32), rodTip=new THREE.Vector3(0,1.0,2.6);
+  const rodBase=new THREE.Vector3(0,0.9,0.46), rodTip=new THREE.Vector3(0,1.0,2.6);   // butt sits where the hands come together (not the chest)
   const rodMesh=connect(rodBase,rodTip,0.025,'#6a4a2a'); g.add(rodMesh);
   const waterY=WATER_LEVEL-y-0.05;                       // local Y of the water surface relative to pedestrian feet
   const bobber=new THREE.Vector3(0,waterY,3.6);
@@ -4621,7 +4621,7 @@ const Input=(()=>{
     if(keys['Space'])o.reel=true;                            // fisherman REEL — Space (held during the fight)
     if(keys['KeyV'])o.selectView=true;                       // toggle 1st/3rd person (V, or middle-mouse — see mousedown)
     if(state===ST.FISHING&&keys['KeyQ'])o.board=true;        // Q = board / step off the boat (hold) — was the view key
-    if(keys['KeyX'])o.context=true;                          // cancel cast / context action (was G)
+    if(keys['Space'])o.context=true;                         // cancel cast (Space) — phase-gated in updateCast so it still reels during the fight
     if(keys['ShiftLeft']||keys['ShiftRight']){ o.boost=true; o.sprint=true; }   // Shift = saucer boost / fisherman sprint
     if(keys['ControlLeft']||keys['ControlRight']||keys['KeyC'])o.slide=true;     // Ctrl / C = fisherman crouch-slide
     if(keys['Space'])o.jump=true;                                                // Space = fisherman jump while roaming (atSpot → reel instead)
@@ -7445,7 +7445,7 @@ function disposeFishRig(){ for(const o of _fishRig){ scene.remove(o); disposeObj
   if(_buildingFootprints) _buildingFootprints=_buildingFootprints.filter(f=>f.kind!=='baitHut');   // drop the bait-hut collision footprint with its rig
   _baitShop=_fishWaypoint=_tackleBox=null; _fishSpot=null; _fishSpawn=null;
   _angler=null; _autoWalk=false; _walkTarget=null; _anglerAtSpot=false; _fishPierDef=null;
-  _castPhase='ready'; _bobber=null; _biteFish=null; _castPower=0; _hookTension=0; _landProgress=0; _idleHookT=0; _beamPrev=false; _castBtnPrev=false; _ctxPrev=false; _fishPitch=0;
+  _castPhase='ready'; _bobber=null; _fishLine=null; _biteFish=null; _castPower=0; _hookTension=0; _landProgress=0; _idleHookT=0; _beamPrev=false; _castBtnPrev=false; _ctxPrev=false; _fishPitch=0;
   _throwT=0; _throwFrom=null; _throwTo=null; _landAnimT=0; _ripples.length=0; _reelStart=null; _thrashT=0; _stepSignPrev=0; try{Audio.reelReset();}catch(e){}
   _jumpVel=0; _jumpY=0; _jumpPrev=false; _slideT=0; _slideVX=0; _slideVZ=0; _slidePrev=false; _sprintOn=false; _sprTogPrev=false; _tbPopT=0; _tbStoreT=0; _fishZoom=12; _fishZoomCam=12; _fishCamPitch=0.55; _boardHoldT=0;
   _quotaScene=false; _quotaT=0; _telBeam=null; _phoneShown=false; const ph=document.getElementById('fishPhone'); if(ph) ph.classList.remove('on');
@@ -7515,15 +7515,21 @@ function updateTackleBox(dt, carrying){
   tb.visible=true;
   const px=_angler.position.x, pz=_angler.position.z, yaw=_anglerYaw;
   const rx=Math.cos(yaw), rz=-Math.sin(yaw), fx=Math.sin(yaw), fz=Math.cos(yaw);   // angler's right + forward
+  const e=_tbPopT*_tbPopT*(3-2*_tbPopT);                                             // smoothstep pop-in
+  let s=(0.3+Math.min(10,_fishermanCaught)*0.17) * (0.3+0.7*e);                      // 0/10 ≈ the NPC's cooler size; scales up toward a full 10, times the pop
+  let shake=0, lift=0;
+  if(_tbStoreT>0){ const k=clamp(_tbStoreT/0.9,0,1); shake=Math.sin(_tbStoreT*46)*0.05*k; lift=Math.sin(_tbStoreT*30)*0.06*k; s*=1+0.16*k; }   // store: a quick shake + grow
   const off=1.15, solid=(x,z)=> pierGroundY(x,z)!=null || heightAt(x,z)>WATER_LEVEL-0.2;
   let bx=px+rx*off, bz=pz+rz*off;
   if(!solid(bx,bz) && solid(px-rx*off, pz-rz*off)){ bx=px-rx*off; bz=pz-rz*off; }   // chosen side over water → swap to the clear side
   bx-=fx*0.3; bz-=fz*0.3;                                                            // tuck slightly behind so it never blocks the cast arc
+  // keep the whole box footprint on the dock — clamp its across-pier offset so it never floats over the plank edges
+  const P=_fishPierDef;
+  if(P){ const dxp=bx-P.sx, dzp=bz-P.sz, along=dxp*P.dx+dzp*P.dz;
+    if(along>-0.2 && along<P.len+2.6){ const halfW=(along>P.len-0.6?1.9:1.25), lim=Math.max(0,halfW-0.4*s);   // deck is wider at the head platform; box lid ≈0.78 across → 0.4×scale half-width
+      const perp=clamp(dxp*(-P.dz)+dzp*P.dx, -lim, lim);
+      bx=P.sx+P.dx*along-P.dz*perp; bz=P.sz+P.dz*along+P.dx*perp; } }
   const gy=pierGroundY(bx,bz), baseY=(gy!=null?gy:heightAt(bx,bz));
-  const e=_tbPopT*_tbPopT*(3-2*_tbPopT);                                             // smoothstep pop-in
-  let s=(1+Math.min(10,_fishermanCaught)*0.17) * (0.3+0.7*e);                        // 1× empty → ~2.7× at a full 10, scaled by the pop
-  let shake=0, lift=0;
-  if(_tbStoreT>0){ const k=clamp(_tbStoreT/0.9,0,1); shake=Math.sin(_tbStoreT*46)*0.05*k; lift=Math.sin(_tbStoreT*30)*0.06*k; s*=1+0.16*k; }   // store: a quick shake + grow
   tb.position.set(bx+rx*shake, baseY+0.02+lift, bz+rz*shake);
   tb.rotation.set(0, yaw, shake*0.7);
   tb.scale.setScalar(s);
@@ -7545,12 +7551,16 @@ function buildPlayerAngler(){
   const cyl=(rt,rb,h,c,py,px=0,pz=0)=>{ const m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,10),mat(c)); m.position.set(px,py,pz); m.castShadow=true; g.add(m); return m; };
   const legL=box(0.18,0.62,0.22,pants,0.31,-0.13), legR=box(0.18,0.62,0.22,pants,0.31,0.13);   // legs pivot at the hip (rotate for the walk wobble)
   legL.geometry.translate(0,-0.31,0); legL.position.y=0.62; legR.geometry.translate(0,-0.31,0); legR.position.y=0.62;
-  cyl(0.24,0.32,0.74,shirt,0.99);                                  // torso
-  box(0.46,0.2,0.36,shirt,1.27);                                   // shoulders
-  cyl(0.06,0.06,0.16,skin,1.33);                                   // neck
+  const torso=cyl(0.24,0.32,0.74,shirt,0.99);                      // torso
+  const shoulders=box(0.46,0.2,0.36,shirt,1.27);                   // shoulders
+  const neck=cyl(0.06,0.06,0.16,skin,1.33);                        // neck
   const head=new THREE.Mesh(new THREE.SphereGeometry(0.28,32,24),mat(skin,{flat:false})); head.position.y=1.57; head.castShadow=true; g.add(head);   // smooth round head (alien-style)
   const hat=new THREE.Mesh(new THREE.ConeGeometry(0.4,0.26,16),mat('#1f6f4a')); hat.position.y=1.85; g.add(hat);   // bigger sun hat, raised so the round head tucks inside
-  const rod=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.035,2.3,6),mat('#6a4a2a')); rod.position.set(0.24,1.18,0.55); rod.rotation.x=1.12; g.add(rod);
+  // grip arms reaching to the rod butt (mirrors the NPC angler) — the hands come together at the rod grip
+  const gripL=cyl(0.07,0.07,0.5,skin,1.15,-0.16,0.22); gripL.rotation.x=-1.0; gripL.rotation.z=0.12;
+  const gripR=cyl(0.07,0.07,0.5,skin,1.15, 0.16,0.22); gripR.rotation.x=-1.0; gripR.rotation.z=-0.12;
+  // rod pivots at its BUTT, held in the hands, so it swings like a real rod as it animates; geometry shifted so local +Y (2.3) is the tip and rodTipPos reads that
+  const rod=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.035,2.3,6),mat('#6a4a2a')); rod.geometry.translate(0,1.15,0); rod.position.set(0.05,1.0,0.42); rod.rotation.x=-0.5; rod.castShadow=true; g.add(rod);   // rest: tip up & back over the shoulder
   // full-box carry visual: a creel hauled out front. The HANDLE + gripping hands stay stable; the box BODY bobs below them.
   const carry=new THREE.Group(); carry.position.set(0,1.06,0.5);          // grip height (stable)
   const handle=new THREE.Mesh(new THREE.TorusGeometry(0.17,0.028,6,14,Math.PI),mat('#2a2018')); handle.rotation.x=Math.PI/2; handle.position.y=0.0; carry.add(handle);   // stays in the hands
@@ -7563,7 +7573,7 @@ function buildPlayerAngler(){
   // arms reaching forward-down from the shoulders to grip the handle (shown only while carrying)
   const mkArm=sx=>{ const arm=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.05,0.78,6),mat(shirt)); arm.geometry.translate(0,-0.39,0); arm.position.set(sx,1.3,0.16); arm.rotation.x=-0.85; arm.castShadow=true; arm.visible=false; g.add(arm); return arm; };
   const armL=mkArm(-0.17), armR=mkArm(0.17);
-  g.userData={legL, legR, walkPhase:0, _rod:rod, _carryBox:carry, _carryBody:body, _carryArms:[armL,armR], _rodHome:rod.position.clone()};
+  g.userData={legL, legR, walkPhase:0, _rod:rod, _carryBox:carry, _carryBody:body, _carryArms:[armL,armR], _gripArms:[gripL,gripR], _fpHide:[head,hat,neck,torso,shoulders,legL,legR], _rodHome:rod.position.clone()};   // first person = rod-only viewmodel (grip arms handled separately)
   g.rotation.order='YXZ';   // yaw first, then local pitch (lean back) + roll (lean side) so the fight pose composes in the angler's facing frame
   return g;
 }
@@ -7693,11 +7703,15 @@ function updateFishing(dt,T){
     }
     _angler.position.x=clamp(nx,-WORLD*0.95,WORLD*0.95);
     _angler.position.z=clamp(nz,-WORLD*0.95,WORLD*0.95);
-    _anglerYaw=Math.atan2(moveX,moveZ);
-    const fwdDot=moveX*Math.sin(_fishCamYaw)+moveZ*Math.cos(_fishCamYaw);   // >0 = walking away from camera
-    if(fwdDot>0.15 && Math.abs(inp.camX||0)<0.1 && Math.abs(inp.turn||0)<0.1){   // only trail on forward motion → backward walk stays stable
-      let dY=_anglerYaw-_fishCamYaw; while(dY>Math.PI)dY-=TAU; while(dY<-Math.PI)dY+=TAU;
-      _fishCamYaw+=dY*(1-Math.pow(0.015,dt));
+    if(_fishView===1){                                              // first person: pure strafe — the body stays locked to the look direction, the left stick never turns the camera
+      _anglerYaw=_fishCamYaw;
+    } else {                                                        // third person: face the way you walk + let the camera trail behind forward motion
+      _anglerYaw=Math.atan2(moveX,moveZ);
+      const fwdDot=moveX*Math.sin(_fishCamYaw)+moveZ*Math.cos(_fishCamYaw);   // >0 = walking away from camera
+      if(fwdDot>0.15 && Math.abs(inp.camX||0)<0.1 && Math.abs(inp.turn||0)<0.1){   // only trail on forward motion → backward walk stays stable
+        let dY=_anglerYaw-_fishCamYaw; while(dY>Math.PI)dY-=TAU; while(dY<-Math.PI)dY+=TAU;
+        _fishCamYaw+=dY*(1-Math.pow(0.015,dt));
+      }
     }
     _angler.userData.walkPhase+=dt*(sprinting?13:_slideT>0?4:9); const sw=Math.sin(_angler.userData.walkPhase)*0.55;
     _angler.userData.legL.rotation.x=sw; _angler.userData.legR.rotation.x=-sw;
@@ -7715,6 +7729,7 @@ function updateFishing(dt,T){
   { const ud=_angler.userData, rod=ud._rod, cb=ud._carryBox, body=ud._carryBody, arms=ud._carryArms, wob=Math.sin(ud.walkPhase);
     if(cb) cb.visible=carrying;
     if(arms) arms.forEach(ar=>ar.visible=carrying);
+    if(ud._gripArms) ud._gripArms.forEach(ar=>ar.visible=!carrying && _fishView!==1);   // hands grip the rod unless hauling the box; hidden in first person (rod-only viewmodel)
     if(rod) rod.visible=!carrying;
     if(carrying){ if(body){ body.position.y=-0.2 + (moving?wob*0.05:0); body.rotation.z=(moving?wob*0.05:0); } }   // box swings under the stable handle
     else if(rod && ud._rodHome){ rod.position.z = ud._rodHome.z + (moving&&_castPhase==='ready'?wob*0.06:0); rod.rotation.z = (moving&&_castPhase==='ready'?wob*0.05:0); } }
@@ -7733,9 +7748,10 @@ function updateFishing(dt,T){
   if(_autoWalk){                                                     // cutscene front-follow: hold a head-on view of the angler's face as he auto-walks; any movement/camera input hands control back
     _angler.visible=true; const hx=Math.sin(_anglerYaw), hz=Math.cos(_anglerYaw);
     camera.position.set(px+hx*5.2, py+2.6, pz+hz*5.2); camera.lookAt(px, py+1.5, pz);
-    updateCast(dt,inp); updateFishHud(); return;
+    updateCast(dt,inp); updateFishLine(); updateFishHud(); return;
   }
-  _angler.visible = _fishView!==1;                                   // hide own body in first person
+  _angler.visible = true;                                            // first person keeps the arms + rod as a viewmodel — only the head/hat/neck are hidden
+  { const fp=_fishView===1; const hide=_angler.userData._fpHide; if(hide) hide.forEach(m=>{ if(m) m.visible=!fp; }); }
   if(_fishView===1){                                                 // first person — eye height, slight head bob, free look up/down
     _fishPitch = clamp(_fishPitch + (-(inp.camY||0))*dt*1.6, -0.7, 0.95);   // right-stick Y tilts the view (watch the bobber while casted)
     const bob = moving ? Math.sin(_angler.userData.walkPhase)*0.045 : 0, dip=(_slideT>0||crouching)?0.55:0, ly=Math.tan(_fishPitch)*8;
@@ -7751,6 +7767,7 @@ function updateFishing(dt,T){
     camera.position.set(c.cx, c.cy, c.cz);
     camera.lookAt(px, py+1.0, pz);
   }
+  { const cg=Math.max(heightAt(camera.position.x,camera.position.z),WATER_LEVEL)+0.4; if(camera.position.y<cg) camera.position.y=cg; }   // never let the camera dip under the terrain/water
   // walk toward the Bait & Tackle hut → bird's-eye auto-enter cutscene → shop menu (arms only after you've left it)
   if(_baitShop && !_shopCut && !_fishShopOpen){ const h=_baitShop, ddx=px-h.position.x, ddz=pz-h.position.z, dHut=Math.hypot(ddx,ddz);
     const c=Math.cos(h.rotation.y), s=Math.sin(h.rotation.y), lx=ddx*c+ddz*s, lz=-ddx*s+ddz*c;   // angler in cabin-local space
@@ -7758,15 +7775,22 @@ function updateFishing(dt,T){
     if(Math.abs(lx)<2.6 && Math.abs(lz)<2.2) startShopEnter();   // clipped INSIDE the cabin → re-open the shop so the exit cutscene walks you out
     else if(_shopArmed && _castPhase==='ready' && !_autoWalk && dHut<3.6) startShopEnter(); }
   updateTackleBox(dt, carrying);                                    // tackle box pops up beside you on a clear side while casting/fighting; shakes + grows on a store, then shrinks away
-  updateCast(dt,inp); updateFishHud();
+  updateCast(dt,inp); updateFishLine(); updateFishHud();
 }
 
 /* ---- pass 4: cast power meter → fish approach (catch-me) → bite → reeling/tension minigame ---- */
-function buildBobber(){ const g=new THREE.Group();
-  const top=new THREE.Mesh(new THREE.SphereGeometry(0.18,10,8),mat('#e03030')); top.userData.noEm=true;
-  const bot=new THREE.Mesh(new THREE.SphereGeometry(0.18,10,8),mat('#f4f4f4')); bot.scale.y=0.6; bot.position.y=-0.12; bot.userData.noEm=true;
-  g.add(top); g.add(bot); return g; }
+function buildBobber(){ const g=new THREE.Group();   // matches the NPC angler's rig: a red float with a grey cone hook hanging below
+  const bob=new THREE.Mesh(new THREE.SphereGeometry(0.11,12,10),mat('#e03030')); bob.userData.noEm=true; g.add(bob);
+  const hook=new THREE.Mesh(new THREE.ConeGeometry(0.05,0.16,6),mat('#5a5a5a')); hook.position.y=-0.16; hook.userData.noEm=true; g.add(hook);
+  return g; }
 function ensureBobber(){ if(!_bobber){ _bobber=buildBobber(); scene.add(_bobber); _fishRig.push(_bobber); } return _bobber; }
+// fishing line from the rod tip to the bobber (like the NPC's) — one reusable thin cylinder, re-stretched each frame
+function ensureFishLine(){ if(!_fishLine){ _fishLine=new THREE.Mesh(new THREE.CylinderGeometry(0.012,0.012,1,5),mat(0xdddddd,{e:0xdddddd,ei:0.0})); _fishLine.userData.noEm=true; _fishLine.visible=false; scene.add(_fishLine); _fishRig.push(_fishLine); } return _fishLine; }
+function updateFishLine(){ if(!_bobber||!_bobber.visible||!_angler||!_angler.userData._rod){ if(_fishLine)_fishLine.visible=false; return; }
+  const tip=rodTipPos(), b=_bobber.position, dir=new THREE.Vector3().subVectors(b,tip), len=dir.length();
+  if(len<0.02){ if(_fishLine)_fishLine.visible=false; return; }
+  const ln=ensureFishLine(); ln.visible=true; ln.position.copy(tip).addScaledVector(dir,0.5); ln.scale.set(1,len,1);
+  ln.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.normalize()); }
 function placeBobber(x,z){ ensureBobber(); _bobber.position.set(x,WATER_LEVEL+0.06,z); _bobber.visible=true; }
 function hideBobber(){ if(_bobber) _bobber.visible=false; }
 // expanding water ring that fades — splashdown on a cast landing + the take on a bite
@@ -7775,15 +7799,16 @@ function spawnWaterRing(x,z){ const ring=new THREE.Mesh(new THREE.RingGeometry(0
 function updateRipples(dt){ for(let i=_ripples.length-1;i>=0;i--){ const r=_ripples[i]; r.t+=dt; const s=1+r.t*7; r.m.scale.set(s,s,1); r.m.material.opacity=Math.max(0,0.7*(1-r.t/1.1));
   if(r.t>1.1){ scene.remove(r.m); disposeObj(r.m); const fi=_fishRig.indexOf(r.m); if(fi>=0)_fishRig.splice(fi,1); _ripples.splice(i,1); } } }
 // world position of the rod tip (the rod is the angler's local +Y cylinder end), for hanging/throwing the bobber + dangling the catch
-function rodTipPos(){ const a=_angler; if(!a||!a.userData._rod) return new THREE.Vector3(); a.updateMatrixWorld(true); return a.userData._rod.localToWorld(new THREE.Vector3(0,1.15,0)); }
+function rodTipPos(){ const a=_angler; if(!a||!a.userData._rod) return new THREE.Vector3(); a.updateMatrixWorld(true); return a.userData._rod.localToWorld(new THREE.Vector3(0,2.3,0)); }   // butt-pivot rod: the tip is local +Y 2.3 (scale-aware for the taller pro rod)
 // phase-driven rod tilt: slow wind-up back while charging → snap forward on the throw → bent while fighting → up while the catch dangles
 function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) return;
-  let tgt=1.12, ret=0.02;
-  if(_castPhase==='charging'){ tgt=2.35; ret=0.4; }            // tilt back slowly (the meter is the easy part)
-  else if(_castPhase==='throwing'){ tgt=0.12; ret=0.0008; }    // whip forward fast (was instant) so the bobber slings off the tip in one motion
-  else if(_castPhase==='cast'||_castPhase==='bite'){ tgt=0.95; ret=0.06; }
-  else if(_castPhase==='hooked'){ tgt=0.55-_hookTension*0.32+Math.sin(performance.now()*0.02)*0.05; ret=0.05; }   // pulls up/back harder as the fish loads the rod
-  else if(_castPhase==='landing'){ tgt=0.32; ret=0.05; }
+  // butt-pivot angles: negative = tip up & back over the shoulder, positive = tip forward/down over the water
+  let tgt=-0.5, ret=0.04;                                       // rest: rod up & back over the shoulder
+  if(_castPhase==='charging'){ tgt=-1.2; ret=0.4; }            // wind further back slowly (the meter is the easy part)
+  else if(_castPhase==='throwing'){ tgt=1.35; ret=0.0008; }    // whip forward fast so the bobber slings off the tip in one motion
+  else if(_castPhase==='cast'||_castPhase==='bite'){ tgt=0.55; ret=0.06; }   // hold the line out over the water, tip up
+  else if(_castPhase==='hooked'){ tgt=-0.2-_hookTension*0.5+Math.sin(performance.now()*0.02)*0.05; ret=0.05; }   // pulls up/back harder as the fish loads the rod
+  else if(_castPhase==='landing'){ tgt=0.5; ret=0.05; }        // tip up-forward so the catch dangles in front of you
   rod.rotation.x = lerp(rod.rotation.x, tgt, 1-Math.pow(ret,dt));
   // FIGHT POSE: the angler leans back + the pole tilts up/back and whips side-to-side while a fish is on; relaxes out otherwise
   const now=performance.now(), fighting=_castPhase==='hooked';
@@ -7805,7 +7830,7 @@ function updateCast(dt,inp){
   const carrying = !_boat && _fishermanCaught>=FISH_QUOTA && _creel.length>0;   // on foot, hands full hauling the box → can't cast
   animateRod(dt);
   try{ Audio.reelTick(dt, (_castPhase==='hooked'&&rb)?1:0); }catch(e){}          // spinning-reel tick: ramps while cranking, freewheels down when you let off
-  if(ctxEdge && _castPhase!=='ready' && _castPhase!=='landing'){ if(_biteFish)_biteFish.userData.hooked=false; endCatch('Cast cancelled'); return; }   // Y/Triangle bails out of any cast (no lure lost; can't cancel a landed catch)
+  if(ctxEdge && _castPhase!=='ready' && _castPhase!=='landing' && _castPhase!=='hooked'){ if(_biteFish)_biteFish.userData.hooked=false; endCatch('Cast cancelled'); return; }   // Space / Ⓨ bails out of a cast in progress (no lure lost) — excluded during 'hooked' so Space keeps reeling, and can't cancel a landed catch
   if(_castPhase==='ready'){
     if(_anglerAtSpot && !_autoWalk && !carrying && _fishView!==1){ const tip=rodTipPos(); ensureBobber(); _bobber.position.set(tip.x,tip.y-0.45,tip.z); _bobber.visible=true; }   // bobber hangs just below the rod tip, ready to throw — hidden in first person (looking around) until a cast begins
     else if(_bobber){ _bobber.visible=false; }
@@ -8139,12 +8164,15 @@ function updateBoat(dt,T){
   if(_boat.userData.rod) _boat.userData.rod.visible = !_anglerAtSpot;
   if(_angler && _angler.userData._rod) _angler.userData._rod.visible = _anglerAtSpot;
   const fx=Math.sin(_fishCamYaw), fz=Math.cos(_fishCamYaw), px=_boat.position.x, py=_boat.position.y, pz=_boat.position.z;
+  if(_angler){ _angler.visible=true; const fp=_fishView===1, ud=_angler.userData; if(ud._fpHide) ud._fpHide.forEach(m=>{ if(m) m.visible=!fp; });
+    if(ud._gripArms) ud._gripArms.forEach(ar=>ar.visible=_anglerAtSpot && !fp); }   // first person = rod-only viewmodel; the grip arms show in third person when the rod is in hand
   if(_fishView===1){ _fishPitch=clamp(_fishPitch+(-(inp.camY||0))*dt*1.6,-0.7,0.95); const bob=Math.sin(T*1.6)*0.04, ly=Math.tan(_fishPitch)*9; const cy=Math.sin(_fishCamYaw), cz=Math.cos(_fishCamYaw);
-    camera.position.set(px+cy*0.2, py+1.5+bob, pz+cz*0.2); camera.lookAt(px+cy*9, py+1.4+bob+ly, pz+cz*9); if(_angler) _angler.visible=false; }
-  else { camera.position.set(px-fx*10, py+5.5, pz-fz*10); camera.lookAt(px, py+1, pz); if(_angler) _angler.visible=true; }
+    camera.position.set(px+cy*0.2, py+1.5+bob, pz+cz*0.2); camera.lookAt(px+cy*9, py+1.4+bob+ly, pz+cz*9); }
+  else { camera.position.set(px-fx*10, py+5.5, pz-fz*10); camera.lookAt(px, py+1, pz); }
+  { const cg=Math.max(heightAt(camera.position.x,camera.position.z),WATER_LEVEL)+0.4; if(camera.position.y<cg) camera.position.y=cg; }   // keep the boat camera above the water/terrain
   if(_baitShop){ const dHut=Math.hypot(px-_baitShop.position.x,pz-_baitShop.position.z); if(dHut>8)_shopArmed=true;
     if(_shopArmed && !_fishShopOpen && _castPhase==='ready' && _anglerAtSpot && dHut<5.5) openFishShop(); }
-  updateCast(dt,inp); updateFishHud();
+  updateCast(dt,inp); updateFishLine(); updateFishHud();
 }
 /* ---- pass 5: 10-fish quota → telepathy cutscene → phone menu (next biome / keep fishing) + creel economy ---- */
 function buildTelepathyBeam(){
