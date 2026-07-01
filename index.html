@@ -180,6 +180,13 @@
   #fishPreviewTrack{position:relative;height:40px;margin-top:6px}
   #fishPreviewFish{position:absolute;left:0;top:50%;font-size:28px;transition:left .12s linear;transform:translateY(-50%) scaleX(-1)}   /* vertically centred in the track so the biggest fish never has its belly clipped by the badge */
   #fishPreviewHook{position:absolute;right:8px;top:8px;font-size:24px;transform:scaleX(-1)}
+  /* fish reaches the hook (the bite window) → both pulse-glow like the quota telepathy screen: SET THE HOOK NOW */
+  #fishPreviewFish.atHook{animation:fishHookPulse .5s ease-in-out infinite}
+  #fishPreviewHook.atHook{animation:hookGlowPulse .5s ease-in-out infinite}
+  @keyframes fishHookPulse{0%,100%{filter:drop-shadow(0 0 3px rgba(72,224,255,.55));transform:translateY(-50%) scaleX(-1) scale(1)}
+    50%{filter:drop-shadow(0 0 14px rgba(72,224,255,1)) drop-shadow(0 0 24px rgba(72,224,255,.7));transform:translateY(-50%) scaleX(-1) scale(1.22)}}
+  @keyframes hookGlowPulse{0%,100%{filter:drop-shadow(0 0 3px rgba(72,224,255,.5));transform:scaleX(-1) scale(1)}
+    50%{filter:drop-shadow(0 0 13px rgba(72,224,255,.95));transform:scaleX(-1) scale(1.15)}}
   @keyframes fishBlink{50%{opacity:.35}}
   #fishReel{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);width:320px;display:none;color:#fff}
   .fishbar{margin:5px 0}
@@ -8033,7 +8040,7 @@ function updateFishing(dt,T){
     if(arms) arms.forEach(ar=>ar.visible=carrying);
     if(ud._gripArms) ud._gripArms.forEach(ar=>ar.visible=!carrying && _fishView!==1);   // hands grip the rod unless hauling the box; hidden in first person (rod-only viewmodel)
     if(ud._restArmR) ud._restArmR.visible=false;   // the boat-only right rest arm never shows on foot
-    if(rod) rod.visible=!carrying;
+    if(rod) rod.visible=!carrying && !(_fishView===1 && _castPhase==='ready');   // first person: no rod in hand until you cast off again — hidden after a catch / while idly looking around
     if(carrying){ if(body){ body.position.y=(moving?wob*0.05:0); body.rotation.z=(moving?wob*0.05:0); } }   // box sways gently in the arms on the walk
     else if(rod && ud._rodHome){ rod.position.z = ud._rodHome.z + (moving&&_castPhase==='ready'?wob*0.06:0); rod.rotation.z = ROD_TIP_ROLL + (moving&&_castPhase==='ready'?wob*0.05:0); } }   // keep the rightward tip roll under the walk sway
   _anglerAtSpot = onPierHead(_angler.position.x,_angler.position.z) || nearDeepWater(_angler.position.x,_angler.position.z);
@@ -8323,8 +8330,15 @@ function updateFishHud(){
   const qt=$('#fishQuotaText'); if(qt) qt.textContent=Math.min(_fishermanCaught,FISH_QUOTA)+'/'+FISH_QUOTA;
   const inCast=_castPhase==='cast'||_castPhase==='bite';
   const fq=$('#fishQuota'); if(fq) fq.classList.toggle('wide',inCast);   // smooth info-wipe: CAUGHT N/10 widens + wipes into the CATCH ME track
-  if(inCast){ const f=$('#fishPreviewFish'); if(f){ f.style.left=(_biteApproach*68).toFixed(0)+'%';
-      const sz=_biteFish?clamp(_biteFish.scale.x,0.5,1.4):0.8; f.style.fontSize=(14+sz*14).toFixed(0)+'px'; } }   // fish swims L→R across the widened track; capped at 68% so its nose meets — never overlaps — the hook parked on the right
+  { const f=$('#fishPreviewFish'), hk=$('#fishPreviewHook');
+    if(inCast && f){
+      const sz=_biteFish?clamp(_biteFish.scale.x,0.5,1.4):0.8, fpx=14+sz*14; f.style.fontSize=fpx.toFixed(0)+'px';
+      const hookTime=_castPhase==='bite';                                  // fish has reached the hook → time to set it
+      const approach=hookTime?1:clamp(_biteApproach,0,1);                  // fish makes the FULL trip from the far-left edge; the bite window pins it right at the hook
+      let leftPx=0; if(hk){ const dock=Math.max(0, hk.offsetLeft - f.offsetWidth*0.86); leftPx=approach*dock; }   // travel until the fish's nose just contacts the hook graphic edge (measured width keeps the tiny contact overlap consistent across fish sizes)
+      f.style.left=leftPx.toFixed(1)+'px';
+      f.classList.toggle('atHook', hookTime); hk.classList.toggle('atHook', hookTime);                  // pulse-glow the meeting point when it's time to hook them
+    } else if(f){ f.classList.remove('atHook'); if(hk) hk.classList.remove('atHook'); } }
   show('fishReel', _castPhase==='hooked');
   if(_castPhase==='hooked'){ const tb=$('#fishTensionBar'), pb=$('#fishProgBar'); if(tb)tb.style.width=(_hookTension*100).toFixed(0)+'%'; if(pb)pb.style.width=(_landProgress*100).toFixed(0)+'%'; }
 }
@@ -8563,7 +8577,7 @@ function updateBoat(dt,T){
   _angler.rotation.y = _anglerAtSpot ? _anglerYaw : _boatYaw;   // eased off to cast → face where you're casting; trolling → face the boat's heading
   // rod stowed astern while underway (trolling); into your hands the moment you ease off and stop
   if(_boat.userData.rod) _boat.userData.rod.visible = !_anglerAtSpot;
-  if(_angler && _angler.userData._rod) _angler.userData._rod.visible = _anglerAtSpot;
+  if(_angler && _angler.userData._rod) _angler.userData._rod.visible = _anglerAtSpot && !(_fishView===1 && _castPhase==='ready');   // first person: rod stays out of hand after a catch until you cast off again
   const fx=Math.sin(_fishCamYaw), fz=Math.cos(_fishCamYaw), px=_boat.position.x, py=_boat.position.y, pz=_boat.position.z;
   if(_angler){ _angler.visible=true; const fp=_fishView===1, ud=_angler.userData; if(ud._fpHide) ud._fpHide.forEach(m=>{ if(m) m.visible=!fp; });
     // eased off (rod in hand) → left rest arm + right rod-reach; DRIVING (rod stowed astern) → BOTH arms rest at the sides
