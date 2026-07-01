@@ -8112,12 +8112,12 @@ function spawnWaterRing(x,z){ const ring=new THREE.Mesh(new THREE.RingGeometry(0
   ring.rotation.x=-Math.PI/2; ring.position.set(x,WATER_LEVEL+0.05,z); ring.renderOrder=2; scene.add(ring); _fishRig.push(ring); _ripples.push({m:ring,t:0}); }
 // small, short-lived foam puff for the boat wake (k = 0..1 speed) — brighter/bigger the faster you go, dies quick so it trails behind the stern
 function spawnWake(x,z,k){ const m=new THREE.Mesh(new THREE.RingGeometry(0.06,0.18,12), new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.3+k*0.4,side:THREE.DoubleSide,depthWrite:false}));
-  m.rotation.x=-Math.PI/2; m.position.set(x,WATER_LEVEL+0.05,z); m.renderOrder=2; scene.add(m); _fishRig.push(m); _ripples.push({m,t:0,grow:1.5+k*2.5,life:0.7,op0:0.3+k*0.4}); }
+  m.rotation.x=-Math.PI/2; m.position.set(x,WATER_LEVEL+0.05,z); m.renderOrder=2; scene.add(m); _fishRig.push(m); _ripples.push({m,t:0,grow:1.5+k*2.5,life:0.85,op0:0.3+k*0.4}); }
 // centre wake stripe: an elongated foam dash aligned to the boat heading (yaw). Spawned world-space ALONG the actual path so the stripe bends
 // with turns exactly like the side foam, and it sits at the same water height as the side puffs so it never z-fights the water surface.
-function spawnWakeDash(x,z,k,yaw){ const m=new THREE.Mesh(new THREE.PlaneGeometry(0.26,0.72), new THREE.MeshBasicMaterial({color:0xeaf6ff,transparent:true,opacity:0.26+k*0.4,side:THREE.DoubleSide,depthWrite:false}));
+function spawnWakeDash(x,z,k,yaw){ const m=new THREE.Mesh(new THREE.PlaneGeometry(0.26+k*0.6,0.8), new THREE.MeshBasicMaterial({color:0xeaf6ff,transparent:true,opacity:0.26+k*0.4,side:THREE.DoubleSide,depthWrite:false}));
   m.rotation.order='YXZ'; m.rotation.set(-Math.PI/2, yaw, 0);   // lay flat, then align the long axis to the heading (YXZ so yaw is about world-up after the flat tilt)
-  m.position.set(x,WATER_LEVEL+0.05,z); m.renderOrder=2; scene.add(m); _fishRig.push(m); _ripples.push({m,t:0,grow:0.7+k*1.0,life:0.95,op0:0.26+k*0.4}); }
+  m.position.set(x,WATER_LEVEL+0.05,z); m.renderOrder=2; scene.add(m); _fishRig.push(m); _ripples.push({m,t:0,grow:0.4+k*0.6,life:1.9,op0:0.26+k*0.4}); }   // centre stripe: WIDENS with speed (k baked into width) + lives ~2x longer so the tail trails further behind the stern
 function updateRipples(dt){ for(let i=_ripples.length-1;i>=0;i--){ const r=_ripples[i]; r.t+=dt; const grow=r.grow||7, life=r.life||1.1, op0=r.op0||0.7; const s=1+r.t*grow; r.m.scale.set(s,s,1); r.m.material.opacity=Math.max(0,op0*(1-r.t/life));
   if(r.t>life){ scene.remove(r.m); disposeObj(r.m); const fi=_fishRig.indexOf(r.m); if(fi>=0)_fishRig.splice(fi,1); _ripples.splice(i,1); } } }
 // world position of the rod tip (the rod is the angler's local +Y cylinder end), for hanging/throwing the bobber + dangling the catch
@@ -8510,7 +8510,7 @@ function updateBoat(dt,T){
   _boat.position.y=WATER_LEVEL+0.15+Math.sin(T*1.6)*0.1;
   _boat.rotation.set(Math.sin(T*1.2)*0.03,_boatYaw,-inp.mx*0.07*clamp(Math.abs(_boatSpeed)/topF,0,1));
   _boatGearN = Math.abs(_boatSpeed)<0.5?0:Math.min(BOAT_GEARS,1+Math.floor(Math.abs(_boatSpeed)/topF*BOAT_GEARS));
-  try{ Audio.setHumveeEngine(clamp(Math.abs(_boatSpeed)/topF*(0.7+0.3*_boatPower),0,1)); }catch(e){}   // diesel rev — upgraded materials rev harder
+  try{ Audio.setHumveeEngine(clamp(Math.abs(_boatSpeed)/topF*(0.36+0.15*_boatPower),0,0.55)); }catch(e){}   // diesel rev, held in a LOWER gear (boat tops ~gear 2 ≈120-130Hz, not the humvee's high gear 3/4 ≈200Hz); upgraded materials rev a touch harder
   try{ const bs=clamp(Math.abs(_boatSpeed)/topF,0,1); if(bs>0.04) vibrate(bs*0.32*settings.shake, bs*0.2*settings.shake, 90); }catch(e){}   // boat-engine rumble, builds with way
   // speed-scaled wake — ALL world-spawned along the actual path so it bends with turns (no rigid boat-child strip that stayed straight + z-fought
   // the water). A centre foam stripe (heading-aligned dashes that overlap) flanked by zig-zagging side foam. Emitted per DISTANCE travelled, so the
@@ -8518,9 +8518,9 @@ function updateBoat(dt,T){
   { const sp=clamp(Math.abs(_boatSpeed)/topF,0,1);
     if(sp>0.05){ _wakeDist+=Math.abs(_boatSpeed)*dt;
       const hx=Math.sin(_boatYaw),hz=Math.cos(_boatYaw),rx=Math.cos(_boatYaw),rz=-Math.sin(_boatYaw), bx=_boat.position.x-hx*2.4, bz=_boat.position.z-hz*2.4;
-      while(_wakeDist>=0.34){ _wakeDist-=0.34; if(_ripples.length>=150) continue;                       // cap the live foam so a long run can't pile up meshes
+      while(_wakeDist>=0.34){ _wakeDist-=0.34; if(_ripples.length>=220) continue;                       // cap the live foam so a long run can't pile up meshes (raised for the longer-lived tail)
         spawnWakeDash(bx,bz,sp,_boatYaw);                                                               // centre stripe dash (aligned to heading → overlaps into a bending stripe)
-        _wakeZig^=1; const sprd=(_wakeZig?0.32:0.72)+sp*1.3;                                            // side foam ZIG-ZAGS: alternate the lateral offset near/far each emission
+        _wakeZig^=1; const sprd=(_wakeZig?0.3:0.55)+sp*0.75;                                            // side foam ZIG-ZAGS: alternate the lateral offset near/far — kept tighter to the centre stripe
         spawnWake(bx+rx*sprd,bz+rz*sprd,sp); spawnWake(bx-rx*sprd,bz-rz*sprd,sp); }
     } else _wakeDist=0;
   }
