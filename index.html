@@ -8270,10 +8270,10 @@ function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) retu
   rod.rotation.y = -hs*0.30 + rh*0.14*_fightSide;             // yaw across for the mirror · fight over-shoulder yaw mirrors to the last angle side
   // gR (+X) = constant HOLDER; gL (−X) = REELING hand. Both shoulders stay anchored — only the hand-ends travel (via rotation)
   const gL=_angler.userData._gripArms&&_angler.userData._gripArms[0], gR=_angler.userData._gripArms&&_angler.userData._gripArms[1];
-  const crank = Math.sin(_reelCrankT)*0.16*_reelBob*rh;        // gentle crank-bounce on the reeling hand's REACH angle only (shoulder fixed)
-  if(gR){ gR.position.x = 0.22 - hs*0.12; gR.position.y = 1.15 + hs*0.16 + rh*0.16; gR.rotation.z = -0.06 + hs*1.05 + rh*0.08; }   // +X holder: shoulder stays on the +X side, reaches ACROSS to the mirrored rod on the wind-up, rides the rod up while fighting
+  const crank = Math.sin(_reelCrankT)*0.16*_reelBob*rh;        // gentle crank-bounce → now on the +X (screen-left) hand, the REEL hand
+  if(gR){ gR.position.x = 0.22 - hs*0.12; gR.position.y = 1.15 + hs*0.16 + rh*0.16 + crank*0.4; gR.rotation.z = -0.06 + hs*1.05 + rh*0.08 + crank*1.3; }   // +X: CAST reach-over (hs) → FIGHT REEL hand — sits on the reel and BOUNCES on every crank
   if(gL){ if(hs>0.005){ gL.position.set(-0.25, lerp(1.34,1.24,hs), lerp(0.02,0.16,hs)); gL.rotation.x = lerp(0.04,-1.15,hs); gL.rotation.z = lerp(-0.2,-0.4,hs); }   // CAST: −X hand comes UP onto the mirrored rod (both hands grip) on its own side, shoulder anchored
-    else if(rh>0.01){ gL.position.set(-0.25, lerp(1.34,1.30,rh), lerp(0.02,0.12,rh)); gL.rotation.x = lerp(0.04,-1.05,rh)+crank; gL.rotation.z = lerp(-0.2,0.85,rh); } }   // FIGHT: −X reeling hand swings across to the pole (shoulder anchored) + bounces the hand end on every crank
+    else if(rh>0.01){ gL.position.set(-0.25, lerp(1.34,1.30,rh), lerp(0.02,0.12,rh)); gL.rotation.x = lerp(0.04,-1.05,rh); gL.rotation.z = lerp(-0.2,0.85,rh); } }   // FIGHT: −X HOLDER — swings across to grip the rod steady (no crank now)
   // butt-pivot angles: negative = tip up & back over the shoulder, positive = tip forward/down over the water
   let tgt=-0.5, ret=0.04;                                       // rest: rod up & back over the shoulder
   if(_castPhase==='charging'){ tgt=-0.5 - _castPower*1.2; ret=0.005; }   // COCKBACK rides the power meter — the rod winds further back the fuller it gets (bigger 'wrist' cock at full power) and rides back down as the meter falls, so the charge reads truthfully
