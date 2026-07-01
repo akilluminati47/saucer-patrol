@@ -7922,6 +7922,7 @@ function updateIdleBoatAudio(){
 function updateFishing(dt,T){
   updateRipples(dt);                                                  // water-ring ripples animate in every fishing sub-state (foot + boat)
   updateIdleBoatAudio();                                              // idle-boat diesel: pans + fades to silence with distance (every on-foot sub-state)
+  if(_boat && !_fishOnBoat && _boat.userData.rod) _boat.userData.rod.visible=false;   // the player carries the rod → the stern holder sits EMPTY whenever we're not aboard (updateBoat re-stows it while trolling)
   if(_fishWaypoint){ _fishWaypoint.rotation.y+=dt*1.2; _fishWaypoint.position.y=(_fishWaypoint.userData.baseY||WATER_LEVEL+3.2)+Math.sin(T*2)*0.25; }   // baseY lets it hover over the shop door while carrying the box
   if(!_angler){                                                       // no avatar (e.g. no water found) → calm overview
     if(_fishSpot){ const a=T*0.09; camera.position.set(_fishSpot.x+Math.cos(a)*24,_fishSpot.y+13,_fishSpot.z+Math.sin(a)*24); camera.lookAt(_fishSpot.x,_fishSpot.y+1.2,_fishSpot.z); }
