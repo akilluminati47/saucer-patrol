@@ -464,7 +464,7 @@
   <div id="fishReel">
     <div class="fishbar"><span class="fishlbl">TENSION</span><div class="fishbarwrap"><div id="fishTensionBar"></div></div></div>
     <div class="fishbar"><span class="fishlbl">REELED IN</span><div class="fishbarwrap"><div id="fishProgBar"></div></div></div>
-    <div id="fishReelHint">HOLD <b>SPACE / Ⓐ</b> TO REEL · EASE OFF IF TENSION REDLINES</div>
+    <div id="fishReelHint">EASE OFF IF TENSION REDLINES</div>
   </div>
 </div>
 
@@ -556,7 +556,7 @@
       <div class="ctrlRow"><b>Strafe Sideways</b><span class="key"><span class="kc">A</span><span class="kc">D</span><span class="kc pad">LB</span><span class="kc pad">RB</span></span></div>
       <div class="ctrlRow"><b>Cast / Hook</b><span class="key"><span class="kc">E</span><span class="kc">L-CLICK</span><span class="kc pad">X</span><span class="kc pad">LT</span></span></div>
       <div class="ctrlRow"><b>Reel In</b><span class="key"><span class="kc">SPACE</span><span class="kc pad">A</span><span class="kc pad">RT</span></span></div>
-      <div class="ctrlRow"><b>Cancel Cast (tap)</b><span class="key"><span class="kc">SPACE</span><span class="kc">R-CLICK</span><span class="kc pad">Y</span><span class="kc pad">RT</span></span></div>
+      <div class="ctrlRow"><b>Cancel Cast</b><span class="key"><span class="kc">SPACE</span><span class="kc">R-CLICK</span><span class="kc pad">Y</span><span class="kc pad">RT</span></span></div>
       <div class="ctrlRow"><b>Sprint</b><span class="key"><span class="kc">SHIFT</span><span class="kc pad">L3</span></span></div>
       <div class="ctrlRow"><b>Slide · Crouch</b><span class="key"><span class="kc">CTRL</span><span class="kc">C</span><span class="kc pad">R3</span></span></div>
       <div class="ctrlRow"><b>Jump</b><span class="key"><span class="kc">SPACE</span><span class="kc pad">A</span></span></div>
@@ -7953,7 +7953,11 @@ function updateFishing(dt,T){
   // ride the VISIBLE ground grade (ty), but where the pier deck rises above it (out over the water) stand on the deck.
   // Near the shore the flat deck (WATER_LEVEL+0.55) is cut down INTO the higher land, so snapping to it made the fisherman
   // sink into the hillside — max() keeps him on the land there and only lifts him onto the planks once they clear the ground.
-  _angler.position.y = (gy!=null ? Math.max(gy, ty) : ty) + _jumpY;
+  // On a ROAD BRIDGE the tar deck is narrower than a terrain-grid cell, so ty (grid-interpolated) reads the water BELOW the
+  // span and the angler drops through into the drink — ride the exact roadDeckY instead so he stays up on the tar.
+  const rdy = onRoadDeck(_angler.position.x,_angler.position.z) ? roadDeckY(_angler.position.x,_angler.position.z) : null;
+  const base = rdy!=null ? rdy : ty;
+  _angler.position.y = (gy!=null ? Math.max(gy, base) : base) + _jumpY;
   _angler.scale.y = (_slideT>0||crouching) ? 0.62 : lerp(_angler.scale.y, 1, 1-Math.pow(0.04,dt));   // squat while sliding or crouching, snappy spring-back
   _angler.rotation.y=_anglerYaw;
   // full box hauled in both hands (rod stowed) while selling; the handle+arms stay stable, the box body bobs. Otherwise the rod sways with the walk.
@@ -8184,14 +8188,15 @@ function updateFishHud(){
   const ready=_castPhase==='ready' && !_autoWalk;
   const carrying = !_fishOnBoat && _fishermanCaught>=FISH_QUOTA && _creel.length>0;
   { const h=$('#fishHint');
-    if(ready && h){ const ashore = _boat ? (_fishOnBoat?' · <b>hold Q/Ⓨ</b> step ashore':' · <b>hold Q/Ⓨ</b> board') : '';
-      const walkTip = !carrying && !_anglerAtSpot && !(_boat && _fishOnBoat);   // the roaming "walk to the water" prompt (idle-gated); the cast/troll/box prompts show at once
-      h.innerHTML = (_boat && _fishOnBoat && !_anglerAtSpot) ? '🚤 Throttle to troll · ease off to cast'+ashore
+    if(ready && h){
+      const nearBoat = _boat && !_fishOnBoat && _angler && Math.hypot(_angler.position.x-_boat.position.x,_angler.position.z-_boat.position.z)<4.5;   // walked up to the moored boat → prompt to climb aboard
+      const roaming = !carrying && !_anglerAtSpot && !(_boat && _fishOnBoat) && !nearBoat;   // still on foot heading for the water → idle-gated so it isn't nagging while you move
+      h.innerHTML = (_boat && _fishOnBoat && !_anglerAtSpot) ? '🚤 Throttle to troll · ease off to cast'
         : carrying ? '📦 Box full — haul it to the Bait &amp; Tackle hut to sell'
-        : _anglerAtSpot ? '🎣 HOLD <b>E / Ⓧ</b> TO CAST · reel <b>Space / Ⓐ</b>'+ashore
-        : '🚶 Walk to the water’s edge · <b>Shift/L3</b> sprint · <b>Space/Ⓐ</b> jump · <b>Ctrl/C/R3</b> slide · <b>M-Wheel</b> view'+ashore;
+        : nearBoat ? '🚤 Hold <b>Q / Ⓨ</b> to board your boat!'
+        : '🎣 Cast your bait, hook and reel in a catch!';
       h.style.display='block';
-      h.style.opacity = (!walkTip || _fishIdleT>=3) ? '1' : '0';   // walk tip fades in only after 3s of stillness, fades out the instant you move
+      h.style.opacity = (!roaming || _fishIdleT>=3) ? '1' : '0';   // roaming tip fades in after 3s of stillness; the cast/board/box/troll prompts show at once
     } else if(h){ h.style.display='none'; h.style.opacity='0'; } }
   show('fishPower', _castPhase==='charging'); if(_castPhase==='charging'){ const b=$('#fishPowerBar'); if(b) b.style.width=(_castPower*100).toFixed(0)+'%'; }
   const qt=$('#fishQuotaText'); if(qt) qt.textContent=Math.min(_fishermanCaught,FISH_QUOTA)+'/'+FISH_QUOTA;
