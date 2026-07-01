@@ -590,6 +590,14 @@
       <div class="ctrlRow"><b>Boost Speed</b><span class="key"><span class="kc pad">BOOST</span></span></div>
       <div class="ctrlRow"><b>Pause Game</b><span class="key"><span class="kc pad">TAP ABDUCT</span></span></div>
     </div>
+    <div class="ctrlGrid" id="fishTouchCtrls" style="display:none">
+      <div class="ctrlRow"><b>Move · Sprint (push to rim)</b><span class="key"><span class="kc pad">L-THUMB</span></span></div>
+      <div class="ctrlRow"><b>Look / Camera</b><span class="key"><span class="kc pad">SWIPE R</span></span></div>
+      <div class="ctrlRow"><b>Zoom · View 1st / 3rd</b><span class="key"><span class="kc pad">PINCH</span></span></div>
+      <div class="ctrlRow"><b>Cast → Hook → Reel · Jump · Gas</b><span class="key"><span class="kc pad">A BTN</span></span></div>
+      <div class="ctrlRow"><b>Cancel · Angle · Crouch · Board / Land · Rev</b><span class="key"><span class="kc pad">B BTN</span></span></div>
+      <div class="ctrlRow"><b>Pause Game</b><span class="key"><span class="kc pad">TAP QUOTA</span></span></div>
+    </div>
   </div>
   <div class="row">
     <button class="btn" id="startBtn">LAUNCH</button>
@@ -1635,8 +1643,8 @@ let _reelFishOffX=0, _reelFishOffZ=0;   // fish's real offset from the bobber at
 let _lastFishDna=0;                     // DNA paid by the fish just landed → the landing toast reads it (fishermanLandFish nulls _biteFish before the toast runs)
 let _hookTension=0, _landProgress=0, _idleHookT=0, _fightT=0, _beamPrev=false;
 let _castBtnPrev=false, _ctxPrev=false, _fishPitch=0;   // X=cast (edge-triggered), Y=cancel/context, first-person look pitch
-let _handSwap=0;                                        // cast wind-up (RIGHT arm): 0 = rod held out over the water · 1 = right arm cocked up & back over the RIGHT shoulder for the throw
-let _reelHand=0, _reelCrankT=0, _reelBob=0;             // fight rig blend: 0 = cast pose (rod in the RIGHT hand) → 1 = fight pose (LEFT hand HOLDS the rod, RIGHT hand up on the pole reeling); _reelCrankT/_reelBob drive the reeling hand's gentle crank-bounce on every reel hold/press
+let _handSwap=0;                                        // cast wind-up: 0 = rod held out on the +X (screen-left) side · 1 = rod MIRRORED across to the −X side with the +X holder hand reaching over to it for the throw
+let _reelHand=0, _reelCrankT=0, _reelBob=0;             // fight rig blend: 0 = cast/rest pose → 1 = fight pose. The +X (screen-left) hand HOLDS the rod throughout; the −X hand is the REELING hand that swings across to the pole only while fighting; _reelCrankT/_reelBob drive its gentle crank-bounce on every reel hold/press
 let _angleCD=0, _angleAnimT=0, _angleAnimSide=0, _angleCockSide=0, _anglePull=0, _angleLPrev=false, _angleRPrev=false;   // ANGLE move (Q·LB = his LEFT / E·RB = his right / touch alternates): cooldown, side-sweep timer, raw side, SMOOTHED cock side (−1 the fisherman's left / +1 his right, +z leans the tip left), queued green-bar pull (delivered smoothly, no teleport), + edge trackers
 // on-foot moveset (sprint/jump/crouch-slide) + adjustable third-person camera (zoom + pitch)
 let _fishZoom=12, _fishZoomCam=12, _fishCamPitch=0.55;  // third-person camera distance (d-pad/scroll) + smoothed ground-hug distance + downward tilt (right-stick/RMB)
@@ -7646,19 +7654,34 @@ function makeTrophyFish(){
   f.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
   return f;
 }
-// Bait & Tackle hut: weatherboard cabin, an OPEN doorway you step into for the shop, and trophy fish on the three side walls.
+// Bait & Tackle hut: HOLLOW weatherboard cabin with a real recessed DOORWAY (a genuine hole in the storefront wall backed by a
+// dark "hallway"), so the facade actually occludes the fisherman phasing in/out at oblique angles (see anglerPhase). Trophy fish
+// sit on the three non-door walls; outer faces stay flush with the old solid body (±2.8 X / ±2.4 Z) so those mounts still line up.
 function buildBaitTackleHut(){
   const g=new THREE.Group();
   const M=(w,h,d,c,y=0,x=0,z=0)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c)); m.position.set(x,y,z); m.castShadow=m.receiveShadow=true; g.add(m); return m; };
-  M(5.6,3.6,4.8,'#5f7f8c',1.8);                                   // cabin body (+Z is the storefront, faces the water)
+  const body='#5f7f8c', dark='#0a0908', W=5.6, H=3.6, D=4.8, t=0.3, hw=W/2, hd=D/2;
+  // shell: back + two side walls (outer faces flush with the old body → side/back trophy fish still sit just proud)
+  M(W,H,t,body,1.8,0,-hd+t/2);                                    // back wall (-Z)
+  M(t,H,D,body,1.8,-hw+t/2,0);                                    // left wall (-X)
+  M(t,H,D,body,1.8, hw-t/2,0);                                    // right wall (+X)
+  // FRONT (+Z) storefront wall with a real DOORWAY GAP — two side panels + a lintel leave an actual opening you step through
+  const doorHW=0.85, doorH=2.6, frontZ=hd-t/2, sideW=hw-doorHW;   // opening half-width / height · front panels' centre z (outer face +2.4)
+  M(sideW,H,t,body,1.8,-(doorHW+sideW/2),frontZ);                 // left of the door
+  M(sideW,H,t,body,1.8, (doorHW+sideW/2),frontZ);                 // right of the door
+  M(doorHW*2,H-doorH,t,body,doorH+(H-doorH)/2,0,frontZ);          // lintel above the door
+  // recessed BLACK back + ceiling of the doorway = the "hallway of black" the fisherman fades in/out of (set back for shadow depth)
+  M(doorHW*2+0.6, doorH+0.3, t, dark, doorH/2, 0, 1.2);           // dark back of the recess
+  M(doorHW*2+0.6, t, 1.2, dark, doorH+0.02, 0, 1.75);             // dark cap over the recess so daylight doesn't bleed in from above
+  // light jamb trim framing the opening (proud of the front face)
+  const jc='#caa46a', jz=frontZ+t/2+0.03;
+  M(0.16,doorH+0.22,0.1,jc,doorH/2,-(doorHW+0.08),jz);            // left trim
+  M(0.16,doorH+0.22,0.1,jc,doorH/2, (doorHW+0.08),jz);            // right trim
+  M(doorHW*2+0.4,0.18,0.1,jc,doorH+0.1,0,jz);                     // top trim
   const roof=new THREE.Mesh(new THREE.CylinderGeometry(0,4.1,1.9,4,1),mat('#37564a')); roof.position.y=4.55; roof.rotation.y=Math.PI/4; roof.castShadow=true; g.add(roof);
-  M(1.5,2.5,0.4,'#100f0c',1.25,0,2.42);                           // dark open doorway — walk in to open the shop
-  const jamb=M(1.9,2.9,0.25,'#caa46a',1.45,0,2.46); jamb.position.z=2.40; jamb.scale.z=0.6;   // light door frame around it
-  M(1.5,2.5,0.36,'#100f0c',1.25,0,2.44);                          // re-cut the dark opening over the frame
   // BAIT & TACKLE sign board over the door (emissive so it reads at dusk)
   const sign=M(4.4,0.95,0.18,'#1d2a33',3.05,0,2.5); sign.material.emissive.set(0xffcf33); sign.material.emissiveIntensity=0.8; sign.userData.noEm=true;
-  // trophy fish centred on each of the three NON-door walls (back + both sides); the +Z storefront keeps the door/sign.
-  // each fish's +Z broadside is turned to face outward from its wall, and sits just proud of the weatherboard.
+  // trophy fish centred on each of the three NON-door walls (back + both sides); each broadside faces outward, just proud of the wall.
   const mountFish=(x,y,z,ry)=>{ const fish=makeTrophyFish(); fish.position.set(x,y,z); fish.rotation.y=ry; g.add(fish); };
   mountFish(0,1.9,-2.46,Math.PI);        // back wall  (-Z), broadside → -Z
   mountFish(-2.86,1.9,0,-Math.PI/2);     // left wall  (-X), broadside → -X
@@ -7780,7 +7803,7 @@ function buildPlayerAngler(){
   const eyeL=mkEye(-1), eyeR=mkEye(1);
   const hat=new THREE.Mesh(new THREE.ConeGeometry(0.4,0.26,16),mat('#1f6f4a')); hat.position.y=1.85; g.add(hat);   // bigger sun hat, raised so the round head tucks inside
   // grip arms reaching to the rod butt (mirrors the NPC angler) — the hands come together at the rod grip
-  // LEFT arm hangs free at the shoulder at rest / on the walk (the RIGHT hand grips the rod to cast); during the FIGHT the left hand reaches onto the rod to HOLD it (animateRod) while the right hand reels — pivots at the shoulder so it waves with the stride otherwise (rotation.x animated in updateFisherman)
+  // gripL is the −X arm: hangs free at the shoulder at rest / waves on the walk; during the FIGHT it becomes the REELING hand — swings across to the pole (shoulder anchored) and bounces (animateRod). The +X hand (gripR) is the constant rod holder. Pivots at the shoulder (rotation.x animated in updateFisherman)
   const gripL=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.055,0.52,10),mat(skin)); gripL.geometry.translate(0,-0.26,0);
   gripL.position.set(-0.25,1.34,0.02); gripL.rotation.set(0.04,0,-0.2); gripL.castShadow=true; g.add(gripL);   // straight down at its own shoulder, angled a touch outboard to clear the torso
   const gripR=cyl(0.07,0.07,0.5,skin,1.15, 0.22,0.22); gripR.rotation.x=-1.0; gripR.rotation.z=-0.06;   // right hand out on the rod
@@ -8225,29 +8248,30 @@ function updateRipples(dt){ for(let i=_ripples.length-1;i>=0;i--){ const r=_ripp
 function rodTipPos(){ const a=_angler; if(!a||!a.userData._rod) return new THREE.Vector3(); a.updateMatrixWorld(true); return a.userData._rod.localToWorld(new THREE.Vector3(0,2.3,0)); }   // butt-pivot rod: the tip is local +Y 2.3 (scale-aware for the taller pro rod)
 // phase-driven rod tilt: slow wind-up back while charging → snap forward on the throw → bent while fighting → up while the catch dangles
 function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) return;
-  // ---- CAST wind-up (RIGHT arm) + FIGHT hand-off. The cast is a right-handed throw: the rod winds up over the RIGHT
-  // shoulder while charging (kept on the right — no cross-body clip) and whips forward on the throw. Once the bobber's out
-  // on the water the rod hands off SMOOTHLY into the LEFT hand (rod HELD left) and the RIGHT hand comes up on the pole as
-  // the reeling hand. Wind-up eases in slowly, snaps back fast on the throw; the fight hand-off eases in over ~1s. ----
+  // ---- CAST mirror + FIGHT reel-hold. Side convention is by the on-screen view: local +X = the screen-LEFT side (the rod's
+  // resting/holding side, "looks perfect"), local −X = screen-RIGHT. The +X hand (gR) is the CONSTANT rod HOLDER; the −X hand
+  // (gL) is the REELING hand. Cast/charging MIRRORS the rod across to the −X side and the +X holder reaches over to it (shoulder
+  // anchored, only the hand-end travels). Fight lifts the rod up over the +X (screen-left) shoulder — the +X hand keeps its grip
+  // and the −X hand swings ACROSS to the pole to crank (its shoulder anchored too). No arm is dragged to the chest. ----
   const swapTgt = _castPhase==='charging' ? 1 : 0;
   const swapEase = _castPhase==='charging' ? 0.05 : (_castPhase==='throwing' ? 0.0006 : 0.06);
   _handSwap = lerp(_handSwap, swapTgt, 1-Math.pow(swapEase,dt));
   const hs=_handSwap;
-  // fight rig: engaged whenever the line is out (cast/bite/hooked/landing) → rod slides to the LEFT hand, right hand reels
+  // fight rig: engaged whenever the line is out (cast/bite/hooked/landing) → rod lifts over the +X shoulder, −X hand reels
   const fightRig = (_castPhase==='cast'||_castPhase==='bite'||_castPhase==='hooked'||_castPhase==='landing') ? 1 : 0;
-  _reelHand = lerp(_reelHand, fightRig, 1-Math.pow(0.02,dt));   // smooth hand-off after the bobber lands
+  _reelHand = lerp(_reelHand, fightRig, 1-Math.pow(0.02,dt));   // smooth transition after the bobber lands
   const rh=_reelHand;
-  // smoothed ANGLE cock side (−1 the fisherman's left / +1 his right; eases back to centre) → the pull switches sides smoothly, no snap
+  // smoothed ANGLE cock side (eases back to centre) → the pull switches sides smoothly, no snap
   _angleCockSide = lerp(_angleCockSide, _angleAnimT>0?_angleAnimSide:0, 1-Math.pow(0.015,dt));
-  rod.position.x = lerp(0.24, -0.20, rh);                       // RIGHT hand for the cast → hands off to the LEFT hand for the fight (x owned solely here — safe every frame)
-  rod.position.y = 1.0 + hs*0.30;                              // wind-up lifts the butt as the right arm cocks up & back (1.0 = rod home height)
-  if(hs>0.005||rh>0.005) rod.position.z = lerp(0.42, 0.32, Math.max(hs,rh));   // pull it in toward the body on the wind-up / while fighting (walk-bob owns z otherwise)
-  rod.rotation.y = hs*0.22 - rh*0.18;                          // slight tip yaw: back over the right shoulder winding up · angled to aim out over the water from the left hand while fighting
-  // gentle crank-bounce for the reeling (RIGHT) hand — pulses on every reel hold/press + each ANGLE tap (amplitude via _reelBob)
+  rod.position.x = 0.24 - hs*0.40;                             // rest/fight held on the +X side · charging MIRRORS it across to the −X side (x owned solely here)
+  rod.position.y = 1.0 + hs*0.24 + rh*0.20;                   // wind-up lifts the butt · fight raises the rod up over the +X shoulder
+  if(hs>0.005||rh>0.005) rod.position.z = lerp(0.42, 0.34, Math.max(hs,rh));   // pull it in toward the body (walk-bob owns z otherwise)
+  rod.rotation.y = -hs*0.30 + rh*0.14;                        // yaw across for the mirror · slight over-shoulder yaw while fighting
+  // gR (+X) = constant HOLDER; gL (−X) = REELING hand. Both shoulders stay anchored — only the hand-ends travel (via rotation)
   const gL=_angler.userData._gripArms&&_angler.userData._gripArms[0], gR=_angler.userData._gripArms&&_angler.userData._gripArms[1];
-  const crank = Math.sin(_reelCrankT)*0.06*_reelBob*rh;
-  if(gR){ gR.position.x = lerp(0.22,-0.03,rh); gR.position.y = lerp(1.15,1.24,rh)+crank; gR.rotation.z = lerp(-0.06,0.22,rh)+crank*1.2; }   // right hand: out on the rod to cast → up on the pole reeling (bobbing) while fighting
-  if(gL && rh>0.01){ gL.position.set(lerp(-0.25,-0.17,rh), lerp(1.34,1.18,rh), lerp(0.02,0.12,rh)); gL.rotation.x = lerp(0.04,-1.0,rh); gL.rotation.z = lerp(-0.2,0.12,rh); }   // left hand reaches onto the rod to HOLD it (walk-wave/rest owns it when not fighting)
+  const crank = Math.sin(_reelCrankT)*0.16*_reelBob*rh;        // gentle crank-bounce on the reeling hand's REACH angle only (shoulder fixed)
+  if(gR){ gR.position.x = 0.22 - hs*0.12; gR.position.y = 1.15 + hs*0.16 + rh*0.16; gR.rotation.z = -0.06 + hs*1.05 + rh*0.08; }   // +X holder: shoulder stays on the +X side, reaches ACROSS to the mirrored rod on the wind-up, rides the rod up while fighting
+  if(gL && rh>0.01){ gL.position.set(-0.25, lerp(1.34,1.30,rh), lerp(0.02,0.12,rh)); gL.rotation.x = lerp(0.04,-1.05,rh)+crank; gL.rotation.z = lerp(-0.2,0.85,rh); }   // −X reeling hand: shoulder ANCHORED at −0.25, swings the forearm across to the pole + bounces the hand end on every crank
   // butt-pivot angles: negative = tip up & back over the shoulder, positive = tip forward/down over the water
   let tgt=-0.5, ret=0.04;                                       // rest: rod up & back over the shoulder
   if(_castPhase==='charging'){ tgt=-1.2; ret=0.4; }            // wind further back slowly (the meter is the easy part)
@@ -8268,7 +8292,7 @@ function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) retu
   if(fighting){ let z = ROD_TIP_ROLL + Math.sin(now*0.006)*0.14 + (_thrashT>0?Math.sin(now*0.04)*_thrashT*0.9:0);
     z += -_angleCockSide*0.7;                                                                 // cock the tip to the side you ANGLED — Q/LB to the fisherman's LEFT, E/RB to his right (+z leans left; smoothed switch, ~0 when idle)
     rod.rotation.z = lerp(rod.rotation.z, z, 1-Math.pow(0.03,dt)); }   // pole whips left/right with the fight, around its rightward tip roll
-  else if(_castPhase==='charging'){ rod.rotation.z = lerp(rod.rotation.z, ROD_TIP_ROLL - hs*0.35, 1-Math.pow(0.1,dt)); }   // roll the tip back over the RIGHT shoulder as it winds up (no cross-body)
+  else if(_castPhase==='charging'){ rod.rotation.z = lerp(rod.rotation.z, ROD_TIP_ROLL + hs*0.5, 1-Math.pow(0.1,dt)); }   // lean the tip over toward the MIRRORED (−X) side as it winds up
   else if(_castPhase!=='ready') rod.rotation.z = lerp(rod.rotation.z, ROD_TIP_ROLL, 1-Math.pow(0.05,dt));   // hold the tip rolled right through cast/throw/land (walk-bob owns it in 'ready' on foot)
 }
 function endCatch(msg,col){ if(msg) toast(msg,col||'var(--neon2)'); DBG.log('FISHEND '+(msg||'')); _biteFish=null; _castPhase='ready'; hideBobber(); _hookTension=0; _landProgress=0; _idleHookT=0; _anglePull=0; _angleAnimT=0;
@@ -8356,7 +8380,7 @@ function updateCast(dt,inp){
       if(_bobber&&_bobber.userData.hook) _bobber.userData.hook.rotation.y=0;   // the group aim (aimBobberAtFish) now points the cone at the fish
       if(_biteFish)_biteFish.userData.hooked=true;
       DBG.log('FISHHOOK set size='+(_biteFish?_biteFish.scale.x.toFixed(2):'?')+(_biteFish&&_biteFish.userData.rough?' TROPHY':'')); }
-    else if(_biteWindowT<=0){ endCatch('It spat the hook!'); }
+    else if(_biteWindowT<=0){ try{Audio.sfx.splash(1);}catch(e){} endCatch('It spat the hook!'); }   // the fish breaks off → same surface splash as a catch
     aimBobberAtFish();   // the take tips the bobber toward the waiting fish
     return;
   }
@@ -8405,7 +8429,7 @@ function updateCast(dt,inp){
       aimBobberAtFish(); }   // the bobber stays engaged: its lower cone tracks the fish as it comes up
     if(_idleHookT>=15){ if(_biteFish)_biteFish.userData.hooked=false; const ln=_LURE_NAME[_lureTier]; loseLure(); endCatch(_lureTier>0?('It took your '+ln+' and ran! 🎣'):'It ran off with your hook!','var(--warn)'); return; }
     if(_hookTension>=1){   // shiner can snap too — it just costs nothing (loseLure() no-ops for shiner) so you can cast right back out
-      if(_biteFish)_biteFish.userData.hooked=false; const ln=_LURE_NAME[_lureTier]; loseLure(); endCatch(_lureTier>0?('Line snapped: lost your '+ln+'!'):'Line snapped! Re-rig a hook','var(--warn)'); return;
+      if(_biteFish)_biteFish.userData.hooked=false; const ln=_LURE_NAME[_lureTier]; loseLure(); try{Audio.sfx.splash(1);}catch(e){} endCatch(_lureTier>0?('Line snapped: lost your '+ln+'!'):'Line snapped! Re-rig a hook','var(--warn)'); return;   // snap breaks the surface → same splash as a catch
     }
     if(_landProgress>=1){ _castPhase='landing'; _landAnimT=0; if(_biteFish)_biteFish.userData.hooked=true;   // bobber stays ON through the landing beat
       if(_bobber) spawnWaterRing(_bobber.position.x,_bobber.position.z); try{Audio.sfx.splash((rough||_lureTier===3)?1.4:1);}catch(e){}   // the catch breaks the surface — splash + ring (shiner catches surface like a prize too)
@@ -8546,15 +8570,15 @@ function _anglerWalk(a,dt,from,to,f){ a.position.lerpVectors(from,to,clamp(f,0,1
   _anglerYaw=Math.atan2(to.x-from.x,to.z-from.z)||_anglerYaw; a.rotation.y=_anglerYaw;
   a.userData.walkPhase+=dt*9; const sw=Math.sin(a.userData.walkPhase)*0.5;
   if(a.userData.legL){ a.userData.legL.rotation.x=sw; a.userData.legR.rotation.x=-sw; } }
-// Doorway PHASE effect for the shop/intro cutscenes: fade the whole angler in/out through the hut's black doorway. op 0..1 is
-// his opacity (0 = fully melted into the shadow). `above`=true draws him OVER the dark door panel (depthTest off + a high
-// renderOrder) — the panel sits between the exit camera and the recessed door spot, so without this it would hide him; with it
-// he reads clearly phasing at the doorway centre. Call anglerPhase(1,false) to hand him back to solid, normal-depth rendering.
-function anglerPhase(op, above){ const a=_angler; if(!a) return; const o=clamp(op,0,1), solid=o>=0.999;
+// Doorway fade for the shop/intro cutscenes: fade the whole angler's opacity as he emerges from / melts into the hut's recessed
+// black doorway. op 0..1 (0 = fully melted into the shadow). Occlusion is now handled by the REAL doorway geometry — he stands in
+// the recess, so the facade's side panels/lintel hide him at oblique angles and he's only seen through the opening. We therefore
+// keep normal depthTest (no draw-over-everything hack). The 2nd arg is vestigial (kept so existing calls don't need editing).
+function anglerPhase(op, _above){ const a=_angler; if(!a) return; const o=clamp(op,0,1), solid=o>=0.999;
   a.traverse(n=>{ if(!n.isMesh||!n.material) return;
     const ms=Array.isArray(n.material)?n.material:[n.material];
-    for(const m of ms){ m.transparent=!solid; m.opacity=o; m.depthWrite=solid; m.depthTest=!above; }
-    n.renderOrder = above?30:0; }); }
+    for(const m of ms){ m.transparent=!solid; m.opacity=o; m.depthWrite=solid; m.depthTest=true; }
+    n.renderOrder = 0; }); }
 function startShopEnter(){ _shopCut='in'; _shopCutT=0; $('#fishHud').style.display='none';
   const h=_baitShop, fdx=Math.sin(h.rotation.y), fdz=Math.cos(h.rotation.y);
   _shopWalkFrom=_angler.position.clone();
@@ -8922,8 +8946,14 @@ $('#restartBtn').onclick=()=>{ Audio.sfx.ui(); Audio.sfx.launch();
 
 function swapControls(mode){ const s=$('#saucerCtrls'),f=$('#fbiCtrls'),fi=$('#fishCtrls'),t=$('#ctrlTitle');
   if(!s||!f) return; const fish=mode==='fish', fbi=mode===true;
-  s.style.display=(fish||fbi)?'none':''; f.style.display=fbi?'':'none'; if(fi) fi.style.display=fish?'':'none';
-  if(t) t.textContent=fish?'▣ FISHERMAN MOVES':(fbi?'▣ GROUND PATROL':'▣ FLIGHT CONTROLS'); }
+  if(t) t.textContent=fish?'▣ FISHERMAN MOVES':(fbi?'▣ GROUND PATROL':'▣ FLIGHT CONTROLS');
+  if(_isTouchDevice){   // touch: show ONLY the on-screen touch moveset for the mode — the fisherman set for ANGLER, the saucer set otherwise — and hide every keyboard/gamepad grid (they don't apply on touch)
+    const tc=$('#touchCtrls'), ftc=$('#fishTouchCtrls');
+    s.style.display='none'; f.style.display='none'; if(fi) fi.style.display='none';
+    if(tc) tc.style.display=fish?'none':'grid'; if(ftc) ftc.style.display=fish?'grid':'none';
+    return;
+  }
+  s.style.display=(fish||fbi)?'none':''; f.style.display=fbi?'':'none'; if(fi) fi.style.display=fish?'':'none'; }
 function togglePause(instant){
   if(!$('#levels').classList.contains('hidden')){ closeLevels(); return; }
   clearTimeout(_pauseFadeT);   // kill any pending fade callback so a fast re-toggle can't re-open the menu after we've left it
