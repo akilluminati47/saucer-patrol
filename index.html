@@ -796,8 +796,10 @@ const Audio = (()=> {
   let ufoPan, ufoBus, beamCenter, beamSpatialG;   // 3D-pan bus for the NPC UFO's beam
   let dieselOsc,dieselSub,dieselGain,dieselSubG,dieselFilter,dieselPan,dieselDistG,_dieselActive=false; // humvee/boat diesel engine (+ 3D pan/distance bus for a boat left idling on the shore)
   let ambientGain;  // hologram ambient pad — muted during FBI
+  let subBass;      // constant sub-bass rumble node — module-held so it can be ducked with boat distance (the 2nd "engine layer")
   let started=false;
   const opt={master:0.8, music:0.5};
+  const SUB_BASE=0.12;   // the sub-bass's normal level (ducked toward 0 by setBoatSub as you walk off a beached, idling boat)
   function init(){
     if(started) return; started=true;
     ctx = new (window.AudioContext||window.webkitAudioContext)();
@@ -815,7 +817,7 @@ const Audio = (()=> {
     engineGain=ctx.createGain(); engineGain.gain.value=0.0;
     engineOsc.connect(eF); eF.connect(engineGain); engineGain.connect(musicGain); engineOsc.start();
     const sub=ctx.createOscillator(); sub.type='sine'; sub.frequency.value=27.5;
-    const subG=ctx.createGain(); subG.gain.value=0.12; sub.connect(subG); subG.connect(musicGain); sub.start();
+    subBass=ctx.createGain(); subBass.gain.value=SUB_BASE; sub.connect(subBass); subBass.connect(musicGain); sub.start();   // module-held so setBoatSub can duck this constant rumble with boat distance
     // ambient pad (hologram drone — mutable during FBI)
     ambientGain=ctx.createGain(); ambientGain.gain.value=1; ambientGain.connect(musicGain);
     [220,277,329].forEach((f,i)=>{
@@ -947,6 +949,7 @@ const Audio = (()=> {
     if(dieselSubG) dieselSubG.gain.setTargetAtTime(0,ctx.currentTime,0.15);
     if(engineGain) engineGain.gain.setTargetAtTime(0.04,ctx.currentTime,0.15);
     if(engineOsc) engineOsc.frequency.setTargetAtTime(48,ctx.currentTime,0.3);
+    if(subBass) subBass.gain.setTargetAtTime(SUB_BASE,ctx.currentTime,0.2);   // restore the ambient sub-bass on any exit-to-menu / pause-to-menu path
     _dieselActive=false;
   }
   function setAmbientActive(on){
@@ -959,7 +962,9 @@ const Audio = (()=> {
     if(dieselSubG) dieselSubG.gain.setTargetAtTime(0,ctx.currentTime,0.15);
     if(dieselPan) dieselPan.pan.setTargetAtTime(0,ctx.currentTime,0.15);                                   // recentre so a later humvee/boat start isn't stuck panned
     if(dieselDistG) dieselDistG.gain.setTargetAtTime(1,ctx.currentTime,0.15);
+    if(subBass) subBass.gain.setTargetAtTime(0,ctx.currentTime,0.15);                                      // silence the sub-bass layer too (restored by setBoatSub each fishing frame / restoreSaucerEngine on exit)
     _dieselActive=false; }
+  function setBoatSub(mul){ if(subBass) subBass.gain.setTargetAtTime(SUB_BASE*clamp(mul==null?1:mul,0,1),ctx.currentTime,0.08); }   // duck the 2nd engine layer (sub-bass) with boat distance
   function setEngine(speed){ if(engineGain){ engineGain.gain.setTargetAtTime(0.04+speed*0.10,ctx.currentTime,0.1);
     engineOsc.frequency.setTargetAtTime(48+speed*60,ctx.currentTime,0.1);} }
   // car alarm — woop-woop while a vehicle is being absorbed
@@ -1038,7 +1043,7 @@ const Audio = (()=> {
     ufoPan.pan.setTargetAtTime(clamp(pan,-1,1), ctx.currentTime, 0.03);
     ufoBus.gain.setTargetAtTime(vol, ctx.currentTime, 0.04);
   }
-  return {init,resume,beamOn,beamCharge,setEngine,setHumveeEngine,restoreSaucerEngine,setAmbientActive,muteEngines,alarmOn,sfx,beamSpatial,setUfoPan,tone,reelTick,reelReset,
+  return {init,resume,beamOn,beamCharge,setEngine,setHumveeEngine,restoreSaucerEngine,setAmbientActive,muteEngines,setBoatSub,alarmOn,sfx,beamSpatial,setUfoPan,tone,reelTick,reelReset,
     setVol:(m,mu)=>{opt.master=m;opt.music=mu; if(master)master.gain.value=m; if(musicGain)musicGain.gain.value=mu;}};
 })();
 
@@ -1596,7 +1601,7 @@ const ROD_TIP_ROLL=-0.32;               // rod held on the outside of the right 
 let _castPhase='ready';                 // ready · charging · cast · bite · hooked
 let _castPower=0, _castDir=1;           // power meter ping-pongs while the cast button is held
 let _bobber=null, _fishLine=null, _biteFish=null, _biteApproach=0, _biteWaitT=0, _biteWindowT=0;
-let _throwT=0, _throwFrom=null, _throwTo=null, _landAnimT=0, _ripples=[], _wakeAcc=0;   // cast-throw arc, fish-on-pole landing, water-ring ripples, speed-scaled boat-wake spawn accumulator
+let _throwT=0, _throwFrom=null, _throwTo=null, _landAnimT=0, _ripples=[], _wakeDist=0, _wakeZig=0;   // cast-throw arc, fish-on-pole landing, water-ring ripples, boat-wake distance accumulator + zig-zag side toggle
 let _reelStart=null, _reelFishStart=null, _thrashT=0, _stepSignPrev=0;   // reel-in lead anchor, fish's waiting spot at hook (real depth+distance), fish-thrash impulse timer, footstep-rumble sign tracker
 let _reelFishOffX=0, _reelFishOffZ=0;   // fish's real offset from the bobber at hook-set — decays to 0 instead of snapping the fish onto the bobber
 let _hookTension=0, _landProgress=0, _idleHookT=0, _fightT=0, _beamPrev=false;
@@ -7582,7 +7587,7 @@ function disposeFishRig(){ for(const o of _fishRig){ scene.remove(o); disposeObj
   _baitShop=_fishWaypoint=_tackleBox=null; _fishSpot=null; _fishSpawn=null;
   _angler=null; _autoWalk=false; _walkTarget=null; _anglerAtSpot=false; _fishPierDef=null;
   _castPhase='ready'; _bobber=null; _fishLine=null; _biteFish=null; _castPower=0; _hookTension=0; _landProgress=0; _idleHookT=0; _beamPrev=false; _castBtnPrev=false; _ctxPrev=false; _fishPitch=0;
-  _throwT=0; _throwFrom=null; _throwTo=null; _landAnimT=0; _ripples.length=0; _wakeAcc=0; _reelStart=null; _reelFishStart=null; _thrashT=0; _stepSignPrev=0; _reelFishOffX=0; _reelFishOffZ=0; try{Audio.reelReset();}catch(e){}
+  _throwT=0; _throwFrom=null; _throwTo=null; _landAnimT=0; _ripples.length=0; _wakeDist=0; _wakeZig=0; _reelStart=null; _reelFishStart=null; _thrashT=0; _stepSignPrev=0; _reelFishOffX=0; _reelFishOffZ=0; try{Audio.reelReset();}catch(e){}
   _jumpVel=0; _jumpY=0; _jumpPrev=false; _slideT=0; _slideVX=0; _slideVZ=0; _slidePrev=false; _crouchPrev=false; _sprintOn=false; _sprTogPrev=false; _tbPopT=0; _tbStoreT=0; _fishZoom=12; _fishZoomCam=12; _fishCamPitch=0.55; _boardHoldT=0;
   _quotaScene=false; _quotaT=0; _telBeam=null; _phoneShown=false; const ph=document.getElementById('fishPhone'); if(ph) ph.classList.remove('on');
   _boat=null; _boatSpeed=0; _boatGearN=0;
@@ -7874,11 +7879,15 @@ function setupFishingGrounds(){
 // (steep falloff so it's faint by mid-range and gone past ~30m — never a biome-wide hum). Runs from the top of updateFishing
 // so it keeps attenuating in EVERY on-foot sub-state (roam / shop / quota cutscene) instead of freezing loud when one takes over.
 function updateIdleBoatAudio(){
-  if(!_boat || _fishOnBoat || !_boatRunning) return;
-  const R=30, rdx=_boat.position.x-camera.position.x, rdz=_boat.position.z-camera.position.z, rd=Math.hypot(rdx,rdz)||1;
-  const cr=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion);   // camera right-vector → screen-space L/R pan
-  const g=Math.pow(clamp(1-rd/R,0,1),1.8);                                // loud up close → faint mid-range → 0 past R
-  try{ Audio.setHumveeEngine(0.01, clamp((rdx*cr.x+rdz*cr.z)/rd,-1,1), g); }catch(e){}
+  const running = !!(_boat && !_fishOnBoat && _boatRunning);
+  let g=1;
+  if(running){
+    const R=30, rdx=_boat.position.x-camera.position.x, rdz=_boat.position.z-camera.position.z, rd=Math.hypot(rdx,rdz)||1;
+    const cr=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion);   // camera right-vector → screen-space L/R pan
+    g=Math.pow(clamp(1-rd/R,0,1),1.8);                                      // loud up close → faint mid-range → 0 past R
+    try{ Audio.setHumveeEngine(0.01, clamp((rdx*cr.x+rdz*cr.z)/rd,-1,1), g); }catch(e){}
+  }
+  try{ Audio.setBoatSub(running?g:1); }catch(e){}   // duck BOTH engine layers with the SAME distance: diesel (dieselDistG) + sub-bass → full silence as you walk off; sub restored to base otherwise
 }
 function updateFishing(dt,T){
   updateRipples(dt);                                                  // water-ring ripples animate in every fishing sub-state (foot + boat)
@@ -8073,6 +8082,11 @@ function spawnWaterRing(x,z){ const ring=new THREE.Mesh(new THREE.RingGeometry(0
 // small, short-lived foam puff for the boat wake (k = 0..1 speed) — brighter/bigger the faster you go, dies quick so it trails behind the stern
 function spawnWake(x,z,k){ const m=new THREE.Mesh(new THREE.RingGeometry(0.06,0.18,12), new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.3+k*0.4,side:THREE.DoubleSide,depthWrite:false}));
   m.rotation.x=-Math.PI/2; m.position.set(x,WATER_LEVEL+0.05,z); m.renderOrder=2; scene.add(m); _fishRig.push(m); _ripples.push({m,t:0,grow:1.5+k*2.5,life:0.7,op0:0.3+k*0.4}); }
+// centre wake stripe: an elongated foam dash aligned to the boat heading (yaw). Spawned world-space ALONG the actual path so the stripe bends
+// with turns exactly like the side foam, and it sits at the same water height as the side puffs so it never z-fights the water surface.
+function spawnWakeDash(x,z,k,yaw){ const m=new THREE.Mesh(new THREE.PlaneGeometry(0.26,0.72), new THREE.MeshBasicMaterial({color:0xeaf6ff,transparent:true,opacity:0.26+k*0.4,side:THREE.DoubleSide,depthWrite:false}));
+  m.rotation.order='YXZ'; m.rotation.set(-Math.PI/2, yaw, 0);   // lay flat, then align the long axis to the heading (YXZ so yaw is about world-up after the flat tilt)
+  m.position.set(x,WATER_LEVEL+0.05,z); m.renderOrder=2; scene.add(m); _fishRig.push(m); _ripples.push({m,t:0,grow:0.7+k*1.0,life:0.95,op0:0.26+k*0.4}); }
 function updateRipples(dt){ for(let i=_ripples.length-1;i>=0;i--){ const r=_ripples[i]; r.t+=dt; const grow=r.grow||7, life=r.life||1.1, op0=r.op0||0.7; const s=1+r.t*grow; r.m.scale.set(s,s,1); r.m.material.opacity=Math.max(0,op0*(1-r.t/life));
   if(r.t>life){ scene.remove(r.m); disposeObj(r.m); const fi=_fishRig.indexOf(r.m); if(fi>=0)_fishRig.splice(fi,1); _ripples.splice(i,1); } } }
 // world position of the rod tip (the rod is the angler's local +Y cylinder end), for hanging/throwing the bobber + dangling the catch
@@ -8374,10 +8388,7 @@ function buildMotorboat(){
   M(0.5,0.7,0.5,'#1a1a1a',0.5,0,-2.25);                    // outboard motor (stern)
   const holder=M(0.16,0.5,0.16,'#222',0.85,0.55,-1.9);     // rod holder
   const rod=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.045,2.8,6),mat('#6a4a2a')); rod.position.set(0.55,1.4,-2.2); rod.rotation.x=-0.55; rod.castShadow=true; g.add(rod);  // reel stowed astern = trolling
-  // speed-scaled wake foam strip trailing from the stern (length + width + opacity driven in updateBoat) — local -z is astern
-  const wake=new THREE.Mesh(new THREE.PlaneGeometry(1,1,1,1), new THREE.MeshBasicMaterial({color:0xeaf6ff,transparent:true,opacity:0,side:THREE.DoubleSide,depthWrite:false}));
-  wake.rotation.x=-Math.PI/2; wake.position.set(0,-0.12,-4.6); wake.renderOrder=2; g.add(wake);
-  g.userData={rod,holder,hull,wake}; return g;
+  g.userData={rod,holder,hull}; return g;   // wake is world-spawned along the path (updateBoat), not a rigid child strip — so it bends with turns
 }
 // boat-material cosmetics: set the diesel power multiplier + recolour the hull (mirrors applySaucerSkin)
 function applyBoatSkin(){ const b=BOAT_CAT.find(x=>x.id===_fishGear.boat)||BOAT_CAT[0];
@@ -8460,14 +8471,17 @@ function updateBoat(dt,T){
   _boatGearN = Math.abs(_boatSpeed)<0.5?0:Math.min(BOAT_GEARS,1+Math.floor(Math.abs(_boatSpeed)/topF*BOAT_GEARS));
   try{ Audio.setHumveeEngine(clamp(Math.abs(_boatSpeed)/topF*(0.7+0.3*_boatPower),0,1)); }catch(e){}   // diesel rev — upgraded materials rev harder
   try{ const bs=clamp(Math.abs(_boatSpeed)/topF,0,1); if(bs>0.04) vibrate(bs*0.32*settings.shake, bs*0.2*settings.shake, 90); }catch(e){}   // boat-engine rumble, builds with way
-  // speed-scaled wake: the stern foam strip lengthens/widens/brightens with way, + diverging foam puffs churn off the transom the faster you go
-  { const sp=clamp(Math.abs(_boatSpeed)/topF,0,1), wk=_boat.userData.wake;
-    if(wk){ wk.material.opacity=lerp(wk.material.opacity, sp>0.05?0.14+sp*0.5:0, 1-Math.pow(0.02,dt));
-      const len=2+sp*7, wid=1.1+sp*1.9; wk.scale.set(wid,len,1); wk.position.z=-2.2-len*0.5; }   // trail from the stern (-z), centred so the near edge sits at the transom
-    if(sp>0.08){ _wakeAcc+=dt*(3+sp*10);                                                          // spawn rate climbs with speed
-      while(_wakeAcc>=1){ _wakeAcc-=1; const hx=Math.sin(_boatYaw),hz=Math.cos(_boatYaw),rx=Math.cos(_boatYaw),rz=-Math.sin(_boatYaw), bx=_boat.position.x-hx*2.4, bz=_boat.position.z-hz*2.4, sprd=0.4+sp*1.3;
-        spawnWake(bx+rx*sprd, bz+rz*sprd, sp); spawnWake(bx-rx*sprd, bz-rz*sprd, sp); }                // diverging V off the port + starboard quarters
-    } else _wakeAcc=0;
+  // speed-scaled wake — ALL world-spawned along the actual path so it bends with turns (no rigid boat-child strip that stayed straight + z-fought
+  // the water). A centre foam stripe (heading-aligned dashes that overlap) flanked by zig-zagging side foam. Emitted per DISTANCE travelled, so the
+  // dash spacing stays constant and the trail simply lengthens with speed.
+  { const sp=clamp(Math.abs(_boatSpeed)/topF,0,1);
+    if(sp>0.05){ _wakeDist+=Math.abs(_boatSpeed)*dt;
+      const hx=Math.sin(_boatYaw),hz=Math.cos(_boatYaw),rx=Math.cos(_boatYaw),rz=-Math.sin(_boatYaw), bx=_boat.position.x-hx*2.4, bz=_boat.position.z-hz*2.4;
+      while(_wakeDist>=0.34){ _wakeDist-=0.34; if(_ripples.length>=150) continue;                       // cap the live foam so a long run can't pile up meshes
+        spawnWakeDash(bx,bz,sp,_boatYaw);                                                               // centre stripe dash (aligned to heading → overlaps into a bending stripe)
+        _wakeZig^=1; const sprd=(_wakeZig?0.32:0.72)+sp*1.3;                                            // side foam ZIG-ZAGS: alternate the lateral offset near/far each emission
+        spawnWake(bx+rx*sprd,bz+rz*sprd,sp); spawnWake(bx-rx*sprd,bz-rz*sprd,sp); }
+    } else _wakeDist=0;
   }
   _fishCamYaw += ((inp.turn||0)-(inp.camX||0))*dt*2.0;               // stick X inverted to match screen
   if(driving && Math.abs(_boatSpeed)>1 && Math.abs(inp.camX||0)<0.1 && Math.abs(inp.turn||0)<0.1){ let dY=_boatYaw-_fishCamYaw; while(dY>Math.PI)dY-=TAU; while(dY<-Math.PI)dY+=TAU; _fishCamYaw+=dY*(1-Math.pow(0.06,dt)); }
