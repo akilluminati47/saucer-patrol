@@ -8393,12 +8393,17 @@ function baitShopCam(){ const h=_baitShop;
 // across to the bait store — guarantees a clean, un-clipped view of the biome regardless of where (or how buried) the
 // player was standing/floating when they hit pause. Returns null if the grounds aren't built (leave the camera as-is).
 function fishPauseCam(){ const h=_baitShop, pd=_fishPierDef; if(!h) return null;
-  const dx = pd?pd.dx:Math.sin(h.rotation.y), dz = pd?pd.dz:Math.cos(h.rotation.y);   // shore→water direction (the dock jut)
-  const headX = _fishSpot?_fishSpot.x : h.position.x+dx*14, headZ = _fishSpot?_fishSpot.z : h.position.z+dz*14;
-  const outX = headX+dx*9, outZ = headZ+dz*9;                                          // stand a touch past the pier head, out on the water
-  const perpx=dz, perpz=-dx;                                                           // slide sideways so the dock leads diagonally to the store (3/4 view)
-  const px = outX+perpx*6, pz = outZ+perpz*6, py = Math.max(heightAt(outX,outZ),WATER_LEVEL)+8;
-  return { px, py, pz, lx:h.position.x, ly:h.position.y+2.4, lz:h.position.z }; }
+  const dx = pd?pd.dx:Math.sin(h.rotation.y), dz = pd?pd.dz:Math.cos(h.rotation.y), len = pd?pd.len:14;   // shore→water axis (the dock jut) + dock length
+  // the whole rig runs along (dx,dz): the shop sits behind the shore, the dock juts out to its head over the water.
+  const headX = _fishSpot?_fishSpot.x : h.position.x+dx*(len+1), headZ = _fishSpot?_fishSpot.z : h.position.z+dz*(len+1);
+  const Mx=(h.position.x+headX)/2, Mz=(h.position.z+headZ)/2;                          // midpoint shop↔dock-head → both sit toward the CENTRE of frame
+  const span=Math.hypot(headX-h.position.x, headZ-h.position.z)+6;                     // full shop→dock length (+ margin) → sets how far back to stand so it all fits
+  let perpx=dz, perpz=-dx;                                                             // along-shore (perpendicular to the dock)
+  if(heightAt(Mx-perpx*span*0.95, Mz-perpz*span*0.95) < heightAt(Mx+perpx*span*0.95, Mz+perpz*span*0.95)){ perpx=-perpx; perpz=-perpz; }   // stand on the lower-ground side → clearer sightline across the dock to the shop (usually the open-water side)
+  const cx = Mx + perpx*span*0.95 + dx*span*0.2;                                       // off to one side + nudged toward the water end = an elevated 3/4 view of the whole rig
+  const cz = Mz + perpz*span*0.95 + dz*span*0.2;
+  const cy = Math.max(heightAt(cx,cz), WATER_LEVEL) + span*0.62;                       // high enough to clear terrain and frame the full length
+  return { px:cx, py:cy, pz:cz, lx:Mx, ly:Math.max(h.position.y,WATER_LEVEL)+1.4, lz:Mz }; }
 function _anglerWalk(a,dt,from,to,f){ a.position.lerpVectors(from,to,clamp(f,0,1));
   const gy=pierGroundY(a.position.x,a.position.z), ty=terrainSurfaceY(a.position.x,a.position.z); a.position.y = gy!=null?Math.max(gy,ty):ty;   // follow the land grade; only stand on the deck where it clears the ground (no sinking into the buried shore end)
   _anglerYaw=Math.atan2(to.x-from.x,to.z-from.z)||_anglerYaw; a.rotation.y=_anglerYaw;
