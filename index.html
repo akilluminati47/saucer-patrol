@@ -572,7 +572,7 @@
       <div class="ctrlRow"><b>Strafe Sideways</b><span class="key"><span class="kc">A</span><span class="kc">D</span><span class="kc pad">LB</span><span class="kc pad">RB</span></span></div>
       <div class="ctrlRow"><b>Cast / Hook</b><span class="key"><span class="kc">E</span><span class="kc">L-CLICK</span><span class="kc pad">X</span><span class="kc pad">LT</span></span></div>
       <div class="ctrlRow"><b>Reel In</b><span class="key"><span class="kc">SPACE</span><span class="kc pad">A</span><span class="kc pad">RT</span></span></div>
-      <div class="ctrlRow"><b>Angle &lt;/&gt; · reel assist, no tension (alternate)</b><span class="key"><span class="kc">Q</span><span class="kc">E</span><span class="kc pad">LB</span><span class="kc pad">RB</span></span></div>
+      <div class="ctrlRow"><b>Angle</b><span class="key"><span class="kc">Q</span><span class="kc">E</span><span class="kc pad">LB</span><span class="kc pad">RB</span></span></div>
       <div class="ctrlRow"><b>Cancel Cast</b><span class="key"><span class="kc">SPACE</span><span class="kc">R-CLICK</span><span class="kc pad">Y</span><span class="kc pad">RT</span></span></div>
       <div class="ctrlRow"><b>Sprint</b><span class="key"><span class="kc">SHIFT</span><span class="kc pad">L3</span></span></div>
       <div class="ctrlRow"><b>Slide · Crouch</b><span class="key"><span class="kc">CTRL</span><span class="kc">C</span><span class="kc pad">R3</span></span></div>
@@ -1635,8 +1635,9 @@ let _reelFishOffX=0, _reelFishOffZ=0;   // fish's real offset from the bobber at
 let _lastFishDna=0;                     // DNA paid by the fish just landed → the landing toast reads it (fishermanLandFish nulls _biteFish before the toast runs)
 let _hookTension=0, _landProgress=0, _idleHookT=0, _fightT=0, _beamPrev=false;
 let _castBtnPrev=false, _ctxPrev=false, _fishPitch=0;   // X=cast (edge-triggered), Y=cancel/context, first-person look pitch
-let _handSwap=0;                                        // rod hand position: 0 = default right hand (catch-me / reel) · 1 = cocked back over the LEFT shoulder for the wind-up cast
-let _angleCD=0, _angleAnimT=0, _angleAnimSide=0, _angleLPrev=false, _angleRPrev=false;   // ANGLE move (</> Q·E / LB·RB / touch): per-pole-tier cooldown, side-pull animation timer + edge trackers
+let _handSwap=0;                                        // cast wind-up (RIGHT arm): 0 = rod held out over the water · 1 = right arm cocked up & back over the RIGHT shoulder for the throw
+let _reelHand=0, _reelCrankT=0, _reelBob=0;             // fight rig blend: 0 = cast pose (rod in the RIGHT hand) → 1 = fight pose (LEFT hand HOLDS the rod, RIGHT hand up on the pole reeling); _reelCrankT/_reelBob drive the reeling hand's gentle crank-bounce on every reel hold/press
+let _angleCD=0, _angleAnimT=0, _angleAnimSide=0, _angleCockSide=0, _anglePull=0, _angleLPrev=false, _angleRPrev=false;   // ANGLE move (Q·LB = his LEFT / E·RB = his right / touch alternates): cooldown, side-sweep timer, raw side, SMOOTHED cock side (−1 the fisherman's left / +1 his right, +z leans the tip left), queued green-bar pull (delivered smoothly, no teleport), + edge trackers
 // on-foot moveset (sprint/jump/crouch-slide) + adjustable third-person camera (zoom + pitch)
 let _fishZoom=12, _fishZoomCam=12, _fishCamPitch=0.55;  // third-person camera distance (d-pad/scroll) + smoothed ground-hug distance + downward tilt (right-stick/RMB)
 let _jumpVel=0, _jumpY=0, _jumpPrev=false;              // jump physics (vertical hop above the ground)
@@ -7626,7 +7627,7 @@ function disposeFishRig(){ for(const o of _fishRig){ scene.remove(o); disposeObj
   _angler=null; _autoWalk=false; _walkTarget=null; _anglerAtSpot=false; _fishPierDef=null;
   _castPhase='ready'; _bobber=null; _fishLine=null; _biteFish=null; _castPower=0; _hookTension=0; _landProgress=0; _idleHookT=0; _beamPrev=false; _castBtnPrev=false; _ctxPrev=false; _fishPitch=0;
   _throwT=0; _throwFrom=null; _throwTo=null; _landAnimT=0; _ripples.length=0; _wakeDist=0; _wakeZig=0; _reelStart=null; _reelFishStart=null; _thrashT=0; _stepSignPrev=0; _reelFishOffX=0; _reelFishOffZ=0; try{Audio.reelReset();}catch(e){}
-  _handSwap=0; _angleCD=0; _angleAnimT=0; _angleAnimSide=0; _angleLPrev=false; _angleRPrev=false; _touchAngleSide=1; _touchFishBPrev=false;   // reset the cast hand-swap + the ANGLE move
+  _handSwap=0; _reelHand=0; _reelCrankT=0; _reelBob=0; _angleCD=0; _angleAnimT=0; _angleAnimSide=0; _angleCockSide=0; _anglePull=0; _angleLPrev=false; _angleRPrev=false; _touchAngleSide=1; _touchFishBPrev=false;   // reset the cast hand-swap, the fight rig + the ANGLE move
   _jumpVel=0; _jumpY=0; _jumpPrev=false; _slideT=0; _slideVX=0; _slideVZ=0; _slidePrev=false; _crouchPrev=false; _sprintOn=false; _sprTogPrev=false; _tbPopT=0; _tbStoreT=0; _fishZoom=12; _fishZoomCam=12; _fishCamPitch=0.55; _boardHoldT=0;
   _quotaScene=false; _quotaT=0; _telBeam=null; _phoneShown=false; const ph=document.getElementById('fishPhone'); if(ph) ph.classList.remove('on');
   _boat=null; _boatSpeed=0; _boatGearN=0;
@@ -7779,7 +7780,7 @@ function buildPlayerAngler(){
   const eyeL=mkEye(-1), eyeR=mkEye(1);
   const hat=new THREE.Mesh(new THREE.ConeGeometry(0.4,0.26,16),mat('#1f6f4a')); hat.position.y=1.85; g.add(hat);   // bigger sun hat, raised so the round head tucks inside
   // grip arms reaching to the rod butt (mirrors the NPC angler) — the hands come together at the rod grip
-  // LEFT arm hangs free at the shoulder (only the RIGHT hand grips the rod) — pivots at the shoulder joint so it waves with the stride (rotation.x animated in updateFisherman)
+  // LEFT arm hangs free at the shoulder at rest / on the walk (the RIGHT hand grips the rod to cast); during the FIGHT the left hand reaches onto the rod to HOLD it (animateRod) while the right hand reels — pivots at the shoulder so it waves with the stride otherwise (rotation.x animated in updateFisherman)
   const gripL=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.055,0.52,10),mat(skin)); gripL.geometry.translate(0,-0.26,0);
   gripL.position.set(-0.25,1.34,0.02); gripL.rotation.set(0.04,0,-0.2); gripL.castShadow=true; g.add(gripL);   // straight down at its own shoulder, angled a touch outboard to clear the torso
   const gripR=cyl(0.07,0.07,0.5,skin,1.15, 0.22,0.22); gripR.rotation.x=-1.0; gripR.rotation.z=-0.06;   // right hand out on the rod
@@ -8224,17 +8225,29 @@ function updateRipples(dt){ for(let i=_ripples.length-1;i>=0;i--){ const r=_ripp
 function rodTipPos(){ const a=_angler; if(!a||!a.userData._rod) return new THREE.Vector3(); a.updateMatrixWorld(true); return a.userData._rod.localToWorld(new THREE.Vector3(0,2.3,0)); }   // butt-pivot rod: the tip is local +Y 2.3 (scale-aware for the taller pro rod)
 // phase-driven rod tilt: slow wind-up back while charging → snap forward on the throw → bent while fighting → up while the catch dangles
 function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) return;
-  // ---- casting HAND-SWAP: wind the rod up over the LEFT shoulder while charging power, whip it across on the throw, then settle back
-  // to the default right hand for the catch-me / bite / reel. Eases in slowly (the wind-up) and snaps back fast (the throw). ----
+  // ---- CAST wind-up (RIGHT arm) + FIGHT hand-off. The cast is a right-handed throw: the rod winds up over the RIGHT
+  // shoulder while charging (kept on the right — no cross-body clip) and whips forward on the throw. Once the bobber's out
+  // on the water the rod hands off SMOOTHLY into the LEFT hand (rod HELD left) and the RIGHT hand comes up on the pole as
+  // the reeling hand. Wind-up eases in slowly, snaps back fast on the throw; the fight hand-off eases in over ~1s. ----
   const swapTgt = _castPhase==='charging' ? 1 : 0;
   const swapEase = _castPhase==='charging' ? 0.05 : (_castPhase==='throwing' ? 0.0006 : 0.06);
   _handSwap = lerp(_handSwap, swapTgt, 1-Math.pow(swapEase,dt));
   const hs=_handSwap;
-  rod.position.x = lerp(0.24, -0.24, hs);                       // slide the grip across to the left shoulder (x is owned solely here — safe to set every frame)
-  if(hs>0.005) rod.position.z = lerp(0.42, 0.30, hs);          // pull it in toward the body over the shoulder (walk-bob owns z when we're not swapping)
-  rod.rotation.y = hs*0.6;                                      // yaw the tip back behind the left shoulder
-  const gr=_angler.userData._gripArms && _angler.userData._gripArms[1];   // right hand reaches ACROSS to sell the cross-body cock-back
-  if(gr){ gr.position.x = lerp(0.22,-0.05,hs); gr.rotation.z = lerp(-0.06,0.5,hs); }
+  // fight rig: engaged whenever the line is out (cast/bite/hooked/landing) → rod slides to the LEFT hand, right hand reels
+  const fightRig = (_castPhase==='cast'||_castPhase==='bite'||_castPhase==='hooked'||_castPhase==='landing') ? 1 : 0;
+  _reelHand = lerp(_reelHand, fightRig, 1-Math.pow(0.02,dt));   // smooth hand-off after the bobber lands
+  const rh=_reelHand;
+  // smoothed ANGLE cock side (−1 the fisherman's left / +1 his right; eases back to centre) → the pull switches sides smoothly, no snap
+  _angleCockSide = lerp(_angleCockSide, _angleAnimT>0?_angleAnimSide:0, 1-Math.pow(0.015,dt));
+  rod.position.x = lerp(0.24, -0.20, rh);                       // RIGHT hand for the cast → hands off to the LEFT hand for the fight (x owned solely here — safe every frame)
+  rod.position.y = 1.0 + hs*0.30;                              // wind-up lifts the butt as the right arm cocks up & back (1.0 = rod home height)
+  if(hs>0.005||rh>0.005) rod.position.z = lerp(0.42, 0.32, Math.max(hs,rh));   // pull it in toward the body on the wind-up / while fighting (walk-bob owns z otherwise)
+  rod.rotation.y = hs*0.22 - rh*0.18;                          // slight tip yaw: back over the right shoulder winding up · angled to aim out over the water from the left hand while fighting
+  // gentle crank-bounce for the reeling (RIGHT) hand — pulses on every reel hold/press + each ANGLE tap (amplitude via _reelBob)
+  const gL=_angler.userData._gripArms&&_angler.userData._gripArms[0], gR=_angler.userData._gripArms&&_angler.userData._gripArms[1];
+  const crank = Math.sin(_reelCrankT)*0.06*_reelBob*rh;
+  if(gR){ gR.position.x = lerp(0.22,-0.03,rh); gR.position.y = lerp(1.15,1.24,rh)+crank; gR.rotation.z = lerp(-0.06,0.22,rh)+crank*1.2; }   // right hand: out on the rod to cast → up on the pole reeling (bobbing) while fighting
+  if(gL && rh>0.01){ gL.position.set(lerp(-0.25,-0.17,rh), lerp(1.34,1.18,rh), lerp(0.02,0.12,rh)); gL.rotation.x = lerp(0.04,-1.0,rh); gL.rotation.z = lerp(-0.2,0.12,rh); }   // left hand reaches onto the rod to HOLD it (walk-wave/rest owns it when not fighting)
   // butt-pivot angles: negative = tip up & back over the shoulder, positive = tip forward/down over the water
   let tgt=-0.5, ret=0.04;                                       // rest: rod up & back over the shoulder
   if(_castPhase==='charging'){ tgt=-1.2; ret=0.4; }            // wind further back slowly (the meter is the easy part)
@@ -8253,12 +8266,12 @@ function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) retu
     _angler.rotation.z = lerp(_angler.rotation.z, swayZ, 1-Math.pow(0.03,dt));
   }
   if(fighting){ let z = ROD_TIP_ROLL + Math.sin(now*0.006)*0.14 + (_thrashT>0?Math.sin(now*0.04)*_thrashT*0.9:0);
-    if(_angleAnimT>0) z += _angleAnimSide*(_angleAnimT/0.6)*0.7;                              // cock the tip to whichever side ( < / > ) you angled
+    z += -_angleCockSide*0.7;                                                                 // cock the tip to the side you ANGLED — Q/LB to the fisherman's LEFT, E/RB to his right (+z leans left; smoothed switch, ~0 when idle)
     rod.rotation.z = lerp(rod.rotation.z, z, 1-Math.pow(0.03,dt)); }   // pole whips left/right with the fight, around its rightward tip roll
-  else if(_castPhase==='charging'){ rod.rotation.z = lerp(rod.rotation.z, ROD_TIP_ROLL + hs*0.9, 1-Math.pow(0.1,dt)); }   // lean the tip over the LEFT shoulder as it winds back
+  else if(_castPhase==='charging'){ rod.rotation.z = lerp(rod.rotation.z, ROD_TIP_ROLL - hs*0.35, 1-Math.pow(0.1,dt)); }   // roll the tip back over the RIGHT shoulder as it winds up (no cross-body)
   else if(_castPhase!=='ready') rod.rotation.z = lerp(rod.rotation.z, ROD_TIP_ROLL, 1-Math.pow(0.05,dt));   // hold the tip rolled right through cast/throw/land (walk-bob owns it in 'ready' on foot)
 }
-function endCatch(msg,col){ if(msg) toast(msg,col||'var(--neon2)'); DBG.log('FISHEND '+(msg||'')); _biteFish=null; _castPhase='ready'; hideBobber(); _hookTension=0; _landProgress=0; _idleHookT=0;
+function endCatch(msg,col){ if(msg) toast(msg,col||'var(--neon2)'); DBG.log('FISHEND '+(msg||'')); _biteFish=null; _castPhase='ready'; hideBobber(); _hookTension=0; _landProgress=0; _idleHookT=0; _anglePull=0; _angleAnimT=0;
   if(_angler&&_angler.userData._rod) _angler.userData._rod.rotation.z=ROD_TIP_ROLL;   // drop the fight whip back to the resting rightward tip roll (the angler's lean eases to 0 via animateRod)
   if(_bobber){ if(_bobber.userData.hook) _bobber.userData.hook.rotation.y=0; _bobber.rotation.set(0,0,0); }   // reset the hook's aim + un-tip the bobber
 }
@@ -8271,6 +8284,9 @@ function updateCast(dt,inp){
   if(_angleCD>0) _angleCD=Math.max(0,_angleCD-dt);
   if(_angleAnimT>0) _angleAnimT=Math.max(0,_angleAnimT-dt);
   const carrying = !_fishOnBoat && _fishermanCaught>=FISH_QUOTA && _creel.length>0;   // on foot (boat may be moored nearby but not boarded), hands full hauling the box → can't cast
+  const reeling = _castPhase==='hooked' && rb;                                        // reeling-hand bounce: amplitude ramps while holding REEL during the fight
+  _reelBob = lerp(_reelBob, reeling?1:0, 1-Math.pow(0.05,dt));
+  if(reeling||_reelBob>0.01) _reelCrankT += dt*(reeling?16:7);                         // advance the crank phase (fast while cranking, idles down as it settles)
   animateRod(dt);
   try{ Audio.reelTick(dt, (_castPhase==='hooked'&&rb)?1:0); }catch(e){}          // spinning-reel tick: ramps while cranking, freewheels down when you let off
   if(ctxEdge && _castPhase!=='ready' && _castPhase!=='landing' && _castPhase!=='hooked'){ if(_biteFish)_biteFish.userData.hooked=false; try{Audio.sfx.lock();}catch(e){} endCatch('Cast cancelled'); return; }   // Space / Ⓨ / RMB bails out of a cast in progress (no lure lost) — excluded during 'hooked' so Space keeps reeling, and can't cancel a landed catch
@@ -8354,13 +8370,14 @@ function updateCast(dt,inp){
       try{ vibrate((rough?0.9:0.55)*settings.shake,(rough?0.7:0.4)*settings.shake,rough?200:150); }catch(e){} }   // sharp kick on every jump
     _thrashT=Math.max(0,_thrashT-dt);
     // ---- ANGLE move: alternate < / > to sweep the fish in — gains green bar (landProgress) WITHOUT adding tension, gated by the per-pole-tier cooldown ----
-    if((alEdge||arEdge) && _angleCD<=0){ const side=alEdge?-1:1;
-      _landProgress+=0.16;                                              // more of the green bar, tension left untouched
-      _angleCD=angleTimer(); _angleAnimSide=side; _angleAnimT=0.6;      // start the cooldown + the side-pull animation
+    if((alEdge||arEdge) && _angleCD<=0){ const side=alEdge?-1:1;       // Q/LB = the fisherman's LEFT · E/RB = his right (touch alternates)
+      _anglePull+=0.16;                                                // QUEUE the green-bar gain → paid out smoothly below so the fish & bobber slide in (no teleport); tension untouched
+      _angleCD=angleTimer(); _angleAnimSide=side; _angleAnimT=0.6; _reelBob=Math.max(_reelBob,0.7);   // cooldown + side-sweep timer + a reeling-hand bob on the pull
       if(_biteFish) spawnWaterRing(_biteFish.position.x+side*0.4, _biteFish.position.z);   // a slight wake dimples off to the side you swept
       _thrashT=Math.max(_thrashT,0.35);
       try{ Audio.sfx.splash(0.7); }catch(e){} try{ vibrate(0.5*settings.shake,0.32*settings.shake,90); }catch(e){}
-      DBG.log('FISHANGLE '+(side<0?'<':'>')+' cd='+_angleCD+' prog='+_landProgress.toFixed(2)); }
+      DBG.log('FISHANGLE '+(side<0?'L':'R')+' cd='+_angleCD+' pull='+_anglePull.toFixed(2)); }
+    if(_anglePull>0){ const give=Math.min(_anglePull, dt*0.9); _landProgress+=give; _anglePull-=give; }   // pay the ANGLE pull into the green bar fast & smooth (~0.18s) → the fish & bobber draw in, never snap
     _hookTension=clamp(_hookTension,0,1); _landProgress=clamp(_landProgress,0,1);
     if(rough && _lureTier===0 && _landProgress>=0.5){   // a prize fish snaps a bare hook halfway in — you need a real lure tied on to land it
       if(_biteFish)_biteFish.userData.hooked=false; try{ vibrate(settings.shake, 0.8*settings.shake, 260); }catch(e){}
