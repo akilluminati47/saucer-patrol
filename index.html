@@ -8485,7 +8485,7 @@ function updateCast(dt,inp){
       try{ vibrate((rough?0.9:0.55)*settings.shake,(rough?0.7:0.4)*settings.shake,rough?200:150); }catch(e){} }   // sharp kick on every jump
     _thrashT=Math.max(0,_thrashT-dt);
     // ---- ANGLE move: alternate < / > to sweep the fish in — gains green bar (landProgress) WITHOUT adding tension, gated by the per-pole-tier cooldown ----
-    if((alEdge||arEdge||axEdgeL||axEdgeR) && _angleCD<=0){ const side=(alEdge||axEdgeL)?-1:1;   // Q/A/LB/stick-left = the fisherman's LEFT · E/D/RB/stick-right = his right (touch alternates)
+    if((alEdge||arEdge||axEdgeL||axEdgeR) && _angleCD<=0){ const side=(alEdge||axEdgeL)?1:-1;   // Q/A/LB/stick-left sweeps to +1 · E/D/RB/stick-right to −1 (mirrored so the on-screen sweep matches the input side; touch alternates)
       _anglePull+=0.16;                                                // QUEUE the green-bar gain → paid out smoothly below so the fish & bobber slide in (no teleport); tension untouched
       _angleCD=angleTimer(); _angleAnimSide=side; _angleAnimT=0.6; _reelBob=Math.max(_reelBob,0.7);   // cooldown + side-sweep timer + a reeling-hand bob on the pull
       if(_biteFish) spawnWaterRing(_biteFish.position.x+side*0.4, _biteFish.position.z);   // a slight wake dimples off to the side you swept
