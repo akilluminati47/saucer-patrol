@@ -3115,30 +3115,39 @@ function buildRoadRibbon(parent,a,b,width,others,polyUnits=-3){
     parent.add(mergedDash);
   }
   // guard railings on the very outer edges of the road where it bridges over water —
-  // skip the run near any road intersection so the rail doesn't visually cross the other road's deck
+  // each SIDE rails independently: a side keeps its rail while its own edge hangs over water (or well above the bank, so
+  // the rail no longer ends on the approach with a drop still under it) and only parts where another road's deck actually
+  // passes through the rail line (the connector opening) instead of the old big nearIntersection radius. That runs the
+  // rails right up to every crossing's deck edge — an over-water intersection stays railed on every side without land —
+  // and the angler blockers are pushed for exactly the posts that render, so the collision matches what you see (no
+  // popping down off the deck edge at connectors or at the guard-rail ends).
   let lastL=null,lastR=null;
   let _firstLR=null,_firstRR=null,_lastLR=null,_lastRR=null; // funnel anchors
-  const railClear=(width+shoulder)+ROAD_HALF+1;     // outer-rail offset + other road's half-width, plus a margin
+  const railClear=(width+shoulder)+ROAD_HALF+1;     // still used to space the bridge pedestrians off the crossings below
   for(let i=0;i<=N;i++){ const p=pts[i];
     const isArch=BIOMES[curBiomeIdx].key==='PYRAMIDS' && railSpan[i];
-    if((heightAt(p.x,p.z) < WATER_LEVEL+0.25 || isArch) && !nearIntersection(p.x,p.z, railClear)){
-      const pa=pts[Math.max(0,i-1)], pb=pts[Math.min(N,i+1)];
-      dir.set(pb.x-pa.x,0,pb.z-pa.z).normalize(); const nx=-dir.z,nz=dir.x, ry=rys[i];
-      const edgeOff=width+shoulder;
-      const lL=new THREE.Vector3(p.x+nx*edgeOff, ry, p.z+nz*edgeOff);
-      const lR=new THREE.Vector3(p.x-nx*edgeOff, ry, p.z-nz*edgeOff);
-      if(!_firstLR){ _firstLR=lL.clone(); _firstRR=lR.clone(); }
-      _lastLR=lL.clone(); _lastRR=lR.clone();
-      if(i%3===0){ [lL,lR].forEach(pp=>{ const post=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.85,0.1),mat('#aab2be',{m:0.6,r:0.4}));
-        post.position.set(pp.x,ry+0.32,pp.z); post.castShadow=true; parent.add(post); }); }
-      if(lastL){ parent.add(connect(lastL.clone().setY(lastL.y+0.52), lL.clone().setY(ry+0.52), 0.045, 0x9aa6b4));
-                 parent.add(connect(lastR.clone().setY(lastR.y+0.52), lR.clone().setY(ry+0.52), 0.045, 0x9aa6b4)); }
+    const pa=pts[Math.max(0,i-1)], pb=pts[Math.min(N,i+1)];
+    dir.set(pb.x-pa.x,0,pb.z-pa.z).normalize(); const nx=-dir.z,nz=dir.x, ry=rys[i];
+    const edgeOff=width+shoulder;
+    const lL=new THREE.Vector3(p.x+nx*edgeOff, ry, p.z+nz*edgeOff);
+    const lR=new THREE.Vector3(p.x-nx*edgeOff, ry, p.z-nz*edgeOff);
+    const railSide=pp=>{ const hh=heightAt(pp.x,pp.z);
+      if(!(isArch || hh < WATER_LEVEL+0.25 || ry > hh+1.6)) return false;                       // this edge sits close over land — safe to step down, the rail ends here
+      return !(others && others.some(s=>distPointSeg(pp.x,pp.z,s.a,s.b) < ROAD_HALF-0.4)); };   // parts ONLY across the crossing deck itself (the -0.4 overlap seals the corners where the two roads' rails meet)
+    const keepL=railSide(lL), keepR=railSide(lR);
+    if(keepL&&keepR){ if(!_firstLR){ _firstLR=lL.clone(); _firstRR=lR.clone(); } _lastLR=lL.clone(); _lastRR=lR.clone(); }
+    [[keepL,lL,'L'],[keepR,lR,'R']].forEach(([keep,pp,side])=>{
+      if(!keep){ if(side==='L')lastL=null; else lastR=null; return; }
+      const last = side==='L'?lastL:lastR;
+      if(i%3===0){ const post=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.85,0.1),mat('#aab2be',{m:0.6,r:0.4}));
+        post.position.set(pp.x,ry+0.32,pp.z); post.castShadow=true; parent.add(post); }
+      if(last) parent.add(connect(last.clone().setY(last.y+0.52), pp.clone().setY(ry+0.52), 0.045, 0x9aa6b4));
       // guard rail collision blockers — PYRAMIDS arch bridge only
-      if(BIOMES[curBiomeIdx].key==='PYRAMIDS') [lL,lR].forEach(pp=>_ringBlockers.push({x:pp.x,z:pp.z,r:1.2,top:999,isRail:true}));
+      if(BIOMES[curBiomeIdx].key==='PYRAMIDS') _ringBlockers.push({x:pp.x,z:pp.z,r:1.2,top:999,isRail:true});
       // the on-foot angler is railed on EVERY biome's bridges (can't clip through / step off the roadside); base = deck height so walking UNDER a span passes freely
-      [lL,lR].forEach(pp=>_railBlockers.push({x:pp.x,z:pp.z,base:ry}));
-      lastL=lL; lastR=lR;
-    } else { lastL=null; lastR=null; }
+      _railBlockers.push({x:pp.x,z:pp.z,base:ry});
+      if(side==='L') lastL=pp; else lastR=pp;
+    });
   }
   // funnel wings: blockers flaring outward from rail ends (PYRAMIDS arch only)
   if(BIOMES[curBiomeIdx].key==='PYRAMIDS' && _firstLR && _lastLR){
