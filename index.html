@@ -125,6 +125,10 @@
   .levelSel{display:flex;align-items:center;justify-content:center;gap:18px}
   .levelSel #lvlNum{font-size:42px;font-weight:900;min-width:80px;color:#fff;line-height:1}
   .levelSel .btn{padding:8px 16px;font-size:18px}
+  .levelSel.disabled{opacity:.35;filter:grayscale(1);pointer-events:none}   /* ANGLER doesn't use a level number — greyed out + unselectable while it's the active mode */
+  /* mode-switch confirmation — reuses the dark first-load vignette look as its backdrop */
+  #modeConfirmVeil{position:absolute;inset:0;z-index:24;display:none;background:rgba(10,12,18,.92)}
+  #modeConfirm{z-index:25}
   .biomeChips{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:6px auto 4px;max-width:390px}
   .chip{padding:10px 8px;border-radius:10px;font-family:"JetBrains Mono","Courier New",monospace;font-variant-emoji:text;font-size:12px;font-weight:800;letter-spacing:1px;cursor:pointer;
     border:1px solid rgba(124,255,178,.6);color:#06121a;text-align:center;
@@ -633,6 +637,20 @@
     <div class="row">
       <button class="btn" id="levelsPlayBtn">PLAY</button>
       <button class="btn alt" id="levelsBackBtn">BACK</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODE SWITCH CONFIRM (mid-run) -->
+<div id="modeConfirmVeil"></div>
+<div id="modeConfirm" class="overlay lower hidden">
+  <div class="card panel holo" style="text-align:center;max-width:420px">
+    <div class="termhead"><span class="dot"></span>MODE SWITCH<span class="grow"></span></div>
+    <h2 class="glow" style="letter-spacing:2px;font-size:20px">Switch modes?</h2>
+    <p style="opacity:.8;font-size:13px;margin:10px 0 18px" id="modeConfirmMsg">Your current run will end.</p>
+    <div class="row">
+      <button class="btn" id="modeConfirmYes">YES</button>
+      <button class="btn alt" id="modeConfirmNo">CANCEL</button>
     </div>
   </div>
 </div>
@@ -4373,8 +4391,10 @@ function genBiome(idx){
     const a=rand(0,TAU), d=rand(0,lk.r*0.45), tx=lk.x+Math.cos(a)*d, tz=lk.z+Math.sin(a)*d;
     const tg=buildTarget('turtle',B); tg.position.set(tx, Math.max(heightAt(tx,tz), WATER_LEVEL+0.05), tz);
     tg.userData.groundY=tg.position.y; tg.userData.walker=false;
-    // …and a swan gliding on the same lake
-    const sa=rand(0,TAU), sd=rand(lk.r*0.25,lk.r*0.55), sx=lk.x+Math.cos(sa)*sd, sz=lk.z+Math.sin(sa)*sd;
+    // …and a swan gliding on the same lake — steer clear of any road deck bridging the lake
+    let sa,sd,sx,sz,sTries=0;
+    do{ sa=rand(0,TAU); sd=rand(lk.r*0.25,lk.r*0.55); sx=lk.x+Math.cos(sa)*sd; sz=lk.z+Math.sin(sa)*sd; sTries++; }
+    while(onRoadDeck(sx,sz) && sTries<20);
     const sw=buildTarget('swan',B); sw.position.set(sx, Math.max(heightAt(sx,sz), WATER_LEVEL+0.05), sz);
     sw.userData.groundY=sw.position.y; sw.userData.walker=false; }
   // pick saucer landing spot BEFORE targets spawn so they avoid it
@@ -4635,7 +4655,8 @@ const Particles=(()=>{
 const Input=(()=>{
   const keys={};
   addEventListener('keydown',e=>{ keys[e.code]=true;
-    if(gateDone && e.code==='Escape' && !$('#shop').classList.contains('hidden')){ e.preventDefault(); closeShop(); }   // Esc backs out of the shop first
+    if(gateDone && e.code==='Escape' && !$('#modeConfirm').classList.contains('hidden')){ e.preventDefault(); closeModeConfirm(); }   // Esc cancels the mode-switch confirm first
+    else if(gateDone && e.code==='Escape' && !$('#shop').classList.contains('hidden')){ e.preventDefault(); closeShop(); }   // …or backs out of the shop
     else if(gateDone && e.code==='Escape' && _fishShopOpen){ e.preventDefault(); closeFishShop(); }                   // …or the Bait & Tackle shop
     else if(gateDone && (e.code==='Escape'||(e.code==='Enter'&&(state===ST.PLAY||state===ST.DEFENSE)))){ e.preventDefault(); togglePause(); }
     if(gateDone && e.code==='Tab'){ e.preventDefault(); toggleDebug(); }
@@ -5024,6 +5045,17 @@ function updateFish(dt,T){
         u.dirAngle+=Math.PI*0.7*(Math.random()<0.5?1:-1);
       } else {
         f.position.y=lerp(f.position.y, WATER_LEVEL-rand(0.3,1.5), 0.02);
+      }
+      // wall avoidance: pier posts + bridge/road support pillars — touching one bounces the fish outward and kicks off
+      // a quick dash toward open water at a lower depth before the normal swim/rest cycle resumes on its own
+      { let hit=null, hitR=0;
+        if(_fishPierDef && _fishPierDef.posts){ for(const p of _fishPierDef.posts){ const pd=Math.hypot(f.position.x-p.x,f.position.z-p.z); if(pd<0.55){ hit=p; hitR=0.55; break; } } }
+        if(!hit) for(const b of _ringBlockers){ if(!b.isDecor) continue; const rr=(b.r||1.3)+0.4, bd=Math.hypot(f.position.x-b.x,f.position.z-b.z); if(bd<rr){ hit=b; hitR=rr; break; } }
+        if(hit){ const hdx=f.position.x-hit.x, hdz=f.position.z-hit.z, hd=Math.hypot(hdx,hdz);
+          const ux=hd>0.01?hdx/hd:Math.sin(u.dirAngle), uz=hd>0.01?hdz/hd:Math.cos(u.dirAngle);
+          f.position.x=hit.x+ux*hitR; f.position.z=hit.z+uz*hitR;
+          u.dirAngle=Math.atan2(ux,uz); u.dartT=Math.max(u.dartT,0.5); u.swimming=true;   // dash off the wall (reuses the existing dart speed-boost)
+          f.position.y=Math.min(f.position.y, WATER_LEVEL-1.6); }                          // dive to open water at a lower depth
       }
       // spawn-phase: edge-born fish swim to lake center then to fisherman
       if(u._spawnPhase==='edgeIn'){
@@ -7535,6 +7567,11 @@ function buildBaitTackleHut(){
   return g;
 }
 // plank pier on posts, running locally from the shore (z=0) out to a wider head platform at z=len.
+function pierPostPositions(sx,sz,len,ang){   // world (x,z) of every pier post — shared by buildFishPier's geometry and the fish wall-avoidance in updateFish
+  const ca=Math.cos(ang), sa=Math.sin(ang), out=[];
+  for(let z=1; z<len; z+=2.2){ for(const px of [-1.05,1.05]) out.push({x:sx+px*ca+z*sa, z:sz-px*sa+z*ca}); }
+  return out;
+}
 function buildFishPier(sx,sz,len,ang){
   const g=new THREE.Group(); const deckY=WATER_LEVEL+0.55;
   const deck=new THREE.Mesh(new THREE.BoxGeometry(2.4,0.24,len),mat('#9a7a4a')); deck.position.set(0,deckY,len/2); deck.receiveShadow=true; g.add(deck);
@@ -7702,7 +7739,7 @@ function setupFishingGrounds(){
   }
   if(!found){ DBG.log('FISHGROUNDS no water edge'); return; }
   const len=clamp(_fishLake?_fishLake.r*0.55:13, 8, 22), ang=Math.atan2(dx,dz);
-  _fishPierDef={sx,sz,dx,dz,len,deckY:WATER_LEVEL+0.55};               // lets the player walk out over the water
+  _fishPierDef={sx,sz,dx,dz,len,deckY:WATER_LEVEL+0.55,posts:pierPostPositions(sx,sz,len,ang)};   // lets the player walk out over the water; posts cached for the fish wall-avoidance
   const pier=buildFishPier(sx,sz,len,ang); scene.add(pier); _fishRig.push(pier);
   const headX=sx+dx*(len+1), headZ=sz+dz*(len+1);
   _fishSpot=new THREE.Vector3(headX, WATER_LEVEL+0.55, headZ);
@@ -8515,14 +8552,20 @@ $('#resumeBtn').onclick=()=>{ Audio.sfx.ui();
 $('#settingsBtn2').onclick=()=>{ Audio.init();Audio.resume();Audio.sfx.ui();
   $('#menu').classList.add('hidden');                       // hide the main menu behind settings
   $('#pauseTitle').textContent='SETTINGS'; $('#pause').classList.remove('hidden'); _settingsFromMenu=true; markSaveDirty(); };
+// shared run-state teardown: restores the saucer hologram + clears every HUD/audio flag a fishing OR saucer/defense run left set.
+// used by the MAIN MENU button, and by the mode-switch confirm modal (which needs the exact same cleanup mid-run).
+function resetRunState(){
+  Saucer.group.visible=true;                                  // fishing mode hid it; the menu hologram needs it back
+  state=ST.MENU; setCamTarget(0); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true); $('#hud').style.display='none'; $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#fishHud').style.display='none'; $('#fishShop').classList.add('hidden'); _fishShopOpen=false; $('#vignette').style.display='none';
+  swapControls(_wasFishing?'fish':_wasDefense); Audio.beamOn(false);
+}
 $('#toMenuBtn').onclick=()=>{ Audio.sfx.ui();
   if(_settingsFromMenu){ closeSettingsToMenu(); return; }
   $('#pause').classList.add('hidden');
   const wasPlaying = state===ST.PAUSE;
-  Saucer.group.visible=true;                                  // fishing mode hid it; the menu hologram needs it back
   if(!_wasFishing) disposeFishRig();                          // leaving fishing for good → clear the pier/hut (keep it if a fishing run is paused for resume)
-  state=ST.MENU; setCamTarget(0); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true); $('#hud').style.display='none'; $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#fishHud').style.display='none'; $('#fishShop').classList.add('hidden'); _fishShopOpen=false; $('#vignette').style.display='none';
-  $('#menu').classList.remove('hidden'); swapControls(_wasFishing?'fish':_wasDefense); Audio.beamOn(false);
+  resetRunState();
+  $('#menu').classList.remove('hidden');
   if(wasPlaying){
     $('#startBtn').style.display='none';
     $('#resumeGameBtn').style.display='';
@@ -8571,26 +8614,59 @@ function buildBiomeChips(){
     wrap.appendChild(c);
   });
 }
+function modeInProgress(){ return $('#resumeGameBtn').style.display!=='none' || state===ST.PAUSE; }
+function applyModeSwitch(key){
+  if(key==='fisherman'){
+    if(enabledModes.fisherman){ enabledModes.fisherman=false; enabledModes.saucer=true; enabledModes.fbi=true; }   // off → back to the standard saucer+FBI pair
+    else { enabledModes.fisherman=true; enabledModes.saucer=false; enabledModes.fbi=false; }                       // on → fishing owns the run; the abduction pair switches off
+  } else if(enabledModes.fisherman){                 // picking an abduction mode while fishing → leave fishing, this one only
+    enabledModes.fisherman=false; enabledModes.saucer=false; enabledModes.fbi=false; enabledModes[key]=true;
+  } else if(enabledModes[key]){
+    if(!(enabledModes.saucer&&enabledModes.fbi)) return;   // never disable the last abduction mode
+    enabledModes[key]=false;
+  } else enabledModes[key]=true;
+  buildModeChips(); buildBiomeChips(); markSaveDirty();   // exclusivity flips several chips at once; biome row regrays METROPOLIS for fishing
+}
+let _modeConfirmKey=null;
+function openModeConfirm(key){
+  _modeConfirmKey=key;
+  const goingTo = key==='fisherman' ? (enabledModes.fisherman?'the abduction modes':'ANGLER') : key.toUpperCase();
+  $('#modeConfirmMsg').textContent='Your current run will end and switch to '+goingTo+'.';
+  $('#modeConfirmVeil').style.display='block';
+  $('#modeConfirm').classList.remove('hidden');
+  focusIndex=0; refreshFocus();   // default focus lands on YES
+}
+function closeModeConfirm(){
+  _modeConfirmKey=null;
+  $('#modeConfirmVeil').style.display='none';
+  $('#modeConfirm').classList.add('hidden');
+}
+{ const yb=$('#modeConfirmYes'); if(yb) yb.onclick=()=>{ Audio.sfx.ui(); const key=_modeConfirmKey; closeModeConfirm();
+  if(key){
+    // switching mid-run abandons it outright (no partial resume into a mismatched mode) — same teardown as MAIN MENU
+    // (this is the fix for the saucer-missing bug: applyModeSwitch alone never restored Saucer.group.visible/HUD/audio)
+    disposeFishRig(); resetRunState();
+    $('#resumeGameBtn').style.display='none'; $('#restartBtn').style.display='none'; $('#startBtn').style.display='';
+    applyModeSwitch(key);
+  }
+}; }
+{ const nb=$('#modeConfirmNo'); if(nb) nb.onclick=()=>{ Audio.sfx.ui(); closeModeConfirm(); }; }
+function updateLevelSelAvailability(){   // ANGLER doesn't use a level number — grey it out and take it out of gamepad focus entirely
+  const off=enabledModes.fisherman;
+  const ls=$('.levelSel'); if(ls) ls.classList.toggle('disabled',off);
+  const db=$('#lvlDown'), ub=$('#lvlUp'); if(db) db.disabled=off; if(ub) ub.disabled=off;
+}
 function buildModeChips(){
   const wrap=$('#modeChips'); wrap.innerHTML='';
-  const inProgress = ()=> $('#resumeGameBtn').style.display!=='none' || state===ST.PAUSE;
   [['saucer','SAUCER'],['fbi','FBI'],['fisherman','ANGLER']].forEach(([key,label])=>{
     const c=document.createElement('div'); c.className='chip'+(enabledModes[key]?'':' off'); c.textContent=label;   // three small chips like the TIME row
     c.onclick=()=>{ Audio.sfx.ui();
-      if(inProgress()){ toast('Finish or exit the current run to switch modes','var(--warn)'); return; }   // mode swaps mid-run would desync the resume
-      if(key==='fisherman'){
-        if(enabledModes.fisherman){ enabledModes.fisherman=false; enabledModes.saucer=true; enabledModes.fbi=true; }   // off → back to the standard saucer+FBI pair
-        else { enabledModes.fisherman=true; enabledModes.saucer=false; enabledModes.fbi=false; }                       // on → fishing owns the run; the abduction pair switches off
-      } else if(enabledModes.fisherman){                 // picking an abduction mode while fishing → leave fishing, this one only
-        enabledModes.fisherman=false; enabledModes.saucer=false; enabledModes.fbi=false; enabledModes[key]=true;
-      } else if(enabledModes[key]){
-        if(!(enabledModes.saucer&&enabledModes.fbi)) return;   // never disable the last abduction mode
-        enabledModes[key]=false;
-      } else enabledModes[key]=true;
-      buildModeChips(); buildBiomeChips(); markSaveDirty();   // exclusivity flips several chips at once; biome row regrays METROPOLIS for fishing
+      if(modeInProgress()){ openModeConfirm(key); return; }   // mode swaps mid-run would desync the resume — confirm instead of silently blocking
+      applyModeSwitch(key);
     };
     wrap.appendChild(c);
   });
+  updateLevelSelAvailability();
 }
 function openLevels(){ Audio.sfx.ui();
   $('#lvlBest').textContent=highScoreLevel;
@@ -8741,6 +8817,7 @@ addEventListener('selectstart',e=>{ const dbg=document.getElementById('dbgPanel'
 
 function currentOverlayEl(){
   // topmost first: shop sits over clear, levels sits over pause, pause/settings sits over the menu
+  if(!$('#modeConfirm').classList.contains('hidden')) return $('#modeConfirm');   // mode-switch confirm sits above everything else
   if(!$('#fishShop').classList.contains('hidden')) return $('#fishShop');   // Bait & Tackle gear shop (gamepad-navigable: d-pad + Ⓐ)
   if($('#fishPhone').classList.contains('on')) return $('#fishPhone');      // telepathy quota phone (Next biome / Keep fishing)
   if(!$('#shop').classList.contains('hidden')) return $('#shop');
@@ -8753,7 +8830,7 @@ function currentOverlayEl(){
 function refreshFocus(){
   const ov=currentOverlayEl();
   // sliders + the checkbox are focusable too, so controllers can reach every setting
-  focusList = ov ? Array.from(ov.querySelectorAll('.btn, .chip, .shopItem, input[type=range], input[type=checkbox]')).filter(b=>b.offsetParent!==null) : [];
+  focusList = ov ? Array.from(ov.querySelectorAll('.btn, .chip, .shopItem, input[type=range], input[type=checkbox]')).filter(b=>b.offsetParent!==null && !b.disabled) : [];
   if(focusIndex>=focusList.length) focusIndex=0;
   focusList.forEach((b,i)=>b.classList.toggle('focused',i===focusIndex));
 }
@@ -8803,8 +8880,8 @@ function navPoll(){
     else if(ov===$('#clear')) $('#nextBtn').click();
   }
   nav.start=startNow;
-  const bNow=!!(b[1]&&b[1].pressed);                 // B: close the shop, back out of pause, else hide the alien cursor
-  if(bNow&&!nav.b){ if(!$('#shop').classList.contains('hidden')) closeShop(); else if(_fishShopOpen) closeFishShop(); else if(state===ST.PAUSE) togglePause(); else { usingPad=true; showCursor(false); } }
+  const bNow=!!(b[1]&&b[1].pressed);                 // B: cancel the mode-switch confirm, close the shop, back out of pause, else hide the alien cursor
+  if(bNow&&!nav.b){ if(!$('#modeConfirm').classList.contains('hidden')) closeModeConfirm(); else if(!$('#shop').classList.contains('hidden')) closeShop(); else if(_fishShopOpen) closeFishShop(); else if(state===ST.PAUSE) togglePause(); else { usingPad=true; showCursor(false); } }
   nav.b=bNow;
   // Select (b[8]) — cycle camera zoom presets
   const selNow=!!(b[8]&&b[8].pressed);
