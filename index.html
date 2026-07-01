@@ -166,20 +166,20 @@
   /* FISHERMAN HUD: cast meter, catch-me box, reeling bars (bottom/top-centre, non-interactive) */
   #fishHud{position:absolute;inset:0;pointer-events:none;z-index:6;display:none;font-family:"JetBrains Mono","Courier New",monospace}
   .fishlbl{font-size:10px;letter-spacing:2px;opacity:.8}
-  #fishHint{position:absolute;left:50%;bottom:104px;transform:translateX(-50%);font-size:14px;letter-spacing:1px;color:var(--neon2);text-shadow:0 0 8px rgba(72,224,255,.7);display:none;white-space:nowrap}
+  #fishHint{position:absolute;left:50%;bottom:104px;transform:translateX(-50%);font-size:14px;letter-spacing:1px;color:var(--neon2);text-shadow:0 0 8px rgba(72,224,255,.7);display:none;white-space:nowrap;transition:opacity .5s ease}
   #fishPower{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);width:280px;height:20px;background:rgba(0,0,0,.55);border:1.5px solid rgba(255,255,255,.5);border-radius:10px;display:none;overflow:hidden;text-align:center}
   #fishPowerBar{position:absolute;left:0;top:0;height:100%;width:0%;background:linear-gradient(90deg,#7cffb2,#ffcf33,#ff5a5e)}
   #fishPower .fishlbl{position:relative;line-height:20px;color:#fff;text-shadow:0 1px 2px #000}
   #fishQuota{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:170px;min-height:64px;padding:10px 16px;text-align:center;
-    pointer-events:auto;overflow:hidden;transition:width .4s cubic-bezier(.4,0,.2,1)}
-  #fishQuota.wide{width:270px}
+    pointer-events:auto;overflow:hidden;transition:width .4s cubic-bezier(.4,0,.2,1),min-height .4s cubic-bezier(.4,0,.2,1)}
+  #fishQuota.wide{width:min(340px,92vw);min-height:82px}   /* expand to fit the CATCH ME track: hook parked on the right + a full lane for the fish to cross, then receded back to 170px */
   #fishQuotaDefault,#fishQuotaCatch{transition:opacity .3s ease,clip-path .4s cubic-bezier(.4,0,.2,1)}
   #fishQuotaCatch{position:absolute;left:0;right:0;top:10px;padding:0 16px;opacity:0;clip-path:inset(0 0 0 100%)}
   #fishQuota.wide #fishQuotaDefault{opacity:0;clip-path:inset(0 100% 0 0)}
   #fishQuota.wide #fishQuotaCatch{opacity:1;clip-path:inset(0 0 0 0)}
-  #fishPreviewTrack{position:relative;height:36px;margin-top:6px}
-  #fishPreviewFish{position:absolute;left:0;top:2px;font-size:28px;transition:left .12s linear;transform:scaleX(-1)}
-  #fishPreviewHook{position:absolute;right:6px;top:6px;font-size:22px;transform:scaleX(-1)}
+  #fishPreviewTrack{position:relative;height:40px;margin-top:6px}
+  #fishPreviewFish{position:absolute;left:0;top:4px;font-size:28px;transition:left .12s linear;transform:scaleX(-1)}
+  #fishPreviewHook{position:absolute;right:8px;top:8px;font-size:24px;transform:scaleX(-1)}
   @keyframes fishBlink{50%{opacity:.35}}
   #fishReel{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);width:320px;display:none;color:#fff}
   .fishbar{margin:5px 0}
@@ -1625,6 +1625,7 @@ let _fishIntro=false, _introT=0, _introFish=null, _introBeam=null, _introDoorPos
 let _shopCut=null, _shopCutT=0, _dnaAtShopOpen=0, _shopWalkFrom=null, _shopWalkTo=null;
 let _fishView=0, _viewPrev=false;   // 0 = third person (bird's-eye) · 1 = first person (head bob + free look). Toggle: V / middle-click / Select·Back
 let _boardHoldT=0;                  // ISLES: hold Q / Ⓨ timer to step ashore (when beached) or climb back aboard
+let _fishIdleT=0;                   // seconds the roaming angler has stood still → the "walk to the water" tip only appears after 3s and fades the moment you move
 function _viewToggle(inp){ const v=!!inp.selectView; if(v&&!_viewPrev) _fishView=_fishView?0:1; _viewPrev=v; }
 let _cornField=null;           // FARMLANDS: a lake-sized corn plot laid in rows parallel to a road
 const _cornBenders=[];         // corn InstancedMeshes whose tufts bend away from passing humvees {im,baseM,bx,bz,lean,ax,az}
@@ -2394,8 +2395,11 @@ function buildFishingPedestrian(x,y,z,outX,outZ){
   box(0.42,0.18,0.34,shirt,1.12);                                          // shoulders
   sph(0.27,sk,1.42);                                                       // head
   cyl(0.05,0.05,0.14,sk,1.18);                                             // neck
-  { const eyeMat=new THREE.MeshStandardMaterial({color:0x050505,emissive:0x0a0a0a,emissiveIntensity:0.15,roughness:0.3,metalness:0.3});   // fishermen get thick black 3D-dash "- -" eyes (regular pedestrians go eyeless)
-    [-0.1,0.1].forEach(ex=>{ const dash=new THREE.Mesh(new THREE.BoxGeometry(0.10,0.05,0.03),eyeMat); dash.position.set(ex,1.46,0.215); dash.userData.noEm=true; bodyGroup.add(dash); }); }
+  { const eyeMat=new THREE.MeshStandardMaterial({color:0x050505,emissive:0x0a0a0a,emissiveIntensity:0.15,roughness:0.3,metalness:0.3});   // thick black "- -" dash eyes, curved onto the round face: a slim shell patch concentric with the head, so each dash follows the skin instead of floating flat
+    const HY=1.42, ER=0.276;                                                          // just proud of the 0.27 head
+    [-1,1].forEach(s=>{ const phiC=Math.PI/2+s*0.36, tC=1.40, hw=0.22, hh=0.09;       // +Z front, toed out to each eye · a slim horizontal window = the dash
+      const dash=new THREE.Mesh(new THREE.SphereGeometry(ER,20,6, phiC-hw, hw*2, tC-hh, hh*2),eyeMat);
+      dash.position.y=HY; dash.userData.noEm=true; bodyGroup.add(dash); }); }
   const hat=new THREE.Mesh(new THREE.ConeGeometry(0.36,0.22,16),mat('#caa05a')); hat.position.y=1.71; bodyGroup.add(hat);   // bigger straw hat, raised to clear the round head
   // arms reaching forward/down, hands together as if gripping a rod
   const lal=cyl(0.07,0.07,0.5,sk,1.0,-0.16,0.22); lal.rotation.x=-1.0; lal.rotation.z=0.12;
@@ -4734,7 +4738,7 @@ const Input=(()=>{
       if(b[6]&&b[6].value>0.2)o.boost=true;           // LT
       o.throttle=(b[7]&&b[7].value)?b[7].value:0;     // RT analog → boat throttle (forward)
       o.brake=(b[6]&&b[6].value)?b[6].value:0;        // LT analog → boat brake / slow reverse
-      if(state===ST.FISHING && !_fishOnBoat){          // on foot only (LT/RT are already the boat's throttle/brake while actually aboard/driving)
+      if(state===ST.FISHING && (!_fishOnBoat || _anglerAtSpot)){   // on foot, OR eased-off aboard the boat (cast-ready) → same shore controls; while trolling LT/RT stay the boat's throttle/brake
         if(b[6]&&b[6].value>0.35)o.cast=true;          // LT also casts / sets the hook
         if(b[7]&&b[7].value>0.35)o.reel=true;          // RT also reels during the fight
       }
@@ -7708,8 +7712,10 @@ function buildPlayerAngler(){
   const neck=cyl(0.06,0.06,0.16,skin,1.33);                        // neck
   const head=new THREE.Mesh(new THREE.SphereGeometry(0.28,32,24),mat(skin,{flat:false})); head.position.y=1.57; head.castShadow=true; g.add(head);   // smooth round head (alien-style)
   const eyeMat=new THREE.MeshStandardMaterial({color:0x050505,emissive:0x0a0a0a,emissiveIntensity:0.15,roughness:0.3,metalness:0.3});   // fishermen get black 3D-dash eyes (regular pedestrians go eyeless)
-  const eyeL=new THREE.Mesh(new THREE.BoxGeometry(0.10,0.05,0.03),eyeMat); eyeL.position.set(-0.1,1.60,0.23); eyeL.userData.noEm=true; g.add(eyeL);
-  const eyeR=new THREE.Mesh(new THREE.BoxGeometry(0.10,0.05,0.03),eyeMat); eyeR.position.set(0.1,1.60,0.23); eyeR.userData.noEm=true; g.add(eyeR);
+  const HY=1.57, ER=0.286;   // curved "- -" dashes: slim shell patches concentric with the 0.28 head, so each dash hugs the face
+  const mkEye=s=>{ const phiC=Math.PI/2+s*0.36, tC=1.40, hw=0.22, hh=0.09;
+    const e=new THREE.Mesh(new THREE.SphereGeometry(ER,20,6, phiC-hw, hw*2, tC-hh, hh*2),eyeMat); e.position.y=HY; e.userData.noEm=true; g.add(e); return e; };
+  const eyeL=mkEye(-1), eyeR=mkEye(1);
   const hat=new THREE.Mesh(new THREE.ConeGeometry(0.4,0.26,16),mat('#1f6f4a')); hat.position.y=1.85; g.add(hat);   // bigger sun hat, raised so the round head tucks inside
   // grip arms reaching to the rod butt (mirrors the NPC angler) — the hands come together at the rod grip
   const gripL=cyl(0.07,0.07,0.5,skin,1.15,-0.12,0.22); gripL.rotation.x=-1.0; gripL.rotation.z=0.12;   // support hand
@@ -7901,6 +7907,7 @@ function updateFishing(dt,T){
   if(crouching && !_crouchPrev){ try{Audio.sfx.duck();}catch(e){} } _crouchPrev=crouching;   // one-shot quick-duck sfx on the stand→crouch transition
   let speed = (carrying?4.2 : sprinting?9.2 : 5.2) * 1.66;   // manual movement +66% overall
   if(_slideT>0){ _slideT-=dt; moveX=_slideVX; moveZ=_slideVZ; moving=true; speed=(4+12*clamp(_slideT/0.4,0,1))*1.66; }   // slide owns movement: fast snappy launch → quick decel
+  _fishIdleT = moving ? 0 : _fishIdleT+dt;                             // stillness timer: any movement resets it; the "walk to the water" tip waits for 3s of it
   if(moving){
     const step=speed*dt;
     const okGround=(x,z)=> pierGroundY(x,z)!=null || heightAt(x,z)>WATER_LEVEL-0.25;   // stay on land/pier, not in deep water
@@ -7931,9 +7938,11 @@ function updateFishing(dt,T){
   _jumpVel -= 18*dt; _jumpY = Math.max(0, _jumpY + _jumpVel*dt); if(_jumpY===0 && _jumpVel<0) _jumpVel=0;
   collideBuildings(_angler.position, null, ANGLER_R);                 // same building collision as the humvee — no walking through the hut/structures
   { const P=_fishPierDef;                                             // guardrails: clamp across-deck offset so the angler can't walk off the pier's sides over open water
-    if(P){ const dxp=_angler.position.x-P.sx, dzp=_angler.position.z-P.sz, along=dxp*P.dx+dzp*P.dz;
-      if(along>-0.2 && along<P.len+2.6){ const lim=Math.max(0.1,(along>P.len-0.6?1.9:1.25)-ANGLER_R*0.6);
-        const perp=clamp(dxp*(-P.dz)+dzp*P.dx, -lim, lim);
+    if(P){ const dxp=_angler.position.x-P.sx, dzp=_angler.position.z-P.sz, along=dxp*P.dx+dzp*P.dz, perpRaw=dxp*(-P.dz)+dzp*P.dx;
+      const lim=Math.max(0.1,(along>P.len-0.6?1.9:1.25)-ANGLER_R*0.6);
+      // only rail him back once he's ALREADY on/at the very edge of the deck — never vacuum him sideways onto the dock from the nearby shore
+      if(along>-0.2 && along<P.len+2.6 && Math.abs(perpRaw)<=lim+ANGLER_R){
+        const perp=clamp(perpRaw, -lim, lim);
         _angler.position.x=P.sx+P.dx*along-P.dz*perp; _angler.position.z=P.sz+P.dz*along+P.dx*perp; } } }
   const gy=pierGroundY(_angler.position.x,_angler.position.z), ty=terrainSurfaceY(_angler.position.x,_angler.position.z);
   // ride the VISIBLE ground grade (ty), but where the pier deck rises above it (out over the water) stand on the deck.
@@ -8144,7 +8153,7 @@ function updateCast(dt,inp){
       const tp=_biteFish.userData.tailPivot; if(tp){ _biteFish.userData.tailPhase+=dt*(rough?22:14); tp.rotation.y=Math.sin(_biteFish.userData.tailPhase)*(rough?1.0:0.7); } }
     if(_idleHookT>=15){ if(_biteFish)_biteFish.userData.hooked=false; const ln=_LURE_NAME[_lureTier]; loseLure(); endCatch(_lureTier>0?('It took your '+ln+' and ran! 🎣'):'It ran off with your hook!','var(--warn)'); return; }
     if(_hookTension>=1){   // shiner can snap too — it just costs nothing (loseLure() no-ops for shiner) so you can cast right back out
-      if(_biteFish)_biteFish.userData.hooked=false; const ln=_LURE_NAME[_lureTier]; loseLure(); endCatch(_lureTier>0?('Line snapped — lost your '+ln+'!'):'Line snapped! Re-rig a hook','var(--warn)'); return;
+      if(_biteFish)_biteFish.userData.hooked=false; const ln=_LURE_NAME[_lureTier]; loseLure(); endCatch(_lureTier>0?('Line snapped: lost your '+ln+'!'):'Line snapped! Re-rig a hook','var(--warn)'); return;
     }
     if(_landProgress>=1){ _castPhase='landing'; _landAnimT=0; if(_biteFish)_biteFish.userData.hooked=true;   // bobber stays ON through the landing beat
       if(_bobber) spawnWaterRing(_bobber.position.x,_bobber.position.z); try{Audio.sfx.splash((rough||_lureTier===3)?1.4:1);}catch(e){}   // the catch breaks the surface — splash + ring (shiner catches surface like a prize too)
@@ -8169,18 +8178,22 @@ function updateFishHud(){
   const show=(id,on)=>{ const e=$('#'+id); if(e) e.style.display=on?'block':'none'; };   // '' would revert to the CSS display:none
   const ready=_castPhase==='ready' && !_autoWalk;
   const carrying = !_fishOnBoat && _fishermanCaught>=FISH_QUOTA && _creel.length>0;
-  show('fishHint', ready);
-  if(ready){ const h=$('#fishHint'); if(h){ const ashore = _boat ? (_fishOnBoat?' · <b>hold Q/Ⓨ</b> step ashore':' · <b>hold Q/Ⓨ</b> board') : '';
-    h.innerHTML = (_boat && _fishOnBoat && !_anglerAtSpot) ? '🚤 Throttle to troll · ease off to cast'+ashore
-      : carrying ? '📦 Box full — haul it to the Bait &amp; Tackle hut to sell'
-      : _anglerAtSpot ? '🎣 HOLD <b>E / Ⓧ</b> TO CAST · reel <b>Space / Ⓐ</b>'+ashore
-      : '🚶 Walk to the water’s edge · <b>Shift/L3</b> sprint · <b>Space/Ⓐ</b> jump · <b>Ctrl/C/R3</b> slide · <b>M-Wheel</b> view'+ashore; } }
+  { const h=$('#fishHint');
+    if(ready && h){ const ashore = _boat ? (_fishOnBoat?' · <b>hold Q/Ⓨ</b> step ashore':' · <b>hold Q/Ⓨ</b> board') : '';
+      const walkTip = !carrying && !_anglerAtSpot && !(_boat && _fishOnBoat);   // the roaming "walk to the water" prompt (idle-gated); the cast/troll/box prompts show at once
+      h.innerHTML = (_boat && _fishOnBoat && !_anglerAtSpot) ? '🚤 Throttle to troll · ease off to cast'+ashore
+        : carrying ? '📦 Box full — haul it to the Bait &amp; Tackle hut to sell'
+        : _anglerAtSpot ? '🎣 HOLD <b>E / Ⓧ</b> TO CAST · reel <b>Space / Ⓐ</b>'+ashore
+        : '🚶 Walk to the water’s edge · <b>Shift/L3</b> sprint · <b>Space/Ⓐ</b> jump · <b>Ctrl/C/R3</b> slide · <b>M-Wheel</b> view'+ashore;
+      h.style.display='block';
+      h.style.opacity = (!walkTip || _fishIdleT>=3) ? '1' : '0';   // walk tip fades in only after 3s of stillness, fades out the instant you move
+    } else if(h){ h.style.display='none'; h.style.opacity='0'; } }
   show('fishPower', _castPhase==='charging'); if(_castPhase==='charging'){ const b=$('#fishPowerBar'); if(b) b.style.width=(_castPower*100).toFixed(0)+'%'; }
   const qt=$('#fishQuotaText'); if(qt) qt.textContent=Math.min(_fishermanCaught,FISH_QUOTA)+'/'+FISH_QUOTA;
   const inCast=_castPhase==='cast'||_castPhase==='bite';
   const fq=$('#fishQuota'); if(fq) fq.classList.toggle('wide',inCast);   // smooth info-wipe: CAUGHT N/10 widens + wipes into the CATCH ME track
-  if(inCast){ const f=$('#fishPreviewFish'); if(f){ f.style.left=(_biteApproach*78).toFixed(0)+'%';
-      const sz=_biteFish?clamp(_biteFish.scale.x,0.5,1.4):0.8; f.style.fontSize=(14+sz*14).toFixed(0)+'px'; } }   // preview shows the biting fish at its current size (sized down a touch to fit the badge)
+  if(inCast){ const f=$('#fishPreviewFish'); if(f){ f.style.left=(_biteApproach*68).toFixed(0)+'%';
+      const sz=_biteFish?clamp(_biteFish.scale.x,0.5,1.4):0.8; f.style.fontSize=(14+sz*14).toFixed(0)+'px'; } }   // fish swims L→R across the widened track; capped at 68% so its nose meets — never overlaps — the hook parked on the right
   show('fishReel', _castPhase==='hooked');
   if(_castPhase==='hooked'){ const tb=$('#fishTensionBar'), pb=$('#fishProgBar'); if(tb)tb.style.width=(_hookTension*100).toFixed(0)+'%'; if(pb)pb.style.width=(_landProgress*100).toFixed(0)+'%'; }
 }
