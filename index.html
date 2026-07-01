@@ -1644,7 +1644,7 @@ let _lastFishDna=0;                     // DNA paid by the fish just landed → 
 let _hookTension=0, _landProgress=0, _idleHookT=0, _fightT=0, _beamPrev=false;
 let _castBtnPrev=false, _ctxPrev=false, _fishPitch=0;   // X=cast (edge-triggered), Y=cancel/context, first-person look pitch
 let _handSwap=0;                                        // cast wind-up: 0 = rod held out on the +X (screen-left) side · 1 = rod MIRRORED across to the −X side with the +X holder hand reaching over to it for the throw
-let _reelHand=0, _reelCrankT=0, _reelBob=0;             // fight rig blend: 0 = cast/rest pose → 1 = fight pose. The +X (screen-left) hand HOLDS the rod throughout; the −X hand is the REELING hand that swings across to the pole only while fighting; _reelCrankT/_reelBob drive its gentle crank-bounce on every reel hold/press
+let _reelHand=0, _reelCrankT=0, _reelBob=0, _fightSide=1;   // fight rig blend: 0 = cast/rest pose → 1 = fight pose. The +X (screen-left) hand HOLDS the rod throughout; the −X hand is the REELING hand that swings across to the pole only while fighting; _reelCrankT/_reelBob drive its crank-bounce. _fightSide = which shoulder the fight lift-over leans over, mirrored to the LAST angle direction (+1 default = the +X shoulder)
 let _angleCD=0, _angleAnimT=0, _angleAnimSide=0, _angleCockSide=0, _anglePull=0, _angleLPrev=false, _angleRPrev=false;   // ANGLE move (Q·LB = his LEFT / E·RB = his right / touch alternates): cooldown, side-sweep timer, raw side, SMOOTHED cock side (−1 the fisherman's left / +1 his right, +z leans the tip left), queued green-bar pull (delivered smoothly, no teleport), + edge trackers
 // on-foot moveset (sprint/jump/crouch-slide) + adjustable third-person camera (zoom + pitch)
 let _fishZoom=12, _fishZoomCam=12, _fishCamPitch=0.55;  // third-person camera distance (d-pad/scroll) + smoothed ground-hug distance + downward tilt (right-stick/RMB)
@@ -7635,7 +7635,7 @@ function disposeFishRig(){ for(const o of _fishRig){ scene.remove(o); disposeObj
   _angler=null; _autoWalk=false; _walkTarget=null; _anglerAtSpot=false; _fishPierDef=null;
   _castPhase='ready'; _bobber=null; _fishLine=null; _biteFish=null; _castPower=0; _hookTension=0; _landProgress=0; _idleHookT=0; _beamPrev=false; _castBtnPrev=false; _ctxPrev=false; _fishPitch=0;
   _throwT=0; _throwFrom=null; _throwTo=null; _landAnimT=0; _ripples.length=0; _wakeDist=0; _wakeZig=0; _reelStart=null; _reelFishStart=null; _thrashT=0; _stepSignPrev=0; _reelFishOffX=0; _reelFishOffZ=0; try{Audio.reelReset();}catch(e){}
-  _handSwap=0; _reelHand=0; _reelCrankT=0; _reelBob=0; _angleCD=0; _angleAnimT=0; _angleAnimSide=0; _angleCockSide=0; _anglePull=0; _angleLPrev=false; _angleRPrev=false; _touchAngleSide=1; _touchFishBPrev=false;   // reset the cast hand-swap, the fight rig + the ANGLE move
+  _handSwap=0; _reelHand=0; _reelCrankT=0; _reelBob=0; _fightSide=1; _angleCD=0; _angleAnimT=0; _angleAnimSide=0; _angleCockSide=0; _anglePull=0; _angleLPrev=false; _angleRPrev=false; _touchAngleSide=1; _touchFishBPrev=false;   // reset the cast hand-swap, the fight rig + the ANGLE move
   _jumpVel=0; _jumpY=0; _jumpPrev=false; _slideT=0; _slideVX=0; _slideVZ=0; _slidePrev=false; _crouchPrev=false; _sprintOn=false; _sprTogPrev=false; _tbPopT=0; _tbStoreT=0; _fishZoom=12; _fishZoomCam=12; _fishCamPitch=0.55; _boardHoldT=0;
   _quotaScene=false; _quotaT=0; _telBeam=null; _phoneShown=false; const ph=document.getElementById('fishPhone'); if(ph) ph.classList.remove('on');
   _boat=null; _boatSpeed=0; _boatGearN=0;
@@ -8248,11 +8248,11 @@ function updateRipples(dt){ for(let i=_ripples.length-1;i>=0;i--){ const r=_ripp
 function rodTipPos(){ const a=_angler; if(!a||!a.userData._rod) return new THREE.Vector3(); a.updateMatrixWorld(true); return a.userData._rod.localToWorld(new THREE.Vector3(0,2.3,0)); }   // butt-pivot rod: the tip is local +Y 2.3 (scale-aware for the taller pro rod)
 // phase-driven rod tilt: slow wind-up back while charging → snap forward on the throw → bent while fighting → up while the catch dangles
 function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) return;
-  // ---- CAST mirror + FIGHT reel-hold. Side convention is by the on-screen view: local +X = the screen-LEFT side (the rod's
-  // resting/holding side, "looks perfect"), local −X = screen-RIGHT. The +X hand (gR) is the CONSTANT rod HOLDER; the −X hand
-  // (gL) is the REELING hand. Cast/charging MIRRORS the rod across to the −X side and the +X holder reaches over to it (shoulder
-  // anchored, only the hand-end travels). Fight lifts the rod up over the +X (screen-left) shoulder — the +X hand keeps its grip
-  // and the −X hand swings ACROSS to the pole to crank (its shoulder anchored too). No arm is dragged to the chest. ----
+  // ---- CAST wind-up + FIGHT reel-hold. Side convention is the on-screen view: local +X = screen-LEFT (the rod's resting/holding
+  // side), local −X = screen-RIGHT. +X hand (gR) HOLDS the rod throughout; −X hand (gL) reels. CAST = a TWO-HANDED cock over the
+  // −X (screen-right) shoulder: the rod mirrors across to −X, BOTH hands grip it (gL on its own side, gR reaches over), and the
+  // tip cocks back by an amount that RIDES the power meter (_castPower) so the charge reads truthfully. FIGHT lifts the rod over a
+  // shoulder whose side MIRRORS the last ANGLE direction (_fightSide) — +X hand keeps its grip, −X hand swings across to crank. ----
   const swapTgt = _castPhase==='charging' ? 1 : 0;
   const swapEase = _castPhase==='charging' ? 0.05 : (_castPhase==='throwing' ? 0.0006 : 0.06);
   _handSwap = lerp(_handSwap, swapTgt, 1-Math.pow(swapEase,dt));
@@ -8263,18 +8263,20 @@ function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) retu
   const rh=_reelHand;
   // smoothed ANGLE cock side (eases back to centre) → the pull switches sides smoothly, no snap
   _angleCockSide = lerp(_angleCockSide, _angleAnimT>0?_angleAnimSide:0, 1-Math.pow(0.015,dt));
+  _fightSide = lerp(_fightSide, _angleAnimSide||1, 1-Math.pow(0.02,dt));   // fight lift-over leans over the shoulder matching the LAST angle direction (default +1 = +X shoulder)
   rod.position.x = 0.24 - hs*0.40;                             // rest/fight held on the +X side · charging MIRRORS it across to the −X side (x owned solely here)
-  rod.position.y = 1.0 + hs*0.24 + rh*0.20;                   // wind-up lifts the butt · fight raises the rod up over the +X shoulder
+  rod.position.y = 1.0 + hs*0.24 + rh*0.20;                   // wind-up lifts the butt · fight raises the rod up over the shoulder
   if(hs>0.005||rh>0.005) rod.position.z = lerp(0.42, 0.34, Math.max(hs,rh));   // pull it in toward the body (walk-bob owns z otherwise)
-  rod.rotation.y = -hs*0.30 + rh*0.14;                        // yaw across for the mirror · slight over-shoulder yaw while fighting
+  rod.rotation.y = -hs*0.30 + rh*0.14*_fightSide;             // yaw across for the mirror · fight over-shoulder yaw mirrors to the last angle side
   // gR (+X) = constant HOLDER; gL (−X) = REELING hand. Both shoulders stay anchored — only the hand-ends travel (via rotation)
   const gL=_angler.userData._gripArms&&_angler.userData._gripArms[0], gR=_angler.userData._gripArms&&_angler.userData._gripArms[1];
   const crank = Math.sin(_reelCrankT)*0.16*_reelBob*rh;        // gentle crank-bounce on the reeling hand's REACH angle only (shoulder fixed)
   if(gR){ gR.position.x = 0.22 - hs*0.12; gR.position.y = 1.15 + hs*0.16 + rh*0.16; gR.rotation.z = -0.06 + hs*1.05 + rh*0.08; }   // +X holder: shoulder stays on the +X side, reaches ACROSS to the mirrored rod on the wind-up, rides the rod up while fighting
-  if(gL && rh>0.01){ gL.position.set(-0.25, lerp(1.34,1.30,rh), lerp(0.02,0.12,rh)); gL.rotation.x = lerp(0.04,-1.05,rh)+crank; gL.rotation.z = lerp(-0.2,0.85,rh); }   // −X reeling hand: shoulder ANCHORED at −0.25, swings the forearm across to the pole + bounces the hand end on every crank
+  if(gL){ if(hs>0.005){ gL.position.set(-0.25, lerp(1.34,1.24,hs), lerp(0.02,0.16,hs)); gL.rotation.x = lerp(0.04,-1.15,hs); gL.rotation.z = lerp(-0.2,-0.4,hs); }   // CAST: −X hand comes UP onto the mirrored rod (both hands grip) on its own side, shoulder anchored
+    else if(rh>0.01){ gL.position.set(-0.25, lerp(1.34,1.30,rh), lerp(0.02,0.12,rh)); gL.rotation.x = lerp(0.04,-1.05,rh)+crank; gL.rotation.z = lerp(-0.2,0.85,rh); } }   // FIGHT: −X reeling hand swings across to the pole (shoulder anchored) + bounces the hand end on every crank
   // butt-pivot angles: negative = tip up & back over the shoulder, positive = tip forward/down over the water
   let tgt=-0.5, ret=0.04;                                       // rest: rod up & back over the shoulder
-  if(_castPhase==='charging'){ tgt=-1.2; ret=0.4; }            // wind further back slowly (the meter is the easy part)
+  if(_castPhase==='charging'){ tgt=-0.5 - _castPower*1.2; ret=0.005; }   // COCKBACK rides the power meter — the rod winds further back the fuller it gets (bigger 'wrist' cock at full power) and rides back down as the meter falls, so the charge reads truthfully
   else if(_castPhase==='throwing'){ tgt=1.35; ret=0.0008; }    // whip forward fast so the bobber slings off the tip in one motion
   else if(_castPhase==='cast'||_castPhase==='bite'){ tgt=0.55; ret=0.06; }   // hold the line out over the water, tip up
   else if(_castPhase==='hooked'){ tgt=-0.2-_hookTension*0.5+Math.sin(performance.now()*0.02)*0.05; ret=0.05; }   // pulls up/back harder as the fish loads the rod
@@ -8289,8 +8291,8 @@ function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) retu
     _angler.rotation.x = lerp(_angler.rotation.x, leanX, 1-Math.pow(0.03,dt));
     _angler.rotation.z = lerp(_angler.rotation.z, swayZ, 1-Math.pow(0.03,dt));
   }
-  if(fighting){ let z = ROD_TIP_ROLL + Math.sin(now*0.006)*0.14 + (_thrashT>0?Math.sin(now*0.04)*_thrashT*0.9:0);
-    z += -_angleCockSide*0.7;                                                                 // cock the tip to the side you ANGLED — Q/LB to the fisherman's LEFT, E/RB to his right (+z leans left; smoothed switch, ~0 when idle)
+  if(fighting){ let z = -_fightSide*0.32 + Math.sin(now*0.006)*0.14 + (_thrashT>0?Math.sin(now*0.04)*_thrashT*0.9:0);   // the fight lean MIRRORS to the last angle direction (default +1 = the +X-shoulder lean, = the old ROD_TIP_ROLL look)
+    z += -_angleCockSide*0.7;                                                                 // + the transient cock toward the side you just ANGLED (stacks with the held lean, eases back to it)
     rod.rotation.z = lerp(rod.rotation.z, z, 1-Math.pow(0.03,dt)); }   // pole whips left/right with the fight, around its rightward tip roll
   else if(_castPhase==='charging'){ rod.rotation.z = lerp(rod.rotation.z, ROD_TIP_ROLL + hs*0.5, 1-Math.pow(0.1,dt)); }   // lean the tip over toward the MIRRORED (−X) side as it winds up
   else if(_castPhase!=='ready') rod.rotation.z = lerp(rod.rotation.z, ROD_TIP_ROLL, 1-Math.pow(0.05,dt));   // hold the tip rolled right through cast/throw/land (walk-bob owns it in 'ready' on foot)
