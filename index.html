@@ -1026,6 +1026,9 @@ const Audio = (()=> {
     crash(k){ const m=clamp(k||1,0.3,1.5); tone(92,0.22,'square',0.18*m,40); tone(150,0.14,'triangle',0.12*m,60,0.01); noise(0.16,0.18*m,500); noise(0.1,0.12*m,2200); },   // vehicle-crash impact — reused for the tackle-box slam
     jump(){ tone(300,0.22,'sine',0.16,780); tone(620,0.16,'triangle',0.07,1080,0.03); noise(0.06,0.05,2200); },   // lofty — an airy upward glide, light landing sparkle
     arrive(){ const seq=[523,659,784,1046]; seq.forEach((f,i)=>{ tone(f,0.32,'sine',0.14,null,i*0.075); tone(f*2,0.16,'sine',0.035,null,i*0.075+0.02); }); },   // warm rising C-major arpeggio + octave sparkle — a pleasant "you've reached the spot" chime when the cast waypoint clears
+    // "on the hook — set it NOW!" alert when the catch-me fish reaches the hook: the TOP of the arrive() arpeggio (G→C rising fifth) in the exact same warm
+    // sine + octave-sparkle voice and 0.075s note spacing as the waypoint chime, doubled into a quick ping-ping. It's the CALL; setting the hook answers it with the full arrive() RESPONSE.
+    bitePing(){ const call=[784,1046]; for(let r=0;r<2;r++){ const d=r*0.15; call.forEach((f,i)=>{ tone(f,0.20,'sine',0.15,null,d+i*0.075); tone(f*2,0.10,'sine',0.04,null,d+i*0.075+0.02); }); } },
     duck(){ tone(190,0.07,'triangle',0.15,95); noise(0.05,0.09,320); },   // quick duck — short, snappy, low
     slide(){ slideSfx(); }   // fast slide — self-interrupting (see slideSfx above), so spamming crouch replays the crisp quick version instead of stacking
   };
@@ -1620,6 +1623,7 @@ let _bobber=null, _fishLine=null, _biteFish=null, _biteApproach=0, _biteWaitT=0,
 let _throwT=0, _throwFrom=null, _throwTo=null, _landAnimT=0, _ripples=[], _wakeDist=0, _wakeZig=0;   // cast-throw arc, fish-on-pole landing, water-ring ripples, boat-wake distance accumulator + zig-zag side toggle
 let _reelStart=null, _reelFishStart=null, _thrashT=0, _stepSignPrev=0;   // reel-in lead anchor, fish's waiting spot at hook (real depth+distance), fish-thrash impulse timer, footstep-rumble sign tracker
 let _reelFishOffX=0, _reelFishOffZ=0;   // fish's real offset from the bobber at hook-set — decays to 0 instead of snapping the fish onto the bobber
+let _lastFishDna=0;                     // DNA paid by the fish just landed → the landing toast reads it (fishermanLandFish nulls _biteFish before the toast runs)
 let _hookTension=0, _landProgress=0, _idleHookT=0, _fightT=0, _beamPrev=false;
 let _castBtnPrev=false, _ctxPrev=false, _fishPitch=0;   // X=cast (edge-triggered), Y=cancel/context, first-person look pitch
 // on-foot moveset (sprint/jump/crouch-slide) + adjustable third-person camera (zoom + pitch)
@@ -7715,7 +7719,9 @@ function updateTackleBox(dt, carrying){
 function fishValue(sp,size){ return Math.round((6+sp*4)*(0.6+size)); }   // bass > minnow > koi, scaled by size
 function fishermanLandFish(){ _fishermanCaught++; _totalFishCaught++;
   const f=_biteFish, sp=f?(f.userData.species||0):0, size=f?clamp(f.scale.x,0.4,3.2):0.7, rough=f?!!f.userData.rough:false, shiner=_lureTier===3, prize=rough||shiner;
-  const val=shiner?1000:(rough?(PRIZE_DNA[_lureTier]||1000):fishValue(sp,size));   // shiner always pays a flat 1000 prize (overrides even a trophy's normal payout); regular prize fish pay by lure tier
+  const shinerSmall = shiner && (f?(f.userData.fightScale||size):size) < 0.7;      // the shiner hooks anything → reward the rarer SMALL catch (base size < 0.7 ≈ a quarter of fish) with a 2k bonus; the bigger majority pays 1k
+  const val=shiner?(shinerSmall?2000:1000):(rough?(PRIZE_DNA[_lureTier]||1000):fishValue(sp,size));   // shiner: 2k for a small fish, 1k for the bigger majority (overrides even a trophy's normal payout); other prize fish pay by lure tier
+  _lastFishDna=val;
   _creel.push({species:sp,size:+size.toFixed(2),dna:val,rough:prize}); _tbStoreT=0.9;   // catch stored → tackle box shakes + grows beside the angler, then shrinks away
   if(f){   // replenish the pond so it never thins out — mirrors the NPC anglers' edge-spawn (updateFishes)
     let spawnLake=null; for(const l of lakes){ const dl=Math.hypot(l.x-f.position.x, l.z-f.position.z); if(dl<l.r*1.1 && (!spawnLake||dl<Math.hypot(spawnLake.x-f.position.x,spawnLake.z-f.position.z))) spawnLake=l; }
@@ -8231,7 +8237,7 @@ function updateCast(dt,inp){
       _biteApproach=clamp(1-d/(_biteFish.userData._biteStart||1),0,1);
       if(_bobber&&_bobber.userData.hook) _bobber.userData.hook.rotation.y=Math.atan2(fxd,fzd);   // hook cone angles toward the incoming fish
       const tp=_biteFish.userData.tailPivot; if(tp){ _biteFish.userData.tailPhase+=dt*10; tp.rotation.y=Math.sin(_biteFish.userData.tailPhase)*0.5; }
-      if(d<=0.7){ _castPhase='bite'; _biteWindowT=1.5; if(_bobber) spawnWaterRing(_bobber.position.x,_bobber.position.z); try{ vibrate(0.5*settings.shake,0.35*settings.shake,140); }catch(e){} }   // the take dimples the water — rumble replaces the old BITE! text prompt
+      if(d<=0.7){ _castPhase='bite'; _biteWindowT=1.5; if(_bobber) spawnWaterRing(_bobber.position.x,_bobber.position.z); try{ vibrate(0.5*settings.shake,0.35*settings.shake,140); }catch(e){} try{ Audio.sfx.bitePing(); }catch(e){} }   // fish reaches the hook: dimple the water + a rising G→C ping-ping alert (the CALL that the hook-set arrive() chime answers) + rumble replaces the old BITE! text
     } else if(_biteWaitT>5){ endCatch('No bites… reel in and recast'); }
     return;
   }
@@ -8302,7 +8308,7 @@ function updateCast(dt,inp){
       const tp=_biteFish.userData.tailPivot; if(tp){ _biteFish.userData.tailPhase+=dt*(prize?26:18); tp.rotation.y=Math.sin(_biteFish.userData.tailPhase)*(prize?1.1:0.85); } }
     if(_landAnimT>=1.7){ fishermanLandFish();
       if(_biteFish){ const i=_fishes.indexOf(_biteFish); if(i>=0)_fishes.splice(i,1); scene.remove(_biteFish); disposeObj(_biteFish); _biteFish=null; }
-      endCatch(prize?('🏆 PRIZE catch! +'+_dna(_lureTier===3?1000:(PRIZE_DNA[_lureTier]||1000))+' 🧬 · box '+_fishermanCaught+'/10'):('Landed one! Tackle box '+_fishermanCaught+'/10'),prize?'var(--neon2)':'var(--neon)'); }
+      endCatch(prize?('🏆 PRIZE catch! +'+_dna(_lastFishDna)+' 🧬 · box '+_fishermanCaught+'/10'):('Landed one! Tackle box '+_fishermanCaught+'/10'),prize?'var(--neon2)':'var(--neon)'); }   // shows the exact payout fishermanLandFish just banked (shiner 2k small / 1k big, or a trophy's tier value)
     return;
   }
 }
