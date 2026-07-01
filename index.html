@@ -166,11 +166,16 @@
   #fishPower{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);width:280px;height:20px;background:rgba(0,0,0,.55);border:1.5px solid rgba(255,255,255,.5);border-radius:10px;display:none;overflow:hidden;text-align:center}
   #fishPowerBar{position:absolute;left:0;top:0;height:100%;width:0%;background:linear-gradient(90deg,#7cffb2,#ffcf33,#ff5a5e)}
   #fishPower .fishlbl{position:relative;line-height:20px;color:#fff;text-shadow:0 1px 2px #000}
-  #fishPreview{position:absolute;left:50%;top:86px;transform:translateX(-50%);width:250px;padding:8px 10px 10px;background:rgba(8,12,20,.72);border:1.5px solid var(--neon2);border-radius:12px;display:none;text-align:center;box-shadow:0 0 20px rgba(72,224,255,.4)}
+  #fishQuota{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:170px;min-height:64px;padding:10px 16px;text-align:center;
+    pointer-events:auto;overflow:hidden;transition:width .4s cubic-bezier(.4,0,.2,1)}
+  #fishQuota.wide{width:270px}
+  #fishQuotaDefault,#fishQuotaCatch{transition:opacity .3s ease,clip-path .4s cubic-bezier(.4,0,.2,1)}
+  #fishQuotaCatch{position:absolute;left:0;right:0;top:10px;padding:0 16px;opacity:0;clip-path:inset(0 0 0 100%)}
+  #fishQuota.wide #fishQuotaDefault{opacity:0;clip-path:inset(0 100% 0 0)}
+  #fishQuota.wide #fishQuotaCatch{opacity:1;clip-path:inset(0 0 0 0)}
   #fishPreviewTrack{position:relative;height:36px;margin-top:6px}
   #fishPreviewFish{position:absolute;left:0;top:2px;font-size:28px;transition:left .12s linear;transform:scaleX(-1)}
   #fishPreviewHook{position:absolute;right:6px;top:6px;font-size:22px;transform:scaleX(-1)}
-  #fishBite{margin-top:4px;font-size:12px;font-weight:700;letter-spacing:1px;color:var(--warn);display:none;animation:fishBlink .5s steps(1) infinite}
   @keyframes fishBlink{50%{opacity:.35}}
   #fishReel{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);width:320px;display:none;color:#fff}
   .fishbar{margin:5px 0}
@@ -438,14 +443,19 @@
   <div id="fbiMsg">🚀 FBI COUNTER-STRIKE: down the saucer with rocket hits!</div>
 </div>
 
-<!-- FISHERMAN: casting power meter, catch-me preview box, reeling tension/progress -->
+<!-- FISHERMAN: casting power meter, top-center quota badge (wipes into the catch-me track while a fish is on), reeling tension/progress -->
 <div id="fishHud">
   <div id="fishHint">🎣 HOLD <b>SPACE / ✕</b> TO CAST</div>
   <div id="fishPower"><div id="fishPowerBar"></div><span class="fishlbl">CAST POWER</span></div>
-  <div id="fishPreview">
-    <span class="fishlbl">CATCH ME</span>
-    <div id="fishPreviewTrack"><span id="fishPreviewFish">🐟</span><span id="fishPreviewHook">🪝</span></div>
-    <div id="fishBite">BITE! TAP <b>E / Ⓧ</b> TO HOOK</div>
+  <div id="fishQuota" class="stat panel">
+    <div id="fishQuotaDefault">
+      <span class="sub">CAUGHT</span><span class="big" id="fishQuotaText" style="font-size:20px">0/10</span>
+      <div class="tapPause">TAP TO PAUSE</div>
+    </div>
+    <div id="fishQuotaCatch">
+      <span class="fishlbl">CATCH ME</span>
+      <div id="fishPreviewTrack"><span id="fishPreviewFish">🐟</span><span id="fishPreviewHook">🪝</span></div>
+    </div>
   </div>
   <div id="fishReel">
     <div class="fishbar"><span class="fishlbl">TENSION</span><div class="fishbarwrap"><div id="fishTensionBar"></div></div></div>
@@ -659,6 +669,7 @@
     <div id="fishShopLures" class="biomeChips" style="grid-template-columns:repeat(3,1fr);gap:9px"></div>
     <div style="font-size:12px;opacity:.7;margin:12px 0 4px">BOAT MATERIALS — recolour the hull + more diesel power (top speed &amp; rev)</div>
     <div id="fishShopBoats" class="biomeChips" style="grid-template-columns:repeat(4,1fr);gap:9px"></div>
+    <div id="fishShopNextWrap" class="row" style="display:none"><button class="btn" id="fishShopNext">🎣 MOVE TO NEW WATERS</button></div>
     <div class="row"><button class="btn alt" id="fishShopClose">LEAVE SHOP</button></div>
   </div>
 </div>
@@ -815,6 +826,24 @@ const Audio = (()=> {
     const g=ctx.createGain(); g.gain.value=vol;
     src.connect(f); f.connect(g); g.connect(sfxGain); src.start(t);
   }
+  // fast crouch-slide whoosh — built from raw nodes (not the shared tone/noise fire-and-forget helpers) so a rapid re-press can cut the previous
+  // instance short and restart clean, instead of two overlapping whooshes stacking into mush
+  let _slideOsc=null, _slideNoiseSrc=null;
+  function slideSfx(){
+    if(!ctx) return;
+    if(_slideOsc){ try{ _slideOsc.stop(); }catch(e){} _slideOsc=null; }
+    if(_slideNoiseSrc){ try{ _slideNoiseSrc.stop(); }catch(e){} _slideNoiseSrc=null; }
+    const t=ctx.currentTime, dur=0.18;
+    const o=ctx.createOscillator(); o.type='sawtooth'; o.frequency.setValueAtTime(560,t); o.frequency.exponentialRampToValueAtTime(150,t+dur);
+    const g=ctx.createGain(); g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.16,t+0.008); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    o.connect(g); g.connect(sfxGain); o.start(t); o.stop(t+dur+0.02); _slideOsc=o;
+    const n=Math.floor(ctx.sampleRate*dur); const buf=ctx.createBuffer(1,n,ctx.sampleRate);
+    const d=buf.getChannelData(0); for(let i=0;i<n;i++) d[i]=(Math.random()*2-1)*(1-i/n);
+    const src=ctx.createBufferSource(); src.buffer=buf;
+    const f=ctx.createBiquadFilter(); f.type='highpass'; f.frequency.value=900;
+    const ng=ctx.createGain(); ng.gain.setValueAtTime(0.0001,t); ng.gain.exponentialRampToValueAtTime(0.14,t+0.01); ng.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    src.connect(f); f.connect(ng); ng.connect(sfxGain); src.start(t); src.stop(t+dur+0.02); _slideNoiseSrc=src;
+  }
   // beam loop control
   let beamMode='slow';
   function beamOn(on, mode='slow'){
@@ -951,7 +980,10 @@ const Audio = (()=> {
     siren(){ for(let i=0;i<3;i++){ tone(740,0.18,'sawtooth',0.10,1180,i*0.36); tone(1180,0.18,'sawtooth',0.09,740,i*0.36+0.18);} },
     bonus(){ [784,988,1318,1568].forEach((f,i)=>tone(f,0.18,'triangle',0.16,null,i*0.06)); noise(0.2,0.1,2600); },
     splash(k){ const m=clamp(k||1,0.4,1.6); noise(0.34,0.20*m,820); noise(0.16,0.14*m,2600); tone(440,0.13,'sine',0.07*m,170); },   // a fish breaks the surface on a finished reel
-    crash(k){ const m=clamp(k||1,0.3,1.5); tone(92,0.22,'square',0.18*m,40); tone(150,0.14,'triangle',0.12*m,60,0.01); noise(0.16,0.18*m,500); noise(0.1,0.12*m,2200); }   // vehicle-crash impact — reused for the tackle-box slam
+    crash(k){ const m=clamp(k||1,0.3,1.5); tone(92,0.22,'square',0.18*m,40); tone(150,0.14,'triangle',0.12*m,60,0.01); noise(0.16,0.18*m,500); noise(0.1,0.12*m,2200); },   // vehicle-crash impact — reused for the tackle-box slam
+    jump(){ tone(300,0.22,'sine',0.16,780); tone(620,0.16,'triangle',0.07,1080,0.03); noise(0.06,0.05,2200); },   // lofty — an airy upward glide, light landing sparkle
+    duck(){ tone(190,0.07,'triangle',0.15,95); noise(0.05,0.09,320); },   // quick duck — short, snappy, low
+    slide(){ slideSfx(); }   // fast slide — self-interrupting (see slideSfx above), so spamming crouch replays the crisp quick version instead of stacking
   };
   // reel clicker: a clean tonal tick that ramps up while you crank and freewheels down like a bicycle when you let off
   let _reelSpin=0, _reelPhase=0;
@@ -1535,12 +1567,14 @@ let _castPower=0, _castDir=1;           // power meter ping-pongs while the cast
 let _bobber=null, _fishLine=null, _biteFish=null, _biteApproach=0, _biteWaitT=0, _biteWindowT=0;
 let _throwT=0, _throwFrom=null, _throwTo=null, _landAnimT=0, _ripples=[];   // cast-throw arc, fish-on-pole landing, water-ring ripples
 let _reelStart=null, _thrashT=0, _stepSignPrev=0;   // reel-in lead anchor, fish-thrash impulse timer, footstep-rumble sign tracker
+let _reelFishOffX=0, _reelFishOffZ=0;   // fish's real offset from the bobber at hook-set — decays to 0 instead of snapping the fish onto the bobber
 let _hookTension=0, _landProgress=0, _idleHookT=0, _fightT=0, _beamPrev=false;
 let _castBtnPrev=false, _ctxPrev=false, _fishPitch=0;   // X=cast (edge-triggered), Y=cancel/context, first-person look pitch
 // on-foot moveset (sprint/jump/crouch-slide) + adjustable third-person camera (zoom + pitch)
 let _fishZoom=12, _fishZoomCam=12, _fishCamPitch=0.55;  // third-person camera distance (d-pad/scroll) + smoothed ground-hug distance + downward tilt (right-stick/RMB)
 let _jumpVel=0, _jumpY=0, _jumpPrev=false;              // jump physics (vertical hop above the ground)
 let _slideT=0, _slideVX=0, _slideVZ=0, _slidePrev=false;// crouch-slide dash (committed burst, decays out)
+let _crouchPrev=false;                                   // edge-tracks the stationary crouch (for the one-shot "duck" sfx)
 let _sprintOn=false, _sprTogPrev=false;                 // L3 toggles sustained sprint
 let _tbPopT=0, _tbStoreT=0;                               // tackle box pop-in (0 hidden → 1 full beside the angler) + post-catch shake timer
 let _lureTier=0;                        // 0 bare hook · 1 nightcrawler · 2 frog · 3 shiner (shop sets this in pass 6). Start bare — buy a lure to land the big ones
@@ -1555,6 +1589,7 @@ let _creel=[];                          // {species,size,dna} for each fish land
 let _boxesSold=0;                       // tackle boxes sold this biome — cap 5 to push exploration; boxes 2-5 pay +20%
 let _quotaScene=false, _quotaT=0, _telBeam=null, _phoneShown=false;
 const FISH_QUOTA=10;
+const HUT_IN=7.5;   // shared inland offset for the Bait & Tackle hut — further from the water's edge and roads on every biome (lake/river AND ISLES)
 // shop gear + economy (pass 6). Rods cast farther; lures set the tier (break-off + how fast fish bite). DNA is shared with the saucer shop.
 const ROD_CAT=[ {id:'basic',name:'Old Rod',price:0,range:16}, {id:'trolling',name:'Trolling Rig 🚤',price:1200,range:18}, {id:'ugly',name:'Ugly-Rod',price:3000,range:23}, {id:'pro',name:'Pro-Reel',price:8500,range:27} ];
 const LURE_CAT=[ {id:'nightcrawler',name:'Nightcrawler',price:150,pack:5,tier:1}, {id:'frog',name:'Frog',price:500,pack:4,tier:2}, {id:'shiner',name:'Shiner ✦',price:6500,pack:1,tier:3,once:true} ];
@@ -1770,19 +1805,16 @@ function buildTarget(kind, biome, forceMale){
     cyl(female?0.2:0.22,0.3,0.7,shirt,0.85);      // torso
     box(female?0.34:0.42,0.18,0.32,shirt,1.12);   // shoulders (women a touch narrower)
     if(female){ const skirt=new THREE.Mesh(new THREE.ConeGeometry(0.42,0.6,16),mat(shirt)); skirt.position.y=0.52; skirt.castShadow=true; body.add(skirt); }  // flared skirt over the hips
-    // arms
+    // arms — 50/50 angled-outward or straight-down (women get a 3rd option: the original inward-leaning rest pose), rolled once so both arms share the pose
+    const armRoll=Math.random();
+    const armCoef = female ? (armRoll<0.334?-0.18:armRoll<0.667?0.5:0) : (armRoll<0.5?0.5:0);   // -0.18=into the body (original) · 0.5=angled outward · 0=straight down
     const _mkArm=(side)=>{ const piv=new THREE.Group(); piv.position.set(0.24*side,1.12,0); body.add(piv);
       const a=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,0.55,10),mat(sk)); a.position.y=-0.26; a.castShadow=true; piv.add(a);
-      piv.rotation.z=-0.18*side; piv.name=side<0?'armL':'armR'; return piv; };
+      piv.rotation.z=armCoef*side; piv.name=side<0?'armL':'armR'; return piv; };
     _mkArm(-1); _mkArm(1);
     {const head=new THREE.Mesh(new THREE.SphereGeometry(0.27,32,24),mat(sk,{flat:false})); head.position.y=1.42; head.castShadow=true; body.add(head);}                           // head — smooth (alien-style, 0 visible facets)
     cyl(0.05,0.05,0.14,sk,1.18);                  // neck
-    // alien-style 3D eyes (the sprite faces are eyeless mouths): small black ovals + a faux-shine glint, human-small, on the forward (+z) face
-    const _eyeMat=new THREE.MeshStandardMaterial({color:0x05060a,emissive:0x0a0e16,emissiveIntensity:0.2,roughness:0.25,metalness:0.35});
-    [-0.1,0.1].forEach(ex=>{
-      const eye=new THREE.Mesh(new THREE.SphereGeometry(0.06,16,16),_eyeMat); eye.position.set(ex,1.5,0.205); eye.scale.set(0.85,1.2,0.55); body.add(eye);   // smooth eyes (match the aliens)
-      const glint=new THREE.Mesh(new THREE.SphereGeometry(0.016,6,6),new THREE.MeshBasicMaterial({color:0xffffff})); glint.position.set(ex-0.018,1.54,0.255); glint.userData.noEm=true; body.add(glint);
-    });
+    // no eyes on regular pedestrians — only fishermen (buildFishingPedestrian / buildPlayerAngler) get the black 3D-dash eyes
     if(burka){   // PYRAMIDS robe + hijab framing the face; women add a niqab veil over the lower face to mark them as women (no hair shown)
       const robeCol = female ? pick(['#1b1b24','#241f2e','#2a2438','#1d2230']) : pick(['#cdbd8e','#c2b078','#b7a86f','#8f8466','#a99a6c']);
       const headCol = female ? robeCol : pick(['#e6dab0','#d8c89a','#cdbd8e']);
@@ -1803,17 +1835,14 @@ function buildTarget(kind, biome, forceMale){
     if(kind==='villager' && !female){ const cap=new THREE.Mesh(new THREE.SphereGeometry(0.3,18,14,0,TAU,0,1.2),mat('#6a4a2a',{flat:false})); cap.position.y=1.49; cap.castShadow=true; body.add(cap); }   // a cap hugging the dome (men only — village women go bare-headed with hair)
     if(kind==='islander' && !female){ box(0.4,0.18,0.44,'#3f8f6a',1.66); }
     if(kind==='townie' && !female){ box(0.44,0.1,0.4,pick(['#c0392b','#2980b9']),1.69); }
-    if(female && !burka){   // fancier feminine hair from smooth primitives: a full soft crown + a layered flowing fall + curved face-framing locks + a style flourish (bun / ponytail / down)
-      const hairCol=pick(['#2a1a10','#3d2413','#0f0f12','#5a3a1e','#caa45a','#7a4a24','#1c1410','#8a5a2a','#b06a2e']);
+    if(female && !burka){   // ONE longhair style, no random variants: a full soft crown + a layered flowing fall + curved face-framing locks, all overlapping to close any seams
+      const hairCol=pick(['#0f0f12','#9c3b26','#5a3a1e','#caa45a']);                        // black · red · brown · blonde
       const hmat={flat:false, r:0.5, m:0.06};                                              // a soft sheen so hair reads as hair, not skin
       const HAIR=(geo,y,x=0,z=0)=>{ const m=new THREE.Mesh(geo,mat(hairCol,hmat)); m.position.set(x,y,z); m.castShadow=true; body.add(m); return m; };
-      HAIR(new THREE.SphereGeometry(0.3,22,18,0,TAU,0,1.4), 1.45);                          // full soft crown hugging the dome, clear of the eyes
-      const fall=HAIR(new THREE.SphereGeometry(0.22,18,16), 1.06, 0, -0.15); fall.scale.set(1.02,1.95,0.72);   // layered back fall flowing to the shoulders
-      HAIR(new THREE.SphereGeometry(0.17,14,12), 0.82, 0, -0.17).scale.set(1.05,1.25,0.75);  // softly rounded hair ends
-      [-1,1].forEach(s=>{ const lock=HAIR(new THREE.CylinderGeometry(0.055,0.03,0.44,10), 1.24, s*0.24, 0.05); lock.rotation.set(0.16,0,s*0.14); });   // curved locks framing the cheeks
-      const style=Math.random();
-      if(style<0.34){ HAIR(new THREE.SphereGeometry(0.13,16,14), 1.66, 0, -0.03); }                                                     // top bun
-      else if(style<0.62){ const pt=HAIR(new THREE.CylinderGeometry(0.085,0.045,0.56,12), 1.16, 0, -0.26); pt.rotation.x=0.34; HAIR(new THREE.SphereGeometry(0.05,10,8),0.98,0,-0.42); }   // ponytail trailing back
+      HAIR(new THREE.SphereGeometry(0.32,22,18,0,TAU,0,1.45), 1.45);                        // full soft crown hugging the dome, clear of the eyes, over the ears
+      const fall=HAIR(new THREE.SphereGeometry(0.24,18,16), 1.02, 0, -0.14); fall.scale.set(1.05,2.1,0.76);   // layered back fall flowing down the back — overlaps the crown above
+      HAIR(new THREE.SphereGeometry(0.19,14,12), 0.68, 0, -0.16).scale.set(1.05,1.55,0.78);  // softly rounded hair ends reaching further down the back — overlaps the fall above
+      [-1,1].forEach(s=>{ const lock=HAIR(new THREE.CylinderGeometry(0.065,0.035,0.5,10), 1.22, s*0.25, 0.06); lock.rotation.set(0.16,0,s*0.14); });   // curved locks hugging the ears, overlapping the crown
     }
     size=1.0; points=12; faceY=1.7; faceScale=1.0;
   } else {
@@ -2325,6 +2354,8 @@ function buildFishingPedestrian(x,y,z,outX,outZ){
   box(0.42,0.18,0.34,shirt,1.12);                                          // shoulders
   sph(0.27,sk,1.42);                                                       // head
   cyl(0.05,0.05,0.14,sk,1.18);                                             // neck
+  { const eyeMat=new THREE.MeshStandardMaterial({color:0x050505,emissive:0x0a0a0a,emissiveIntensity:0.15,roughness:0.3,metalness:0.3});   // fishermen get black 3D-dash eyes (regular pedestrians go eyeless)
+    [-0.1,0.1].forEach(ex=>{ const dash=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.028,0.02),eyeMat); dash.position.set(ex,1.5,0.205); dash.userData.noEm=true; bodyGroup.add(dash); }); }
   const hat=new THREE.Mesh(new THREE.ConeGeometry(0.36,0.22,16),mat('#caa05a')); hat.position.y=1.71; bodyGroup.add(hat);   // bigger straw hat, raised to clear the round head
   // arms reaching forward/down, hands together as if gripping a rod
   const lal=cyl(0.07,0.07,0.5,sk,1.0,-0.16,0.22); lal.rotation.x=-1.0; lal.rotation.z=0.12;
@@ -3924,33 +3955,33 @@ function loadGame(){ try{ const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'nu
  *  DNA SHOP — cosmetics catalogue + apply (saucer hull reskins, alien
  *  skins, solo cockpit). Prices in DNA points (= banked in-game score).
  * ------------------------------------------------------------------ */
-const COSMETICS=[
-  {id:'alien_grey',     type:'alien',  name:'Grey Alien',    price:2000,  swatch:'#a8b0b8'},
-  {id:'alien_purple',   type:'alien',  name:'Purple Alien',  price:2500,  swatch:'#9a5fd9'},
-  {id:'saucer_bronze',  type:'saucer', name:'Bronze Hull',   price:4000,  swatch:'#cd7f32'},
-  {id:'saucer_silver',  type:'saucer', name:'Silver Hull',   price:7000,  swatch:'#d8dde3'},
-  {id:'saucer_gold',    type:'saucer', name:'Gold Hull',     price:12000, swatch:'#ffd54a'},
-  {id:'saucer_platinum',type:'saucer', name:'Platinum Hull', price:20000, swatch:'#e5e4e2'},
-  {id:'saucer_onyx',    type:'saucer', name:'Onyx Hull',     price:30000, swatch:'#2a2d31'},
-  {id:'solo_cockpit',   type:'solo',   name:'Solo Cockpit',  price:50000, swatch:'#8fd95f'},
+const COSMETICS=[   // ×10 DNA costs (matches the earlier Bait & Tackle shop precedent)
+  {id:'alien_grey',     type:'alien',  name:'Grey Alien',    price:20000,  swatch:'#a8b0b8'},
+  {id:'alien_purple',   type:'alien',  name:'Purple Alien',  price:25000,  swatch:'#9a5fd9'},
+  {id:'saucer_bronze',  type:'saucer', name:'Bronze Hull',   price:40000,  swatch:'#cd7f32'},
+  {id:'saucer_silver',  type:'saucer', name:'Silver Hull',   price:70000,  swatch:'#d8dde3'},
+  {id:'saucer_gold',    type:'saucer', name:'Gold Hull',     price:120000, swatch:'#ffd54a'},
+  {id:'saucer_platinum',type:'saucer', name:'Platinum Hull', price:200000, swatch:'#e5e4e2'},
+  {id:'saucer_onyx',    type:'saucer', name:'Onyx Hull',     price:300000, swatch:'#2a2d31'},
+  {id:'solo_cockpit',   type:'solo',   name:'Solo Cockpit',  price:500000, swatch:'#8fd95f'},
 ];
-const SAUCER_SKINS={
-  default:         {top:0x9fb4c8, under:0x47607a, collar:0x6f8499, metal:0.9},
-  saucer_bronze:   {top:0xcd7f32, under:0x7a4a1e, collar:0x9a6428, metal:0.95},
-  saucer_silver:   {top:0xd8dde3, under:0x9aa4ad, collar:0xc0c8d0, metal:0.95},
-  saucer_gold:     {top:0xffd54a, under:0xb8860b, collar:0xe6b800, metal:1.0},
-  saucer_platinum: {top:0xe5e4e2, under:0xb8bcc0, collar:0xd0d4d8, metal:1.0},
-  saucer_onyx:     {top:0x2a2d31, under:0x101113, collar:0x1c1f24, metal:0.85},
+const SAUCER_SKINS={   // metal lowered from ~0.9-1.0 so the base colour reads under the scene's plain hemi+directional lights (no env map → high metalness rendered almost black regardless of hue)
+  default:         {top:0x9fb4c8, under:0x47607a, collar:0x6f8499, metal:0.55},
+  saucer_bronze:   {top:0xcd7f32, under:0x7a4a1e, collar:0x9a6428, metal:0.6},
+  saucer_silver:   {top:0xd8dde3, under:0x9aa4ad, collar:0xc0c8d0, metal:0.7},
+  saucer_gold:     {top:0xffd54a, under:0xb8860b, collar:0xe6b800, metal:0.7},
+  saucer_platinum: {top:0xe5e4e2, under:0xb8bcc0, collar:0xd0d4d8, metal:0.75},
+  saucer_onyx:     {top:0x2a2d31, under:0x101113, collar:0x1c1f24, metal:0.6},
 };
 const ALIEN_SKINS={
   default:      {color:0x8fd95f, emissive:0x1f4a10},
   alien_grey:   {color:0xa8b0b8, emissive:0x2a3038},
   alien_purple: {color:0x9a5fd9, emissive:0x3a1f4a},
 };
-function applySaucerSkin(id){ const s=SAUCER_SKINS[id]||SAUCER_SKINS.default;
-  Saucer.bodyMat.color.setHex(s.top);    Saucer.bodyMat.metalness=s.metal;
-  Saucer.underMat.color.setHex(s.under); Saucer.underMat.metalness=s.metal;
-  Saucer.collarMat.color.setHex(s.collar); Saucer.collarMat.metalness=s.metal;
+function applySaucerSkin(id){ const s=SAUCER_SKINS[id]||SAUCER_SKINS.default;   // the near-black fuselage body (bodyMat/underMat/collarMat) is what carries the hull colour — tint emissive to the skin hue too so the recolour actually reads (metalness alone was too dark to show it without an env map)
+  Saucer.bodyMat.color.setHex(s.top);    Saucer.bodyMat.metalness=s.metal;   Saucer.bodyMat.emissive.setHex(s.top);     Saucer.bodyMat.emissiveIntensity=0.22;
+  Saucer.underMat.color.setHex(s.under); Saucer.underMat.metalness=s.metal; Saucer.underMat.emissive.setHex(s.under);  Saucer.underMat.emissiveIntensity=0.22;
+  Saucer.collarMat.color.setHex(s.collar); Saucer.collarMat.metalness=s.metal; Saucer.collarMat.emissive.setHex(s.collar); Saucer.collarMat.emissiveIntensity=0.22;
 }
 function applyAlienSkin(id){ const s=ALIEN_SKINS[id]||ALIEN_SKINS.default;
   for(const m of Saucer.alienSkinMats){ m.color.setHex(s.color); m.emissive.setHex(s.emissive); }
@@ -4267,7 +4298,7 @@ function genBiome(idx){
   regenTerrain(B);
   // lake fish — spawn now that regenTerrain has populated `lakes` for THIS biome (was stale at the top of genBiome)
   for(const l of lakes){
-    const nFish=Math.max(2,Math.ceil(l.r/16));   // ~50% fewer fish (perf)
+    const nFish=Math.max(5,Math.ceil(l.r/8));   // denser stocking so small lakes never read as sparse
     for(let i=0;i<nFish;i++){
       let fx,fz,ok=false;
       for(let t=0;t<5;t++){ const ang=rand(0,TAU), d=rand(0,l.r*0.7); fx=l.x+Math.cos(ang)*d; fz=l.z+Math.sin(ang)*d; if(!onLand(fx,fz)){ ok=true; break; } }
@@ -4636,6 +4667,7 @@ const Input=(()=>{
     if(keys['KeyV'])o.selectView=true;                       // toggle 1st/3rd person (V, or middle-mouse — see mousedown)
     if(state===ST.FISHING&&keys['KeyQ'])o.board=true;        // Q = board / step off the boat (hold) — was the view key
     if(keys['Space'])o.context=true;                         // cancel cast (Space) — phase-gated in updateCast so it still reels during the fight
+    if(_rmbCancel){ o.context=true; _rmbCancel=false; }       // RMB click also cancels (one-shot — consumed the frame it's read)
     if(keys['ShiftLeft']||keys['ShiftRight']){ o.boost=true; o.sprint=true; }   // Shift = saucer boost / fisherman sprint
     if(keys['ControlLeft']||keys['ControlRight']||keys['KeyC'])o.slide=true;     // Ctrl / C = fisherman crouch-slide
     if(keys['Space'])o.jump=true;                                                // Space = fisherman jump while roaming (atSpot → reel instead)
@@ -4655,6 +4687,10 @@ const Input=(()=>{
       if(b[6]&&b[6].value>0.2)o.boost=true;           // LT
       o.throttle=(b[7]&&b[7].value)?b[7].value:0;     // RT analog → boat throttle (forward)
       o.brake=(b[6]&&b[6].value)?b[6].value:0;        // LT analog → boat brake / slow reverse
+      if(state===ST.FISHING && !_fishOnBoat){          // on foot only (LT/RT are already the boat's throttle/brake while actually aboard/driving)
+        if(b[6]&&b[6].value>0.35)o.cast=true;          // LT also casts / sets the hook
+        if(b[7]&&b[7].value>0.35)o.reel=true;          // RT also reels during the fight
+      }
       if(b[3]&&b[3].pressed)o.alt+=1;                 // Y ascend (saucer)
       if(b[2]&&b[2].pressed)o.alt-=1;                 // X descend (saucer)
       if(b[3]&&b[3].pressed){ o.context=true; o.board=true; }   // Y / Triangle = tap to cancel cast · hold to board / step ashore
@@ -4852,14 +4888,18 @@ function updateCamera(dt,t){
     if(shakeT<=0)shakeMag=0;
   }
 }
-// right-mouse drag orbits the third-person camera
-let _rmb=false,_rmx=0,_rmy=0;
-addEventListener('mousedown',e=>{ if(e.button===2){ _rmb=true; _rmx=e.clientX; _rmy=e.clientY; }});
+// saucer: right-mouse drag orbits the third-person camera. fishing: plain mouse movement always drives the cam (no button needed) — RMB is freed up to cancel the cast
+let _rmb=false,_rmx=0,_rmy=0,_rmbCancel=false;
+function _fishGameplayLive(){ return typeof state!=='undefined' && state===ST.FISHING && !_fishShopOpen && !_phoneShown; }   // true only during actual roam/cast/reel — not shop, phone menu, or pause
+addEventListener('mousedown',e=>{ if(e.button===2){
+  if(_fishGameplayLive()) _rmbCancel=true;   // RMB = cancel cast in fishing gameplay
+  else { _rmb=true; _rmx=e.clientX; _rmy=e.clientY; } }});
 addEventListener('mouseup',e=>{ if(e.button===2) _rmb=false; });
-addEventListener('mousemove',e=>{ if(_rmb){ const ddx=e.clientX-_rmx, ddy=e.clientY-_rmy;
-  if(typeof state!=='undefined' && state===ST.FISHING){ _fishCamYaw-=ddx*0.006; _fishPitch=clamp(_fishPitch-ddy*0.004,-0.7,0.95); _fishCamPitch=clamp(_fishCamPitch-ddy*0.004,-0.15,1.15); }   // fishing: RMB-drag orbits + tilts (1st-person look + 3rd-person cam)
-  else { camYaw-=ddx*0.006; camPitch=clamp(camPitch+ddy*0.005,-0.12,1.15); }
-  _rmx=e.clientX; _rmy=e.clientY; }});
+addEventListener('mousemove',e=>{
+  if(_fishGameplayLive()){ const mx=e.movementX||0, my=e.movementY||0;
+    _fishCamYaw-=mx*0.0035; _fishPitch=clamp(_fishPitch-my*0.0022,-0.7,0.95); _fishCamPitch=clamp(_fishCamPitch-my*0.0022,-0.15,1.15); return; }   // always-on mouselook, no RMB needed
+  if(_rmb){ const ddx=e.clientX-_rmx, ddy=e.clientY-_rmy; camYaw-=ddx*0.006; camPitch=clamp(camPitch+ddy*0.005,-0.12,1.15); _rmx=e.clientX; _rmy=e.clientY; }
+});
 
 function toggleDebug(){ const p=document.getElementById('dbgPanel'); if(!p)return;
   const opening=p.style.display==='none';
@@ -7460,8 +7500,8 @@ function disposeFishRig(){ for(const o of _fishRig){ scene.remove(o); disposeObj
   _baitShop=_fishWaypoint=_tackleBox=null; _fishSpot=null; _fishSpawn=null;
   _angler=null; _autoWalk=false; _walkTarget=null; _anglerAtSpot=false; _fishPierDef=null;
   _castPhase='ready'; _bobber=null; _fishLine=null; _biteFish=null; _castPower=0; _hookTension=0; _landProgress=0; _idleHookT=0; _beamPrev=false; _castBtnPrev=false; _ctxPrev=false; _fishPitch=0;
-  _throwT=0; _throwFrom=null; _throwTo=null; _landAnimT=0; _ripples.length=0; _reelStart=null; _thrashT=0; _stepSignPrev=0; try{Audio.reelReset();}catch(e){}
-  _jumpVel=0; _jumpY=0; _jumpPrev=false; _slideT=0; _slideVX=0; _slideVZ=0; _slidePrev=false; _sprintOn=false; _sprTogPrev=false; _tbPopT=0; _tbStoreT=0; _fishZoom=12; _fishZoomCam=12; _fishCamPitch=0.55; _boardHoldT=0;
+  _throwT=0; _throwFrom=null; _throwTo=null; _landAnimT=0; _ripples.length=0; _reelStart=null; _thrashT=0; _stepSignPrev=0; _reelFishOffX=0; _reelFishOffZ=0; try{Audio.reelReset();}catch(e){}
+  _jumpVel=0; _jumpY=0; _jumpPrev=false; _slideT=0; _slideVX=0; _slideVZ=0; _slidePrev=false; _crouchPrev=false; _sprintOn=false; _sprTogPrev=false; _tbPopT=0; _tbStoreT=0; _fishZoom=12; _fishZoomCam=12; _fishCamPitch=0.55; _boardHoldT=0;
   _quotaScene=false; _quotaT=0; _telBeam=null; _phoneShown=false; const ph=document.getElementById('fishPhone'); if(ph) ph.classList.remove('on');
   _boat=null; _boatSpeed=0; _boatGearN=0;
   _fishIntro=false; _introFish=null; _introBeam=null; _introDoorPos=null;
@@ -7491,8 +7531,11 @@ function buildBaitTackleHut(){
 function buildFishPier(sx,sz,len,ang){
   const g=new THREE.Group(); const deckY=WATER_LEVEL+0.55;
   const deck=new THREE.Mesh(new THREE.BoxGeometry(2.4,0.24,len),mat('#9a7a4a')); deck.position.set(0,deckY,len/2); deck.receiveShadow=true; g.add(deck);
+  const ca=Math.cos(ang), sa=Math.sin(ang);   // local→world (Y-rotation only, matches g.rotation.y=ang below) — used to sample the real bed depth under each post
   for(let z=1; z<len; z+=2.2){ for(const px of [-1.05,1.05]){
-    const post=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,deckY+2.6,8),mat('#6a4a2a')); post.position.set(px,deckY-1.3,z); post.castShadow=true; g.add(post);
+    const wx=sx+px*ca+z*sa, wz=sz-px*sa+z*ca, bedY=heightAt(wx,wz);
+    const postBottom=Math.min(bedY-0.15, deckY-0.6), postH=deckY-postBottom;   // reach the actual lake/ocean bed, however deep it runs here
+    const post=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,postH,8),mat('#6a4a2a')); post.position.set(px,(postBottom+deckY)/2,z); post.castShadow=true; g.add(post);
     const rail=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.1,2.2),mat('#7a5a36')); rail.position.set(px,deckY+0.72,z); g.add(rail);
   }}
   const plat=new THREE.Mesh(new THREE.BoxGeometry(3.6,0.24,3.0),mat('#9a7a4a')); plat.position.set(0,deckY,len+1.0); plat.receiveShadow=true; g.add(plat);
@@ -7551,10 +7594,25 @@ function updateTackleBox(dt, carrying){
 // land a fish: bump the day's tally + grow the box (hook for the pass-4 catch minigame)
 function fishValue(sp,size){ return Math.round((6+sp*4)*(0.6+size)); }   // bass > minnow > koi, scaled by size
 function fishermanLandFish(){ _fishermanCaught++; _totalFishCaught++;
-  const f=_biteFish, sp=f?(f.userData.species||0):0, size=f?clamp(f.scale.x,0.4,3.2):0.7, rough=f?!!f.userData.rough:false, val=rough?(PRIZE_DNA[_lureTier]||1000):fishValue(sp,size);   // a prize fish pays by the lure that landed it (1k/2.5k/5k); regular fish scale with their lure-pumped size
-  _creel.push({species:sp,size:+size.toFixed(2),dna:val,rough}); _tbStoreT=0.9;   // catch stored → tackle box shakes + grows beside the angler, then shrinks away
-  try{ Audio.sfx.crash(rough?1.4:1); }catch(e){}                                   // the catch slams into the box — vehicle-crash impact
-  DBG.log('FISHLAND caught='+_fishermanCaught+' '+_SPECIES_NAME[sp]+(rough?' TROPHY':'')+' size='+size.toFixed(2)+' dna='+val);
+  const f=_biteFish, sp=f?(f.userData.species||0):0, size=f?clamp(f.scale.x,0.4,3.2):0.7, rough=f?!!f.userData.rough:false, shiner=_lureTier===3, prize=rough||shiner;
+  const val=shiner?1000:(rough?(PRIZE_DNA[_lureTier]||1000):fishValue(sp,size));   // shiner always pays a flat 1000 prize (overrides even a trophy's normal payout); regular prize fish pay by lure tier
+  _creel.push({species:sp,size:+size.toFixed(2),dna:val,rough:prize}); _tbStoreT=0.9;   // catch stored → tackle box shakes + grows beside the angler, then shrinks away
+  if(f){   // replenish the pond so it never thins out — mirrors the NPC anglers' edge-spawn (updateFishes)
+    let spawnLake=null; for(const l of lakes){ const dl=Math.hypot(l.x-f.position.x, l.z-f.position.z); if(dl<l.r*1.1 && (!spawnLake||dl<Math.hypot(spawnLake.x-f.position.x,spawnLake.z-f.position.z))) spawnLake=l; }
+    if(!spawnLake && lakes.length>0) spawnLake=lakes[0];
+    for(let s=0;s<2;s++){
+      const ang=rand(0,TAU), er=spawnLake?spawnLake.r*0.85:15;
+      const sx=(spawnLake?spawnLake.x:f.position.x)+Math.cos(ang)*er;
+      const sz=(spawnLake?spawnLake.z:f.position.z)+Math.sin(ang)*er;
+      const nf=buildFish(sx, WATER_LEVEL-rand(0.3,1.5), sz);
+      nf.userData.homeX=spawnLake?spawnLake.x:sx; nf.userData.homeZ=spawnLake?spawnLake.z:sz;
+      nf.userData.catchMeT=rand(25,50); nf.userData.fishermanFish=true;
+      nf.userData._spawnPhase='edgeIn';
+      _fishes.push(nf); scene.add(nf);
+    }
+  }
+  try{ Audio.sfx.crash(prize?1.4:1); }catch(e){}                                   // the catch slams into the box — vehicle-crash impact
+  DBG.log('FISHLAND caught='+_fishermanCaught+' '+_SPECIES_NAME[sp]+(prize?' TROPHY':'')+' size='+size.toFixed(2)+' dna='+val);
   if(_fishermanCaught===FISH_QUOTA && !_quotaScene) startQuotaCutscene(); }
 
 // the on-foot player: a simple angler with wobbling legs and a held rod (casting animates it in pass 4)
@@ -7569,6 +7627,9 @@ function buildPlayerAngler(){
   const shoulders=box(0.46,0.2,0.36,shirt,1.27);                   // shoulders
   const neck=cyl(0.06,0.06,0.16,skin,1.33);                        // neck
   const head=new THREE.Mesh(new THREE.SphereGeometry(0.28,32,24),mat(skin,{flat:false})); head.position.y=1.57; head.castShadow=true; g.add(head);   // smooth round head (alien-style)
+  const eyeMat=new THREE.MeshStandardMaterial({color:0x050505,emissive:0x0a0a0a,emissiveIntensity:0.15,roughness:0.3,metalness:0.3});   // fishermen get black 3D-dash eyes (regular pedestrians go eyeless)
+  const eyeL=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.028,0.02),eyeMat); eyeL.position.set(-0.1,1.65,0.215); eyeL.userData.noEm=true; g.add(eyeL);
+  const eyeR=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.028,0.02),eyeMat); eyeR.position.set(0.1,1.65,0.215); eyeR.userData.noEm=true; g.add(eyeR);
   const hat=new THREE.Mesh(new THREE.ConeGeometry(0.4,0.26,16),mat('#1f6f4a')); hat.position.y=1.85; g.add(hat);   // bigger sun hat, raised so the round head tucks inside
   // grip arms reaching to the rod butt (mirrors the NPC angler) — the hands come together at the rod grip
   const gripL=cyl(0.07,0.07,0.5,skin,1.15,-0.12,0.22); gripL.rotation.x=-1.0; gripL.rotation.z=0.12;   // support hand
@@ -7587,7 +7648,7 @@ function buildPlayerAngler(){
   // arms reaching forward-down from the shoulders to grip the handle (shown only while carrying)
   const mkArm=sx=>{ const arm=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.05,0.78,6),mat(shirt)); arm.geometry.translate(0,-0.39,0); arm.position.set(sx,1.3,0.16); arm.rotation.x=-0.85; arm.castShadow=true; arm.visible=false; g.add(arm); return arm; };
   const armL=mkArm(-0.17), armR=mkArm(0.17);
-  g.userData={legL, legR, walkPhase:0, _rod:rod, _carryBox:carry, _carryBody:body, _carryArms:[armL,armR], _gripArms:[gripL,gripR], _fpHide:[head,hat,neck,torso,shoulders,legL,legR], _rodHome:rod.position.clone()};   // first person = rod-only viewmodel (grip arms handled separately)
+  g.userData={legL, legR, walkPhase:0, _rod:rod, _carryBox:carry, _carryBody:body, _carryArms:[armL,armR], _gripArms:[gripL,gripR], _fpHide:[head,hat,neck,torso,shoulders,legL,legR,eyeL,eyeR], _rodHome:rod.position.clone()};   // first person = rod-only viewmodel (grip arms handled separately)
   g.rotation.order='YXZ';   // yaw first, then local pitch (lean back) + roll (lean side) so the fight pose composes in the angler's facing frame
   return g;
 }
@@ -7617,7 +7678,8 @@ function setupFishingGrounds(){
       let shoreT=null;
       for(let t=3;t<=r*1.5;t+=1){ if(heightAt(lx+ux*t,lz+uz*t)>WATER_LEVEL+0.3){ shoreT=t; break; } }
       if(shoreT==null || nearRoad(lx+ux*shoreT,lz+uz*shoreT,9)) continue;
-      if(nearRoad(lx+ux*(shoreT+5.5),lz+uz*(shoreT+5.5),6)) continue;   // the hut sits 5.5m inland of the shore — keep it off any road too
+      const hx=lx+ux*(shoreT+HUT_IN), hz=lz+uz*(shoreT+HUT_IN);
+      if(heightAt(hx,hz)<=WATER_LEVEL || nearRoad(hx,hz,7)) continue;   // the hut spot itself must be solid, road-free ground — not just the shore point
       sx=lx+ux*shoreT; sz=lz+uz*shoreT; dx=-ux; dz=-uz; found=true;   // dir points back toward the deep centre
     }
   }
@@ -7626,7 +7688,8 @@ function setupFishingGrounds(){
       const x=rand(-WORLD*0.7,WORLD*0.7), z=rand(-WORLD*0.7,WORLD*0.7), h=heightAt(x,z);
       if(h<=WATER_LEVEL+0.3 || h>WATER_LEVEL+3 || nearRoad(x,z,9)) continue;
       const a=rand(0,TAU), ux=Math.cos(a), uz=Math.sin(a);
-      if(nearRoad(x-ux*5.5,z-uz*5.5,6)) continue;   // hut sits 5.5m inland — keep it off any road
+      const hx=x-ux*HUT_IN, hz=z-uz*HUT_IN;
+      if(heightAt(hx,hz)<=WATER_LEVEL || nearRoad(hx,hz,7)) continue;   // the hut spot itself must be solid, road-free ground
       for(let t=3;t<28;t+=2){ if(heightAt(x+ux*t,z+uz*t)<WATER_LEVEL-0.4){ sx=x; sz=z; dx=ux; dz=uz; found=true; break; } }
     }
   }
@@ -7636,12 +7699,18 @@ function setupFishingGrounds(){
   const pier=buildFishPier(sx,sz,len,ang); scene.add(pier); _fishRig.push(pier);
   const headX=sx+dx*(len+1), headZ=sz+dz*(len+1);
   _fishSpot=new THREE.Vector3(headX, WATER_LEVEL+0.55, headZ);
-  const hutX=sx-dx*5.5, hutZ=sz-dz*5.5, hutY=heightAt(hutX,hutZ);
+  const hutX=sx-dx*HUT_IN, hutZ=sz-dz*HUT_IN, hutY=heightAt(hutX,hutZ);
   const hut=buildBaitTackleHut(); hut.position.set(hutX,hutY-0.2,hutZ); hut.rotation.y=ang; scene.add(hut); _fishRig.push(hut); _baitShop=hut;
   _buildingFootprints.push({x:hutX,z:hutZ,r:3.0,top:Math.max(hutY,WATER_LEVEL)+5,base:Math.max(hutY,WATER_LEVEL),kind:'baitHut',rotY:ang,w:5.6,d:4.8,isBox:true});   // footprint so the angler can't clip through the cabin
   _fishSpawn=new THREE.Vector3(hutX+dx*3.0, heightAt(hutX+dx*3.0,hutZ+dz*3.0), hutZ+dz*3.0);   // out FRONT of the door, toward the water
   const wp=buildFishWaypoint(); wp.position.set(headX, WATER_LEVEL+3.2, headZ); scene.add(wp); _fishRig.push(wp); _fishWaypoint=wp;
   const tb=buildTackleBox(); tb.visible=false; scene.add(tb); _fishRig.push(tb); _tackleBox=tb;   // hidden prop; updateTackleBox parks it beside the angler during a cast
+  // a fully-drivable boat moored at the end of every dock, not just ISLES — off to one side of the platform so it doesn't block the direct casting lane
+  { const pdx=dz, pdz=-dx; let bx=headX+pdx*3.2+dx*1.5, bz=headZ+pdz*3.2+dz*1.5;
+    if(heightAt(bx,bz)>WATER_LEVEL-0.3){ bx=headX-pdx*3.2+dx*1.5; bz=headZ-pdz*3.2+dz*1.5; }   // try the other side of the dock
+    if(heightAt(bx,bz)>WATER_LEVEL-0.3){ bx=headX+dx*4.5; bz=headZ+dz*4.5; }                    // last resort: straight out past the head platform
+    _boat=buildMotorboat(); _boat.position.set(bx,WATER_LEVEL+0.15,bz); _boatYaw=ang; _boat.rotation.y=ang; scene.add(_boat); _fishRig.push(_boat);
+    _boatSpeed=0; _boatGearN=0; _fishOnBoat=false; applyBoatSkin(); }
   // on-foot player: starts AT THE DOOR for the intro walk-out, then auto-walks to a stand spot on the pier head
   _angler=buildPlayerAngler(); scene.add(_angler); _fishRig.push(_angler);
   _introDoorPos=new THREE.Vector3(hutX+dx*1.9, heightAt(hutX+dx*1.9,hutZ+dz*1.9), hutZ+dz*1.9);
@@ -7685,6 +7754,7 @@ function updateFishing(dt,T){
   const jumpEdge=!!inp.jump && !_jumpPrev;  _jumpPrev=!!inp.jump;
   const slideEdge=!!inp.slide && !_slidePrev; _slidePrev=!!inp.slide;
   const sprTogEdge=!!inp.sprintToggle && !_sprTogPrev; _sprTogPrev=!!inp.sprintToggle; if(sprTogEdge) _sprintOn=!_sprintOn;   // L3 toggles sustained sprint
+  if(_sprintOn && Math.abs(inp.mx)<0.15 && Math.abs(inp.my)<0.15 && Math.abs(inp.strafe||0)<0.15) _sprintOn=false;   // standing still auto-clears the toggle
   const sprinting = (!!inp.sprint || _sprintOn) && !carrying && _slideT<=0 && _castPhase==='ready' && !_autoWalk;   // Shift holds, L3 toggles
   let moveX=0, moveZ=0, moving=false;
   if(_autoWalk){
@@ -7703,9 +7773,10 @@ function updateFishing(dt,T){
   }
   // slide button: a snappy committed burst when there's momentum → spammable; a plain crouch-in-place when standing still
   if(slideEdge && !carrying && !_autoWalk && _slideT<=0 && _jumpY<=0.06 && _castPhase==='ready' && moving){
-    const al=Math.hypot(moveX,moveZ)||1; _slideVX=moveX/al; _slideVZ=moveZ/al; _slideT=0.4; _anglerYaw=Math.atan2(_slideVX,_slideVZ); try{Audio.sfx.ui();}catch(e){}
+    const al=Math.hypot(moveX,moveZ)||1; _slideVX=moveX/al; _slideVZ=moveZ/al; _slideT=0.4; _anglerYaw=Math.atan2(_slideVX,_slideVZ); try{Audio.sfx.slide();}catch(e){}
   }
   const crouching = !!inp.slide && !moving && _slideT<=0 && !carrying && _jumpY<=0.02 && _castPhase==='ready' && !_autoWalk;   // hold slide with no momentum → crouch
+  if(crouching && !_crouchPrev){ try{Audio.sfx.duck();}catch(e){} } _crouchPrev=crouching;   // one-shot quick-duck sfx on the stand→crouch transition
   let speed = (carrying?4.2 : sprinting?9.2 : 5.2) * 1.66;   // manual movement +66% overall
   if(_slideT>0){ _slideT-=dt; moveX=_slideVX; moveZ=_slideVZ; moving=true; speed=(4+12*clamp(_slideT/0.4,0,1))*1.66; }   // slide owns movement: fast snappy launch → quick decel
   if(moving){
@@ -7734,9 +7805,14 @@ function updateFishing(dt,T){
     const ss=sw>=0?1:-1; if(ss!==_stepSignPrev){ _stepSignPrev=ss; const k=sprinting?0.5:_slideT>0?0.72:carrying?0.42:0.3; try{ vibrate(k*settings.shake, k*0.5*settings.shake, 55); }catch(e){} }   // a short rumble pulse on each footfall
   } else { _angler.userData.legL.rotation.x*=0.8; _angler.userData.legR.rotation.x*=0.8; }
   // jump: a vertical hop while roaming (not at the cast spot, not carrying); gravity integrates every frame
-  if(jumpEdge && !carrying && !_anglerAtSpot && _castPhase==='ready' && _jumpY<=0.02){ _jumpVel=6.4; try{Audio.sfx.ui();}catch(e){} }
+  if(jumpEdge && !carrying && !_anglerAtSpot && _castPhase==='ready' && _jumpY<=0.02){ _jumpVel=6.4; try{Audio.sfx.jump();}catch(e){} }
   _jumpVel -= 18*dt; _jumpY = Math.max(0, _jumpY + _jumpVel*dt); if(_jumpY===0 && _jumpVel<0) _jumpVel=0;
   collideBuildings(_angler.position, null, ANGLER_R);                 // same building collision as the humvee — no walking through the hut/structures
+  { const P=_fishPierDef;                                             // guardrails: clamp across-deck offset so the angler can't walk off the pier's sides over open water
+    if(P){ const dxp=_angler.position.x-P.sx, dzp=_angler.position.z-P.sz, along=dxp*P.dx+dzp*P.dz;
+      if(along>-0.2 && along<P.len+2.6){ const lim=Math.max(0.1,(along>P.len-0.6?1.9:1.25)-ANGLER_R*0.6);
+        const perp=clamp(dxp*(-P.dz)+dzp*P.dx, -lim, lim);
+        _angler.position.x=P.sx+P.dx*along-P.dz*perp; _angler.position.z=P.sz+P.dz*along+P.dx*perp; } } }
   const gy=pierGroundY(_angler.position.x,_angler.position.z);
   _angler.position.y = (gy!=null ? gy : heightAt(_angler.position.x,_angler.position.z)) + _jumpY;
   _angler.scale.y = (_slideT>0||crouching) ? 0.62 : lerp(_angler.scale.y, 1, 1-Math.pow(0.04,dt));   // squat while sliding or crouching, snappy spring-back
@@ -7769,12 +7845,12 @@ function updateFishing(dt,T){
   _angler.visible = true;                                            // first person keeps the arms + rod as a viewmodel — only the head/hat/neck are hidden
   { const fp=_fishView===1; const hide=_angler.userData._fpHide; if(hide) hide.forEach(m=>{ if(m) m.visible=!fp; }); }
   if(_fishView===1){                                                 // first person — eye height, slight head bob, free look up/down
-    _fishPitch = clamp(_fishPitch + (-(inp.camY||0))*dt*1.6, -0.7, 0.95);   // right-stick Y tilts the view (watch the bobber while casted)
+    _fishPitch = clamp(_fishPitch + (inp.camY||0)*dt*1.0, -0.7, 0.95);   // right-stick Y tilts the view (watch the bobber while casted) — inverted + lower sensitivity for a more balanced feel
     const bob = moving ? Math.sin(_angler.userData.walkPhase)*0.045 : 0, dip=(_slideT>0||crouching)?0.55:0, ly=Math.tan(_fishPitch)*8;
     camera.position.set(px+fx*0.12, py+1.55+bob-dip, pz+fz*0.12);
     camera.lookAt(px+fx*8, py+1.45+bob-dip+ly, pz+fz*8);
   } else {                                                           // third person — orbit yaw + adjustable pitch + zoom (right-stick Y / RMB tilt, d-pad / wheel zoom)
-    _fishCamPitch = clamp(_fishCamPitch + (-(inp.camY||0))*dt*1.4, -0.6, 1.2);   // wider up-look range; smooth ground-hug below keeps the cam clear
+    _fishCamPitch = clamp(_fishCamPitch + (inp.camY||0)*dt*0.9, -0.6, 1.2);   // wider up-look range; smooth ground-hug below keeps the cam clear — inverted + lower sensitivity
     const camAt=z=>{ const h=Math.cos(_fishCamPitch)*z, v=Math.sin(_fishCamPitch)*z+2.6; return {cx:px-fx*h, cy:py+v, cz:pz-fz*h}; };
     let want=3;                                                      // largest distance (≤ your zoom) that still clears the ground — fine scan so it sweeps, not steps
     for(let z=_fishZoom; z>=3; z-=0.35){ const cc=camAt(z); if(cc.cy >= heightAt(cc.cx,cc.cz)+0.6){ want=z; break; } }
@@ -7798,6 +7874,7 @@ function updateFishing(dt,T){
 function buildBobber(){ const g=new THREE.Group();   // matches the NPC angler's rig: a red float with a grey cone hook hanging below
   const bob=new THREE.Mesh(new THREE.SphereGeometry(0.11,12,10),mat('#e03030')); bob.userData.noEm=true; g.add(bob);
   const hook=new THREE.Mesh(new THREE.ConeGeometry(0.05,0.16,6),mat('#5a5a5a')); hook.position.y=-0.16; hook.userData.noEm=true; g.add(hook);
+  g.userData.hook=hook;   // referenced during the bite approach to angle the point toward the incoming fish
   return g; }
 function ensureBobber(){ if(!_bobber){ _bobber=buildBobber(); scene.add(_bobber); _fishRig.push(_bobber); } return _bobber; }
 // fishing line from the rod tip to the bobber (like the NPC's) — one reusable thin cylinder, re-stretched each frame
@@ -7839,15 +7916,16 @@ function animateRod(dt){ const rod=_angler&&_angler.userData._rod; if(!rod) retu
 }
 function endCatch(msg,col){ if(msg) toast(msg,col||'var(--neon2)'); DBG.log('FISHEND '+(msg||'')); _biteFish=null; _castPhase='ready'; hideBobber(); _hookTension=0; _landProgress=0; _idleHookT=0;
   if(_angler&&_angler.userData._rod) _angler.userData._rod.rotation.z=ROD_TIP_ROLL;   // drop the fight whip back to the resting rightward tip roll (the angler's lean eases to 0 via animateRod)
+  if(_bobber&&_bobber.userData.hook) _bobber.userData.hook.rotation.y=0;   // reset the hook's aim
 }
 function updateCast(dt,inp){
   const cb=!!inp.cast, cbEdge=cb&&!_castBtnPrev; _castBtnPrev=cb;          // X / E / click — hold to charge, release to cast, tap to set the hook
   const rb=!!inp.reel;                                                     // A / Space — hold to reel during the fight
   const ctx=!!inp.context, ctxEdge=ctx&&!_ctxPrev; _ctxPrev=ctx;
-  const carrying = !_boat && _fishermanCaught>=FISH_QUOTA && _creel.length>0;   // on foot, hands full hauling the box → can't cast
+  const carrying = !_fishOnBoat && _fishermanCaught>=FISH_QUOTA && _creel.length>0;   // on foot (boat may be moored nearby but not boarded), hands full hauling the box → can't cast
   animateRod(dt);
   try{ Audio.reelTick(dt, (_castPhase==='hooked'&&rb)?1:0); }catch(e){}          // spinning-reel tick: ramps while cranking, freewheels down when you let off
-  if(ctxEdge && _castPhase!=='ready' && _castPhase!=='landing' && _castPhase!=='hooked'){ if(_biteFish)_biteFish.userData.hooked=false; endCatch('Cast cancelled'); return; }   // Space / Ⓨ bails out of a cast in progress (no lure lost) — excluded during 'hooked' so Space keeps reeling, and can't cancel a landed catch
+  if(ctxEdge && _castPhase!=='ready' && _castPhase!=='landing' && _castPhase!=='hooked'){ if(_biteFish)_biteFish.userData.hooked=false; try{Audio.sfx.lock();}catch(e){} endCatch('Cast cancelled'); return; }   // Space / Ⓨ / RMB bails out of a cast in progress (no lure lost) — excluded during 'hooked' so Space keeps reeling, and can't cancel a landed catch
   if(_castPhase==='ready'){
     if(_anglerAtSpot && !_autoWalk && !carrying && _fishView!==1){ const tip=rodTipPos(); ensureBobber(); _bobber.position.set(tip.x,tip.y-0.45,tip.z); _bobber.visible=true; }   // bobber hangs just below the rod tip, ready to throw — hidden in first person (looking around) until a cast begins
     else if(_bobber){ _bobber.visible=false; }
@@ -7896,14 +7974,18 @@ function updateCast(dt,inp){
       const step=Math.min(d,(2.2+_lureTier*1.0+(riverFish?3.2:0))*dt);   // better lure → fish comes faster
       if(d>0.6){ _biteFish.position.x+=fxd/d*step; _biteFish.position.z+=fzd/d*step; _biteFish.rotation.y=Math.atan2(fxd,fzd); }
       _biteApproach=clamp(1-d/(_biteFish.userData._biteStart||1),0,1);
+      if(_bobber&&_bobber.userData.hook) _bobber.userData.hook.rotation.y=Math.atan2(fxd,fzd);   // hook cone angles toward the incoming fish
       const tp=_biteFish.userData.tailPivot; if(tp){ _biteFish.userData.tailPhase+=dt*10; tp.rotation.y=Math.sin(_biteFish.userData.tailPhase)*0.5; }
-      if(d<=0.7){ _castPhase='bite'; _biteWindowT=1.5; if(_bobber) spawnWaterRing(_bobber.position.x,_bobber.position.z); }   // the take dimples the water
+      if(d<=0.7){ _castPhase='bite'; _biteWindowT=1.5; if(_bobber) spawnWaterRing(_bobber.position.x,_bobber.position.z); try{ vibrate(0.5*settings.shake,0.35*settings.shake,140); }catch(e){} }   // the take dimples the water — rumble replaces the old BITE! text prompt
     } else if(_biteWaitT>5){ endCatch('No bites… reel in and recast'); }
     return;
   }
   if(_castPhase==='bite'){
     _biteWindowT-=dt;
-    if(cbEdge){ _castPhase='hooked'; _hookTension=0.15; _landProgress=0; _idleHookT=0; _fightT=rand(0.6,1.4); _thrashT=0; if(_bobber)_reelStart=_bobber.position.clone(); if(_biteFish)_biteFish.userData.hooked=true;
+    if(cbEdge){ _castPhase='hooked'; _hookTension=0.15; _landProgress=0; _idleHookT=0; _fightT=rand(0.6,1.4); _thrashT=0;
+      if(_bobber)_reelStart=_bobber.position.clone();
+      _reelFishOffX=(_biteFish&&_bobber)?_biteFish.position.x-_bobber.position.x:0; _reelFishOffZ=(_biteFish&&_bobber)?_biteFish.position.z-_bobber.position.z:0;   // keep the fish at its real bite-distance instead of snapping it onto the bobber
+      if(_biteFish)_biteFish.userData.hooked=true;
       DBG.log('FISHHOOK set size='+(_biteFish?_biteFish.scale.x.toFixed(2):'?')+(_biteFish&&_biteFish.userData.rough?' TROPHY':'')); }
     else if(_biteWindowT<=0){ endCatch('It spat the hook!'); }
     return;
@@ -7929,39 +8011,39 @@ function updateCast(dt,inp){
       _bobber.position.z=lerp(_reelStart.z, lerp(_reelStart.z,az,0.82), _landProgress);
       _bobber.position.y=WATER_LEVEL+0.06; _bobber.visible=true;
       const thr=_thrashT>0?Math.sin(now*0.045)*_thrashT:0, wob=rough?Math.sin(now*0.02)*0.08:0, back=0.18+0.06*Math.sin(now*0.01);   // fish sits a touch behind the bobber (farther out)
-      _biteFish.position.x=lerp(_bobber.position.x,_reelStart.x,back)+thr*0.18;
-      _biteFish.position.z=lerp(_bobber.position.z,_reelStart.z,back);
+      const realFade=1-_landProgress;   // real bite-distance offset — starts truthful, decays out as the fish is reeled in
+      _biteFish.position.x=lerp(_bobber.position.x,_reelStart.x,back)+thr*0.18+_reelFishOffX*realFade;
+      _biteFish.position.z=lerp(_bobber.position.z,_reelStart.z,back)+_reelFishOffZ*realFade;
       _biteFish.position.y=WATER_LEVEL-0.1;
       _biteFish.rotation.z=thr*1.1+wob; _biteFish.rotation.y=Math.atan2(_bobber.position.x-_biteFish.position.x,_bobber.position.z-_biteFish.position.z);
       const tp=_biteFish.userData.tailPivot; if(tp){ _biteFish.userData.tailPhase+=dt*(rough?22:14); tp.rotation.y=Math.sin(_biteFish.userData.tailPhase)*(rough?1.0:0.7); } }
     if(_idleHookT>=15){ if(_biteFish)_biteFish.userData.hooked=false; const ln=_LURE_NAME[_lureTier]; loseLure(); endCatch(_lureTier>0?('It took your '+ln+' and ran! 🎣'):'It ran off with your hook!','var(--warn)'); return; }
-    if(_hookTension>=1){
-      if(_lureTier>=3){ _hookTension=0.97; }                     // shiner: unsnappable
-      else { if(_biteFish)_biteFish.userData.hooked=false; const ln=_LURE_NAME[_lureTier]; loseLure(); endCatch(_lureTier>0?('Line snapped — lost your '+ln+'!'):'Line snapped! Re-rig a hook','var(--warn)'); return; }
+    if(_hookTension>=1){   // shiner can snap too — it just costs nothing (loseLure() no-ops for shiner) so you can cast right back out
+      if(_biteFish)_biteFish.userData.hooked=false; const ln=_LURE_NAME[_lureTier]; loseLure(); endCatch(_lureTier>0?('Line snapped — lost your '+ln+'!'):'Line snapped! Re-rig a hook','var(--warn)'); return;
     }
     if(_landProgress>=1){ _castPhase='landing'; _landAnimT=0; if(_biteFish)_biteFish.userData.hooked=true;   // bobber stays ON through the landing beat
-      if(_bobber) spawnWaterRing(_bobber.position.x,_bobber.position.z); try{Audio.sfx.splash(rough?1.4:1);}catch(e){}   // the catch breaks the surface — splash + ring
+      if(_bobber) spawnWaterRing(_bobber.position.x,_bobber.position.z); try{Audio.sfx.splash((rough||_lureTier===3)?1.4:1);}catch(e){}   // the catch breaks the surface — splash + ring (shiner catches surface like a prize too)
       DBG.log('FISHLANDING dangling on the rod'); return; }
     return;
   }
   if(_castPhase==='landing'){                                   // per-catch beat: the fish dangles off the rod tip, flapping, before it's tallied
     _landAnimT+=dt;
-    const rough=_biteFish?!!_biteFish.userData.rough:false, tip=rodTipPos();
+    const rough=_biteFish?!!_biteFish.userData.rough:false, prize=rough||_lureTier===3, tip=rodTipPos();   // shiner catches get the trophy dangle/flap treatment too
     if(_bobber){ _bobber.position.set(tip.x, tip.y-0.3, tip.z); _bobber.visible=true; }            // bobber stays ON, leading just above the catch
-    if(_biteFish){ const flap=rough?0.16:0.08;
+    if(_biteFish){ const flap=prize?0.16:0.08;
       _biteFish.position.set(tip.x, tip.y-0.72+Math.sin(_landAnimT*12)*flap, tip.z);               // dangle lowered a touch so the leading bobber fits in frame above it
-      _biteFish.rotation.set(Math.sin(_landAnimT*9)*(rough?0.5:0.25), _anglerYaw+Math.PI, Math.sin(_landAnimT*15)*(rough?0.4:0));   // trophies thrash harder on the line
-      const tp=_biteFish.userData.tailPivot; if(tp){ _biteFish.userData.tailPhase+=dt*(rough?26:18); tp.rotation.y=Math.sin(_biteFish.userData.tailPhase)*(rough?1.1:0.85); } }
+      _biteFish.rotation.set(Math.sin(_landAnimT*9)*(prize?0.5:0.25), _anglerYaw+Math.PI, Math.sin(_landAnimT*15)*(prize?0.4:0));   // trophies (and shiner catches) thrash harder on the line
+      const tp=_biteFish.userData.tailPivot; if(tp){ _biteFish.userData.tailPhase+=dt*(prize?26:18); tp.rotation.y=Math.sin(_biteFish.userData.tailPhase)*(prize?1.1:0.85); } }
     if(_landAnimT>=1.7){ fishermanLandFish();
       if(_biteFish){ const i=_fishes.indexOf(_biteFish); if(i>=0)_fishes.splice(i,1); scene.remove(_biteFish); disposeObj(_biteFish); _biteFish=null; }
-      endCatch(rough?('🏆 PRIZE catch! +'+_dna(PRIZE_DNA[_lureTier]||1000)+' 🧬 · box '+_fishermanCaught+'/10'):('Landed one! Tackle box '+_fishermanCaught+'/10'),rough?'var(--neon2)':'var(--neon)'); }
+      endCatch(prize?('🏆 PRIZE catch! +'+_dna(_lureTier===3?1000:(PRIZE_DNA[_lureTier]||1000))+' 🧬 · box '+_fishermanCaught+'/10'):('Landed one! Tackle box '+_fishermanCaught+'/10'),prize?'var(--neon2)':'var(--neon)'); }
     return;
   }
 }
 function updateFishHud(){
   const show=(id,on)=>{ const e=$('#'+id); if(e) e.style.display=on?'block':'none'; };   // '' would revert to the CSS display:none
   const ready=_castPhase==='ready' && !_autoWalk;
-  const carrying = !_boat && _fishermanCaught>=FISH_QUOTA && _creel.length>0;
+  const carrying = !_fishOnBoat && _fishermanCaught>=FISH_QUOTA && _creel.length>0;
   show('fishHint', ready);
   if(ready){ const h=$('#fishHint'); if(h){ const ashore = _boat ? (_fishOnBoat?' · <b>hold Q/Ⓨ</b> step ashore':' · <b>hold Q/Ⓨ</b> board') : '';
     h.innerHTML = (_boat && _fishOnBoat && !_anglerAtSpot) ? '🚤 Throttle to troll · ease off to cast'+ashore
@@ -7969,14 +8051,11 @@ function updateFishHud(){
       : _anglerAtSpot ? '🎣 HOLD <b>E / Ⓧ</b> TO CAST · reel <b>Space / Ⓐ</b>'+ashore
       : '🚶 Walk to the water’s edge · <b>Shift/L3</b> sprint · <b>Space/Ⓐ</b> jump · <b>Ctrl/C/R3</b> slide · <b>M-Wheel</b> view'+ashore; } }
   show('fishPower', _castPhase==='charging'); if(_castPhase==='charging'){ const b=$('#fishPowerBar'); if(b) b.style.width=(_castPower*100).toFixed(0)+'%'; }
+  const qt=$('#fishQuotaText'); if(qt) qt.textContent=Math.min(_fishermanCaught,FISH_QUOTA)+'/'+FISH_QUOTA;
   const inCast=_castPhase==='cast'||_castPhase==='bite';
-  show('fishPreview', inCast);
+  const fq=$('#fishQuota'); if(fq) fq.classList.toggle('wide',inCast);   // smooth info-wipe: CAUGHT N/10 widens + wipes into the CATCH ME track
   if(inCast){ const f=$('#fishPreviewFish'); if(f){ f.style.left=(_biteApproach*78).toFixed(0)+'%';
-      const sz=_biteFish?clamp(_biteFish.scale.x,0.5,1.4):0.8; f.style.fontSize=(18+sz*18).toFixed(0)+'px'; }   // preview shows the biting fish at its current size
-    show('fishBite', _castPhase==='bite');
-    const pv=$('#fishPreview');                                        // park the box on whichever screen side the bobber isn't → unobstructed view of the cast
-    if(pv && _bobber){ const v=_bobber.position.clone().project(camera), onRight=v.x>0;
-      pv.style.transform='none'; pv.style.left=onRight?'18px':'auto'; pv.style.right=onRight?'auto':'18px'; pv.style.top='96px'; } }
+      const sz=_biteFish?clamp(_biteFish.scale.x,0.5,1.4):0.8; f.style.fontSize=(14+sz*14).toFixed(0)+'px'; } }   // preview shows the biting fish at its current size (sized down a touch to fit the badge)
   show('fishReel', _castPhase==='hooked');
   if(_castPhase==='hooked'){ const tb=$('#fishTensionBar'), pb=$('#fishProgBar'); if(tb)tb.style.width=(_hookTension*100).toFixed(0)+'%'; if(pb)pb.style.width=(_landProgress*100).toFixed(0)+'%'; }
 }
@@ -7993,8 +8072,8 @@ function endFishIntro(){
   _fishIntro=false; $('#fishHud').style.display='block';
   if(_introFish){ scene.remove(_introFish); disposeObj(_introFish); const i=_fishRig.indexOf(_introFish); if(i>=0)_fishRig.splice(i,1); _introFish=null; }
   if(_introBeam){ scene.remove(_introBeam); disposeObj(_introBeam); const i=_fishRig.indexOf(_introBeam); if(i>=0)_fishRig.splice(i,1); _introBeam=null; }
-  if(!_boat) _autoWalk=true;                              // on-foot → now auto-walk out to the spot
-  DBG.log('FISHINTRO end t='+_introT.toFixed(1)+' → '+(_boat?'boat ready':'autoWalk to spot'));
+  if(!_fishOnBoat) _autoWalk=true;                        // on-foot (boat may be moored nearby but not boarded) → now auto-walk out to the spot
+  DBG.log('FISHINTRO end t='+_introT.toFixed(1)+' → '+(_fishOnBoat?'boat ready':'autoWalk to spot'));
 }
 function updateFishIntro(dt,T){
   _introT+=dt;
@@ -8007,7 +8086,7 @@ function updateFishIntro(dt,T){
     const f=clamp((_introT-2.4)/1.8,0,1), e=f*f*(3-2*f), be=baitShopCam();
     camera.position.set(lerp(fp.x,be.px,e), lerp(fp.y+2.1,be.py,e), lerp(fp.z+4,be.pz,e));
     camera.lookAt(lerp(fp.x,be.lx,e), lerp(fp.y+0.4,be.ly,e), lerp(fp.z,be.lz,e));
-  } else if(_boat){                                        // boat → a slow cruise out from the shore; the camera waits back at the store, watching it leave
+  } else if(_fishOnBoat){                                  // starting aboard (ISLES) → a slow cruise out from the shore; the camera waits back at the store, watching it leave
     const ct=_introT-4.2, cruiseDur=4.6, spd=3.6*clamp(ct/0.8,0,1);   // ease into a slow, steady cruise away from the dock
     if(ct<cruiseDur){
       _boat.position.x += Math.sin(_boatYaw)*spd*dt; _boat.position.z += Math.cos(_boatYaw)*spd*dt;
@@ -8079,7 +8158,7 @@ function updateShopCut(dt,T){ _shopCutT+=dt; const a=_angler, be=baitShopCam();
   camera.position.set(ax+wx*5.2, ay+2.6, az+wz*5.2);                   // hold ahead of him, looking back at the doorway → he walks toward camera
   camera.lookAt(ax, ay+1.4, az);
   if(_shopCutT>=dur){ _shopCut=null; _shopArmed=false; _anglerAtSpot=false; _fishCamYaw=Math.atan2(wx,wz); $('#fishHud').style.display='block';   // resume cam aligned behind him for when the player takes control
-    if(!_boat && _walkTarget) _autoWalk=true;                         // hand to the front-follow auto-walk out to the fishing spot
+    if(!_fishOnBoat && _walkTarget) _autoWalk=true;                   // hand to the front-follow auto-walk out to the fishing spot
     DBG.log('SHOPCUT out done → autoWalk='+_autoWalk); }
 }
 /* ---- pass 7: ISLES motorboat — troll on the limited diesel gearbox, cast from any side ---- */
@@ -8100,18 +8179,21 @@ function applyBoatSkin(){ const b=BOAT_CAT.find(x=>x.id===_fishGear.boat)||BOAT_
   if(_boat && _boat.userData && _boat.userData.hull) _boat.userData.hull.material.color.set(b.hull); }
 function setupBoatGrounds(){
   // an island shore with open water ahead → hut on the land side, boat moored on the water side
-  let sx,sz,dx,dz,found=false;
+  // same validation strength as the on-foot lake/river placement: the hut SPOT itself (not just the shore point) must be verified solid + road-free
+  let sx,sz,dx,dz,found=false,hutX,hutZ,hutY;
   for(let i=0;i<500 && !found;i++){
     const x=rand(-WORLD*0.6,WORLD*0.6), z=rand(-WORLD*0.6,WORLD*0.6), h=heightAt(x,z);
-    if(h<=WATER_LEVEL+0.3 || h>WATER_LEVEL+4) continue;
-    if(onVolcano(x,z,6) || nearRoad(x,z,8)) continue;       // the bait store belongs on a main island shore — never a volcano cone or a road
+    if(h<=WATER_LEVEL+0.3 || h>WATER_LEVEL+6) continue;
+    if(onVolcano(x,z,6) || nearRoad(x,z,9)) continue;       // the bait store belongs on a main island shore — never a volcano cone or a road
     const a=rand(0,TAU), ux=Math.cos(a), uz=Math.sin(a); let okW=true;
     for(let t=4;t<28;t+=3){ if(heightAt(x+ux*t,z+uz*t)>WATER_LEVEL-0.5){ okW=false; break; } }
-    if(okW && !onVolcano(x-ux*4,z-uz*4,2) && !nearRoad(x-ux*4,z-uz*4,6)){ sx=x; sz=z; dx=ux; dz=uz; found=true; }   // the hut sits 4m inland — keep that clear of the volcano + roads too
+    if(!okW) continue;
+    const hx=x-ux*HUT_IN, hz=z-uz*HUT_IN, hy=heightAt(hx,hz);
+    if(hy<=WATER_LEVEL || onVolcano(hx,hz,2) || nearRoad(hx,hz,7)) continue;   // the hut spot itself must be solid, clear ground — the actual fix for the off-land hut bug
+    sx=x; sz=z; dx=ux; dz=uz; hutX=hx; hutZ=hz; hutY=hy; found=true;
   }
-  if(!found){ sx=0; sz=-WORLD*0.4; dx=0; dz=1; }            // fallback: open water near a map edge
+  if(!found){ sx=0; sz=-WORLD*0.4; dx=0; dz=1; hutX=sx-dx*HUT_IN; hutZ=sz-dz*HUT_IN; hutY=heightAt(hutX,hutZ); }   // fallback: open water near a map edge
   const ang=Math.atan2(dx,dz);
-  const hutX=sx-dx*4, hutZ=sz-dz*4, hutY=heightAt(hutX,hutZ);
   const hut=buildBaitTackleHut(); hut.position.set(hutX,Math.max(hutY,WATER_LEVEL)-0.2,hutZ); hut.rotation.y=ang; scene.add(hut); _fishRig.push(hut); _baitShop=hut;
   _buildingFootprints.push({x:hutX,z:hutZ,r:3.0,top:Math.max(hutY,WATER_LEVEL)+5,base:Math.max(hutY,WATER_LEVEL),kind:'baitHut',rotY:ang,w:5.6,d:4.8,isBox:true});   // footprint so the angler can't clip through the cabin
   const bx=sx+dx*5, bz=sz+dz*5;
@@ -8183,7 +8265,7 @@ function updateBoat(dt,T){
   const fx=Math.sin(_fishCamYaw), fz=Math.cos(_fishCamYaw), px=_boat.position.x, py=_boat.position.y, pz=_boat.position.z;
   if(_angler){ _angler.visible=true; const fp=_fishView===1, ud=_angler.userData; if(ud._fpHide) ud._fpHide.forEach(m=>{ if(m) m.visible=!fp; });
     if(ud._gripArms) ud._gripArms.forEach(ar=>ar.visible=_anglerAtSpot && !fp); }   // first person = rod-only viewmodel; the grip arms show in third person when the rod is in hand
-  if(_fishView===1){ _fishPitch=clamp(_fishPitch+(-(inp.camY||0))*dt*1.6,-0.7,0.95); const bob=Math.sin(T*1.6)*0.04, ly=Math.tan(_fishPitch)*9; const cy=Math.sin(_fishCamYaw), cz=Math.cos(_fishCamYaw);
+  if(_fishView===1){ _fishPitch=clamp(_fishPitch+(inp.camY||0)*dt*1.0,-0.7,0.95); const bob=Math.sin(T*1.6)*0.04, ly=Math.tan(_fishPitch)*9; const cy=Math.sin(_fishCamYaw), cz=Math.cos(_fishCamYaw);
     camera.position.set(px+cy*0.2, py+1.5+bob, pz+cz*0.2); camera.lookAt(px+cy*9, py+1.4+bob+ly, pz+cz*9); }
   else { camera.position.set(px-fx*10, py+5.5, pz-fz*10); camera.lookAt(px, py+1, pz); }
   { const cg=Math.max(heightAt(camera.position.x,camera.position.z),WATER_LEVEL)+0.4; if(camera.position.y<cg) camera.position.y=cg; }   // keep the boat camera above the water/terrain
@@ -8200,7 +8282,7 @@ function buildTelepathyBeam(){
 }
 function removeTelBeam(){ if(_telBeam){ scene.remove(_telBeam); disposeObj(_telBeam); const i=_fishRig.indexOf(_telBeam); if(i>=0)_fishRig.splice(i,1); _telBeam=null; } }
 function startQuotaCutscene(){
-  _quotaScene=true; _quotaT=0; _phoneShown=false;
+  _quotaScene=true; _quotaT=0; _phoneShown=false; if(_angler) _angler.visible=true;   // quota can land mid-FP-carry; make sure the cutscene never opens on an invisible angler
   _telBeam=buildTelepathyBeam(); const p=_angler?_angler.position:_fishSpot; if(p)_telBeam.position.set(p.x,p.y,p.z); scene.add(_telBeam); _fishRig.push(_telBeam);
   $('#fishHud').style.display='none';
   toast('🐟📡 Quota! The catch is signalling the mothership…','var(--neon2)',2800);
@@ -8214,7 +8296,7 @@ function sellCreel(){ const n=_creel.length; if(n===0) return 0;
   let raw=0; for(const c of _creel) raw+=c.dna;
   const mult=_boxesSold>=1?1.2:1.0, total=Math.round(raw*mult);                                                  // boxes 2-5 pay +20%
   dna+=total; _boxesSold++; saveGame(); const sd=$('#shopDNA'); if(sd) sd.textContent=_dna(dna);
-  _creel=[]; _fishermanCaught=0; applyTackleBoxScale();
+  _creel=[];   // quota progress (_fishermanCaught) is NOT reset here — it must keep counting to 10 across early shop visits; only a biome switch (genBiome) resets it
   toast('Sold '+n+' fish · +'+_dna(total)+' 🧬'+(mult>1?' (×1.2)':'')+'  ·  box '+_boxesSold+'/5','var(--warn)',2800);
   DBG.log('FISHSELL n='+n+' mult='+mult+' dna+'+total+' boxes='+_boxesSold+' total='+dna); return total; }
 function quotaStay(){ hideQuotaPhone(); removeTelBeam(); _quotaScene=false; _phoneShown=false; $('#fishHud').style.display='block';
@@ -8229,7 +8311,7 @@ function fishingNextBiome(){ hideQuotaPhone(); sellCreel(); removeTelBeam(); _qu
   if(sb) sb.onclick=()=>{ Audio.sfx.ui(); quotaStay(); }; }
 
 /* ---- pass 6: Bait & Tackle shop — rods, lures, lure loss; DNA shared with the saucer shop ---- */
-function rodRange(){ const r=ROD_CAT.find(x=>x.id===_fishGear.rod); return (r?r.range:16) + (_boat?2:0); }   // ISLES boat lends the old rod the trolling reach
+function rodRange(){ const r=ROD_CAT.find(x=>x.id===_fishGear.rod); return (r?r.range:16) + (_fishOnBoat?2:0); }   // trolling from the boat lends the old rod extra reach
 function syncFishGear(){ const l=_fishGear.lure; _lureTier=(_fishGear.lures[l]>0)?({nightcrawler:1,frog:2,shiner:3}[l]||0):0; applyLureSizing(); }
 // tie-on resizes the whole pond: better bait → bigger fish (un-scaled fightScale keeps the reel difficulty constant)
 function applyLureSizing(){ for(const f of _fishes){ if(!f||!f.userData||f===_biteFish) continue; const base=f.userData.fightScale; if(base==null) continue; f.scale.setScalar(fishVisualScale(base, !!f.userData.rough)); } }
@@ -8270,14 +8352,16 @@ function buildFishShop(){
         if(!owned){ if(dna<bt.price){ toast('Not enough DNA','var(--warn)'); return; } dna-=bt.price; _fishGear.boats[bt.id]=true; }
         _fishGear.boat=bt.id; applyBoatSkin(); saveGame(); buildFishShop(); };
       bw.appendChild(el); }); }
+  const nw=$('#fishShopNextWrap'); if(nw) nw.style.display=(_fishermanCaught>=FISH_QUOTA)?'flex':'none';   // quota met → offer to move on right from the shop, not just the telepathy cutscene
 }
 function openFishShop(){ Audio.sfx.ui(); sellCreel(); _dnaAtShopOpen=dna; buildFishShop(); $('#fishHud').style.display='none'; $('#fishShop').classList.remove('hidden'); _fishShopOpen=true; }   // capture DNA AFTER selling → spend = purchases only
-function closeFishShop(){ Audio.sfx.ui(); $('#fishShop').classList.add('hidden'); _fishShopOpen=false;
+function closeFishShop(){ Audio.sfx.ui(); $('#fishShop').classList.add('hidden'); _fishShopOpen=false; if(_angler) _angler.visible=true;   // shop's bird's-eye branch hides the angler; restore on exit
   const spent=Math.max(0, Math.round(_dnaAtShopOpen - dna));
-  if(_boat || _fishOnBoat){ _shopArmed=false; $('#fishHud').style.display='block'; if(spent>0) toast('Spent −'+_dna(spent)+' 🧬','var(--warn)',2400); return; }   // boat shop: no walk-out cutscene
+  if(_fishOnBoat){ _shopArmed=false; $('#fishHud').style.display='block'; if(spent>0) toast('Spent −'+_dna(spent)+' 🧬','var(--warn)',2400); return; }   // boat shop: no walk-out cutscene (on foot, even with a boat moored nearby, still gets the door walk-out)
   startShopExit(spent);                                  // on foot: fisherman walks out of the door, camera blends back, spend tick
 }
 { const cb=$('#fishShopClose'); if(cb) cb.onclick=closeFishShop; }
+{ const nb=$('#fishShopNext'); if(nb) nb.onclick=()=>{ Audio.sfx.ui(); $('#fishShop').classList.add('hidden'); _fishShopOpen=false; fishingNextBiome(); }; }
 
 // FISHERMAN fishes only maps that actually have water — METROPOLIS (no lakes, no river) is dropped from the pool.
 // Falls back to the full water set if the player happened to enable only dry biomes.
@@ -8302,14 +8386,14 @@ function startFishing(){
   Audio.beamOn(false); Audio.setAmbientActive(false);   // no saucer-hologram ambient drone in the fishing grounds (restored on exit to menu)
   last=performance.now()/1000;
   // onboarding note — boat (ocean) vs on-foot (lake/river)
-  toast(_boat ? '🎣 Trolling grounds — drive with WASD through the gears; ease off the throttle and HOLD cast to fish any side'
+  toast(_fishOnBoat ? '🎣 Trolling grounds — drive with WASD through the gears; ease off the throttle and HOLD cast to fish any side'
               : '🎣 Auto-walking to the spot — take over with WASD; HOLD cast, set the hook on the bite, then reel (ease off if the line redlines)',
         'var(--neon2)', 5200);
   // CLEAR THE BLACK OVERLAY — the loader does fade(1,0) (instant black). The saucer/defense paths fade back in,
   // but the fisherman path never did, so the whole scene + intro cutscene rendered behind an opaque #fade ("pitch black" bug).
   // Stage one intro-camera frame first (double-rAF, matching the escape path), then reveal from black.
   requestAnimationFrame(()=>requestAnimationFrame(()=>fade(0,1100)));
-  DBG.log('FISHSTART boat='+(!!_boat)+' intro='+_fishIntro+' atSpot='+_anglerAtSpot+' fade→0 (revealing #fade)');
+  DBG.log('FISHSTART boat='+(!!_boat)+' onBoat='+(!!_fishOnBoat)+' intro='+_fishIntro+' atSpot='+_anglerAtSpot+' fade→0 (revealing #fade)');
 }
 function startGame(){
   Audio.init(); Audio.resume(); Audio.sfx.launch();
@@ -8386,7 +8470,7 @@ function togglePause(instant){
   clearTimeout(_pauseFadeT);   // kill any pending fade callback so a fast re-toggle can't re-open the menu after we've left it
   if(state===ST.PLAY){ state=ST.PAUSE; swapControls(false); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED';
     Audio.beamOn(false); $('#beamHint').style.opacity='0'; setCamTarget(0); markSaveDirty(); }
-  else if(state===ST.FISHING){ state=ST.PAUSE; _wasFishing=true; swapControls('fish'); $('#fishHud').style.display='none'; $('#fishShop').classList.add('hidden'); _fishShopOpen=false; Audio.restoreSaucerEngine(); $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED'; setCamTarget(0); markSaveDirty(); }
+  else if(state===ST.FISHING){ state=ST.PAUSE; _wasFishing=true; swapControls('fish'); $('#fishHud').style.display='none'; $('#fishShop').classList.add('hidden'); _fishShopOpen=false; try{ Audio.muteEngines(); }catch(e){} $('#pause').classList.remove('hidden'); $('#pauseTitle').textContent='PAUSED'; setCamTarget(0); markSaveDirty(); }   // stay silent while paused — was wrongly restoring the saucer purr
   else if(state===ST.DEFENSE){ state=ST.PAUSE; _wasDefense=true; $('#pauseTitle').textContent='PAUSED';
     // fade to black 1200ms → wait 800ms pitch black → fade in 1000ms + show humvee controls menu
     swapControls(true); Audio.restoreSaucerEngine(); Audio.setAmbientActive(true);
@@ -8403,7 +8487,7 @@ function togglePause(instant){
     fade(1,1200); _pauseFadeT=setTimeout(()=>{ if(state===ST.DEFENSE){ fade(0,1000); setCamTarget(1); } }, 2000);
     showCursor(false);
     try{ const pl=renderer.domElement.requestPointerLock&&renderer.domElement.requestPointerLock(); if(pl&&pl.catch)pl.catch(()=>{}); }catch(e){} }
-    else if(_wasFishing){ state=ST.FISHING; _wasFishing=false; $('#pause').classList.add('hidden'); last=performance.now()/1000; setCamTarget(0); if(!_boat){ try{ Audio.muteEngines(); }catch(e){} } }   // pause restored the saucer purr — re-silence it on foot
+    else if(_wasFishing){ state=ST.FISHING; _wasFishing=false; $('#pause').classList.add('hidden'); last=performance.now()/1000; setCamTarget(0); $('#fishHud').style.display='block'; if(!_fishOnBoat){ try{ Audio.muteEngines(); }catch(e){} } }   // restore the HUD (was left hidden from pause-entry); boat diesel self-corrects via updateBoat's per-frame setHumveeEngine
     else { state=ST.PLAY; $('#pause').classList.add('hidden'); last=performance.now()/1000; setCamTarget(1); } }
 }
 // auto-pause whenever the window/tab loses focus (only from an active gameplay state; resume stays manual)
@@ -8629,7 +8713,7 @@ function placeCursor(){ cursorEl.style.transform=`translate(${cursorX-18}px,${cu
 function setHover(h){ cursorEl.classList.toggle('hover',h); }
 function showCursor(on){ cursorEl.style.opacity=on?'1':'0'; }
 placeCursor();
-addEventListener('mousemove',e=>{ if(state===ST.DEFENSE){ showCursor(false); return; }
+addEventListener('mousemove',e=>{ if(state===ST.DEFENSE || _fishGameplayLive()){ showCursor(false); return; }   // no alien cursor during angler gameplay — only in the shop/phone menu/pause
   if(_isTouchDevice && e.target && e.target.type==='checkbox'){ showCursor(false); return; }  // touch: tapping a checkbox synthesizes a mousemove — don't pop the alien head over it
   const dbgOpen = document.getElementById('dbgPanel')?.style.display !== 'none';
   if(dbgOpen && e.target?.closest && e.target.closest('#dbgPanel')){ showCursor(false); return; }
@@ -8713,7 +8797,7 @@ function navPoll(){
   }
   nav.start=startNow;
   const bNow=!!(b[1]&&b[1].pressed);                 // B: close the shop, back out of pause, else hide the alien cursor
-  if(bNow&&!nav.b){ if(!$('#shop').classList.contains('hidden')) closeShop(); else if(state===ST.PAUSE) togglePause(); else { usingPad=true; showCursor(false); } }
+  if(bNow&&!nav.b){ if(!$('#shop').classList.contains('hidden')) closeShop(); else if(_fishShopOpen) closeFishShop(); else if(state===ST.PAUSE) togglePause(); else { usingPad=true; showCursor(false); } }
   nav.b=bNow;
   // Select (b[8]) — cycle camera zoom presets
   const selNow=!!(b[8]&&b[8].pressed);
@@ -8802,9 +8886,10 @@ function initTouch(){
   ['Move','Beam','Fire','StrafeL','StrafeR','FireR','Boost'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
   _tEl.overlay=$('#touchOverlay');   // element id is #touchOverlay, NOT #tOverlay — query it explicitly (this was the bug that kept the overlay hidden)
   // tap the quest/ABDUCT box (saucer) or the FBI center badge to pause — use pointerdown for instant touch response
-  const _tapPause=e=>{ e.preventDefault(); if(state===ST.PLAY||state===ST.DEFENSE) togglePause(); };
+  const _tapPause=e=>{ e.preventDefault(); if(state===ST.PLAY||state===ST.DEFENSE||state===ST.FISHING) togglePause(); };
   const qBox=$('#questBox'); if(qBox){ qBox.addEventListener('pointerdown',_tapPause); qBox.onclick=_tapPause; }
   const fbiC=$('#fbiCenter'); if(fbiC){ fbiC.addEventListener('pointerdown',_tapPause); fbiC.onclick=_tapPause; }
+  const fq=$('#fishQuota'); if(fq){ fq.addEventListener('pointerdown',_tapPause); fq.onclick=_tapPause; }
   // show saucer buttons by default
   _showTouchMode('saucer');
   // wire up all menu buttons for touch: tap-down highlight + release click
@@ -8876,7 +8961,7 @@ function initTouch(){
     if(!_isTouchDevice)return;
     for(const t of e.changedTouches){
       const el=document.elementFromPoint(t.clientX,t.clientY);
-      if(el&&el.closest&&el.closest('.tBtn, input, .settingRow, .segbtn, .selarrow, #pause, #menu, #levels, #audioGate, #questBox, #fbiCenter, #timer, #fbiTimer')) continue;
+      if(el&&el.closest&&el.closest('.tBtn, input, .settingRow, .segbtn, .selarrow, #pause, #menu, #levels, #audioGate, #questBox, #fbiCenter, #timer, #fbiTimer, #fishQuota')) continue;
       const left=t.clientX<window.innerWidth*0.4 && t.clientY>window.innerHeight-270;  // bottom-left 40% wide, up to the button-cluster top edge = L-thumb zone; rest = camera
       if(left){
         if(_tMoveId===null){                       // L-thumb joystick (movement)
