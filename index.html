@@ -7740,16 +7740,19 @@ function pierGroundY(x,z){
 function onPierHead(x,z){ const P=_fishPierDef; if(!P) return false; const along=(x-P.sx)*P.dx+(z-P.sz)*P.dz; return pierGroundY(x,z)!=null && along>P.len-1.6; }
 // castable from any shore/bridge edge: scan a few rings out (not just one tight one) so you're "at the spot" whenever water is within reach, not only on the pier head
 function nearDeepWater(x,z){ for(let r=2.4;r<=5.2;r+=1.4){ for(let a=0;a<TAU;a+=TAU/10){ if(heightAt(x+Math.cos(a)*r,z+Math.sin(a)*r)<WATER_LEVEL-0.2) return true; } } return false; }
-// remove any pedestrian/animal/vehicle/foliage/structure whose centre falls inside the bait-hut footprint, so nothing
-// spawns clipping through the shop. The hut is 5.6(width)×4.8(depth), storefront +Z along (dx,dz); we test in that local
-// frame with a small margin. Rig meshes tagged userData.baitRig (the hut/pier/boat themselves) are never purged.
+// keep-clear zone around the shop AND the front of its dock, so nothing spawns clipping the hut OR blocking the doorway/
+// walkway (a PYRAMIDS pyramid was landing right in front of the store). The zone is a corridor in the hut's local frame,
+// storefront +Z along (dx,dz): it runs from just BEHIND the hut, through the door, out to the shore end of the dock, and is
+// wider than the hut so nothing crowds the sides. Each object is tested against its OWN footprint radius so a big structure
+// (pyramid r≈11) is cleared even when its centre sits outside the corridor. Rig meshes tagged userData.baitRig survive.
 function clearInsideBaitShop(hx,hz,dx,dz){
-  const halfDepth=2.4+0.6, halfWidth=2.8+0.6;   // hut half-dims + a little clearance so nothing pokes through a wall
-  const inside=o=>{ if(!o||!o.position||(o.userData&&o.userData.baitRig)) return false;
-    const rx=o.position.x-hx, rz=o.position.z-hz, along=rx*dx+rz*dz, perp=rx*(-dz)+rz*dx;
-    return Math.abs(along)<halfDepth && Math.abs(perp)<halfWidth; };
-  for(let i=targets.length-1;i>=0;i--){ const o=targets[i]; if(inside(o)){ scene.remove(o); disposeObj(o); targets.splice(i,1); const ci=chasers.indexOf(o); if(ci>=0)chasers.splice(ci,1); } }
-  for(let i=decor.length-1;i>=0;i--){ const o=decor[i]; if(o.userData&&(o.userData.folKind||o.userData.struct)&&inside(o)){ scene.remove(o); disposeObj(o); decor.splice(i,1); } }
+  const backLim=3.5, fwdLim=HUT_IN+4.5, halfWidth=5.0;   // behind the hut → past the door → shore end of the dock; generous width
+  const objR=o=>{ const u=o.userData; if(!u) return 0; if(u.collR) return u.collR; if(u.structKind) return structRadius(u.structKind); if(u.struct) return 4; return 0.6; };
+  const zoneHit=o=>{ if(!o||!o.position||(o.userData&&o.userData.baitRig)) return false;
+    const r=objR(o), rx=o.position.x-hx, rz=o.position.z-hz, along=rx*dx+rz*dz, perp=rx*(-dz)+rz*dx;
+    return along>-(backLim+r) && along<fwdLim+r && Math.abs(perp)<halfWidth+r; };
+  for(let i=targets.length-1;i>=0;i--){ const o=targets[i]; if(zoneHit(o)){ scene.remove(o); disposeObj(o); targets.splice(i,1); const ci=chasers.indexOf(o); if(ci>=0)chasers.splice(ci,1); } }
+  for(let i=decor.length-1;i>=0;i--){ const o=decor[i]; if(o.userData&&(o.userData.folKind||o.userData.struct)&&zoneHit(o)){ scene.remove(o); disposeObj(o); decor.splice(i,1); } }
 }
 
 // unit shore normal pointing INTO the water = the terrain's steepest-descent direction (perpendicular to the waterline)
