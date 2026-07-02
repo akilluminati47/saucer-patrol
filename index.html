@@ -2137,15 +2137,23 @@ function buildTarget(kind, biome, forceMale){
 
   // place
   if(kind==='boat' && biome.water){
-    // ocean biome: place boat on water surface in shallows near coast
-    for(let i=0;i<30;i++){
+    // ocean biome: place boat on water surface in shallows near coast. Road clearance must beat the tarmac ribbon:
+    // ROAD_HALF=5.6 + hull size + _roadPts sampling gaps — the old 6 let boats park ON the causeway/bridge decks.
+    // NOTE: don't sentinel on groundY===0 — WATER_LEVEL IS 0, so that "unplaced" check read true after a GOOD
+    // placement too and the random last-resort overwrote every boat (dumping them on roads/land).
+    const boatRoadClear=ROAD_HALF+4.5;
+    let boatPlaced=false;
+    for(let i=0;i<40 && !boatPlaced;i++){
       const tx=rand(-WORLD*0.78,WORLD*0.78), tz=rand(-WORLD*0.78,WORLD*0.78);
       const th=heightAt(tx,tz);
-      if(th<WATER_LEVEL+0.3 && th>WATER_LEVEL-1.5 && !nearRoad(tx,tz,6)){
-        g.position.set(tx, WATER_LEVEL+0.06, tz); g.userData.groundY=WATER_LEVEL; break;
+      if(th<WATER_LEVEL+0.3 && th>WATER_LEVEL-1.5 && !nearRoad(tx,tz,boatRoadClear)){
+        g.position.set(tx, WATER_LEVEL+0.06, tz); g.userData.groundY=WATER_LEVEL; boatPlaced=true;
       }
     }
-    if(g.userData.groundY===0){ const bx=rand(-WORLD*0.78,WORLD*0.78), bz=rand(-WORLD*0.78,WORLD*0.78); g.position.set(bx,WATER_LEVEL+0.06,bz); g.userData.groundY=WATER_LEVEL; }  // fallback: stay on water
+    for(let i=0;i<40 && !boatPlaced;i++){   // no shallow spot found → ANY open water, still off the tar (old fallback ignored roads entirely)
+      const bx=rand(-WORLD*0.78,WORLD*0.78), bz=rand(-WORLD*0.78,WORLD*0.78);
+      if(heightAt(bx,bz)<WATER_LEVEL+0.3 && !nearRoad(bx,bz,boatRoadClear)){ g.position.set(bx,WATER_LEVEL+0.06,bz); g.userData.groundY=WATER_LEVEL; boatPlaced=true; } }
+    if(!boatPlaced){ const bx=rand(-WORLD*0.78,WORLD*0.78), bz=rand(-WORLD*0.78,WORLD*0.78); g.position.set(bx,WATER_LEVEL+0.06,bz); g.userData.groundY=WATER_LEVEL; }  // last resort: stay on water
   } else if(kind!=='boat' && biome.water){
     g.position.copy(randomCoastalPos(1,6));
   } else if(category==='person'){
@@ -6247,6 +6255,9 @@ function updateFade(dt,T){
     const speed = t>0.7 ? lerp(0,240,clamp((t-0.7)/1.3,0,1)) : lerp(0,14,clamp(t/0.7,0,1));
     s.position.x+=_escDir.x*speed*dt; s.position.z+=_escDir.z*speed*dt;
     Shield.hit(); Shield.update(dt,T);                           // keep the force-field bubble lit the whole escape
+    // rig diesel revs DOWN through the hyper-jump — endDefenseWin leaves ST.DEFENSE for ST.FADE, so updateDefense's
+    // locked rev-down never runs on a win and the engine stayed stuck at the last driving rev between rounds
+    if(_engRev>0.002){ _engRev=lerp(_engRev,0,1-Math.pow(0.05,dt)); Audio.setHumveeEngine(_engRev); }
     if(Math.random()<0.7){ const p=s.position.clone().addScaledVector(_escDir,-4).add(new THREE.Vector3(rand(-2,2),rand(-2,2),rand(-2,2))); Particles.burst(p,0x9effff,2,1,0); }
     camera.position.lerpVectors(_escCamA,_escZoomTo, clamp(_escapeT/3.5,0,1));   // gentle dolly from the rig
     // LEVEL look: track only the saucer's ground position, never its height → the camera stays grounded and never tilts up to follow it
@@ -7178,6 +7189,7 @@ function startDefense(){
   Audio.init(); Audio.resume();
   state=ST.DEFENSE; _defenseLocked=false; fbiHits=0; fbiHitsNeeded=Math.min(40,20+Math.floor((level-1)/12)*10); _abductT=0; fbiAbducted=0; fbiLoseAbduct=40; fbiTimer=90; _boostCharge=0; Audio.setAmbientActive(false);
   fbiAmmoMax=FBI_AMMO_MAX; fbiAmmo=fbiAmmoMax; fbiReload=0; fbiCooldown=0; aiTarget=null; aiBeamTurbo=false; saucerHitT=0; clearRockets(); _wreckSmoke=[]; _sunkCops=[];
+  _engRev=0; Audio.setHumveeEngine(0);   // fresh round starts at idle — no engine update runs during the 4s intro pan, so any leftover rev (win escape / warp-cruise setEngine(1)) would keep playing through it
   _locked=false; _lockT=0; _lockOffT=0; _lockBeepT=0; _lockFireT=0;   // reset rocket lock-on each round
   Audio.beamSpatial(true);    // the NPC saucer's beam pans in 3D this mode
   // park the saucer over a built-up spot FAR out on the map (somewhere worth finding, not an empty field)
@@ -8122,7 +8134,14 @@ function updateFishing(dt,T){
   if(slideEdge && !carrying && !_autoWalk && _slideT<=0 && _jumpY<=0.06 && _castPhase==='ready' && moving){
     const al=Math.hypot(moveX,moveZ)||1; _slideVX=moveX/al; _slideVZ=moveZ/al; _slideT=0.4; _anglerYaw=Math.atan2(_slideVX,_slideVZ); try{Audio.sfx.slide();}catch(e){}
   }
-  const crouching = !!inp.slide && !moving && _slideT<=0 && !carrying && _jumpY<=0.02 && _castPhase==='ready' && !_autoWalk;   // hold slide with no momentum → crouch
+  // ambient traffic drives straight THROUGH the angler (no car-vs-angler collision) — force a duck while a car is
+  // passing so he squats under it instead of standing through the bodywork. Vertical gate keeps bank walks under a
+  // bridge span free (deck traffic overhead doesn't duck him); skipped mid-jump so hopping a car still reads as a hop.
+  let carDuck=false;
+  if(_jumpY<=0.6){ for(const c of traffic){ const cg=c.g; if(!cg.userData.alive || cg.userData.beamed) continue;
+    const cdx=cg.position.x-_angler.position.x, cdz=cg.position.z-_angler.position.z;
+    if(cdx*cdx+cdz*cdz<2.7*2.7 && Math.abs(cg.position.y-_angler.position.y)<2.2){ carDuck=true; break; } } }
+  const crouching = carDuck || (!!inp.slide && !moving && _slideT<=0 && !carrying && _jumpY<=0.02 && _castPhase==='ready' && !_autoWalk);   // hold slide with no momentum → crouch; traffic passing through forces the duck
   if(crouching && !_crouchPrev){ try{Audio.sfx.duck();}catch(e){} } _crouchPrev=crouching;   // one-shot quick-duck sfx on the stand→crouch transition
   let speed = (carrying?4.2 : sprinting?9.2 : 5.2) * 1.66;   // manual movement +66% overall
   if(_slideT>0){ _slideT-=dt; moveX=_slideVX; moveZ=_slideVZ; moving=true; speed=(4+12*clamp(_slideT/0.4,0,1))*1.66; }   // slide owns movement: fast snappy launch → quick decel
@@ -9770,6 +9789,13 @@ if(DEBUG){
 /* dev-only state hooks for screenshot/QA tooling — only active with ?dbg=1, inert otherwise */
 if(new URLSearchParams(location.search).has('dbg')){
   window.__dbg={ ST, startGame, startDefense, togglePause, genBiome, THREE, scene, camera, renderer, roadDeckY,
+    // round-flow / spawn / angler QA hooks
+    endDefenseWin, startFishing, nearRoad,
+    get engRev(){return _engRev;},
+    get traffic(){return traffic;},
+    get targets(){return targets;},
+    get angler(){return _angler;},
+    get fishIntro(){return _fishIntro;},
     get state(){return state;}, set state(v){state=v;},
     get level(){return level;}, set level(v){level=v;},
     get intersections(){return _intersections;},
