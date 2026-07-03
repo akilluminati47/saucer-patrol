@@ -1714,6 +1714,7 @@ function _viewToggle(inp){ const v=!!inp.selectView; if(v&&!_viewPrev) _fishView
 let _cornField=null;           // FARMLANDS: a lake-sized corn plot laid in rows parallel to a road
 const _cornBenders=[];         // corn InstancedMeshes whose tufts bend away from passing humvees {im,baseM,bx,bz,lean,ax,az}
 const _crows=[];               // crows that graze the corn + flee the saucer/beam/humvee
+const _gulls=[], _gullRipples=[];   // ISLES sea gulls — never land, orbit the sky + dip for fish; their touch-rings live here (self-animated, not the fishing _ripples)
 let _playerBeaming=false;      // true while the player's tractor beam is firing (scares crows from afar)
 const _lampHalos=[];           // lit lamppost glow halos for breathing animation
 const _lampGroundGlows=[];   // ground glow discs under each lamp — breathe in sync with halo
@@ -2728,14 +2729,15 @@ function updateCornBend(dt){
 }
 function buildCrow(x,z,opts={}){
   const g=new THREE.Group(); const blk=mat(opts.bodyCol||'#15151a',{r:0.6,m:0.1});
+  const wng=opts.wingCol?mat(opts.wingCol,{r:0.6,m:0.1}):blk;   // gulls: grey-and-white variant tints wings+tail only
   const body=new THREE.Mesh(new THREE.SphereGeometry(0.26,8,7),blk); body.scale.set(0.8,0.7,1.25); body.position.y=0.32; g.add(body);
   const head=new THREE.Mesh(new THREE.SphereGeometry(0.16,7,6),blk); head.position.set(0,0.52,0.28); g.add(head);
-  const beak=new THREE.Mesh(new THREE.ConeGeometry(0.06,0.22,5),mat('#e0a02a',{r:0.5})); beak.rotation.x=Math.PI/2; beak.position.set(0,0.5,0.48); g.add(beak);
-  const tail=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.04,0.34),blk); tail.position.set(0,0.32,-0.42); g.add(tail);
+  const beak=new THREE.Mesh(new THREE.ConeGeometry(0.06,0.22,5),mat(opts.beakCol||'#e0a02a',{r:0.5})); beak.rotation.x=Math.PI/2; beak.position.set(0,0.5,0.48); g.add(beak);
+  const tail=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.04,0.34),wng); tail.position.set(0,0.32,-0.42); g.add(tail);
   const mkWing=sgn=>{ const piv=new THREE.Group(); piv.position.set(0.1*sgn,0.4,0.02);
-    const w=new THREE.Mesh(new THREE.BoxGeometry(0.5,0.04,0.34),blk); w.position.x=0.26*sgn; piv.add(w); g.add(piv); return piv; };
+    const w=new THREE.Mesh(new THREE.BoxGeometry(0.5,0.04,0.34),wng); w.position.x=0.26*sgn; piv.add(w); g.add(piv); return piv; };
   const wingL=mkWing(1), wingR=mkWing(-1);
-  [-0.07,0.07].forEach(sx=>{ const e=new THREE.Mesh(new THREE.SphereGeometry(0.03,5,5),mat('#ffd24a',{e:0xffd24a,ei:0.5})); e.position.set(sx,0.56,0.4); g.add(e); });
+  [-0.07,0.07].forEach(sx=>{ const e=new THREE.Mesh(new THREE.SphereGeometry(0.03,5,5),opts.eyeCol?mat(opts.eyeCol,{r:0.3}):mat('#ffd24a',{e:0xffd24a,ei:0.5})); e.position.set(sx,0.56,0.4); g.add(e); });
   g.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
   g.position.set(x,heightAt(x,z),z); g.scale.setScalar(opts.scale||rand(1.1,1.4));
   g.userData.noBlock=true;   // crows fly/hop — never a collision blocker
@@ -2771,6 +2773,27 @@ function spawnVillageBirds(){
     }
   }
   DBG.log('VILLAGE birds='+made);
+}
+function spawnGulls(){
+  // ISLES: 3-4 gulls (white crows, 15% grey-and-white, yellow beaks, 20% bigger) — a pair plus a solo,
+  // or two pairs. They NEVER land: each group shares a sky orbit; updateGulls handles the fish dips.
+  const n=randInt(3,4); let left=n, gi=0;
+  while(left>0){
+    const size=(left>=2 && (gi===0 || Math.random()<0.5))?2:1;   // first group is always the pair; any remainder pairs up half the time
+    let cx=0,cz=0;                                               // orbit home over open water
+    for(let t=0;t<24;t++){ const px=rand(-WORLD*0.55,WORLD*0.55), pz=rand(-WORLD*0.55,WORLD*0.55); if(!onLand(px,pz)){ cx=px; cz=pz; break; } }
+    const orbit={cx,cz,ra:rand(26,44),rb:rand(20,34),y:WATER_LEVEL+rand(17,26),spd:(Math.random()<0.5?1:-1)*rand(0.42,0.6),driftT:rand(16,30)};
+    for(let i=0;i<size;i++){
+      const grey=Math.random()<0.15;
+      const b=buildCrow(cx,cz,{bodyCol:'#f2f5f8',wingCol:grey?'#9aa6ae':'#f2f5f8',beakCol:'#f5c518',eyeCol:'#15151a',scale:rand(1.1,1.4)*1.2});
+      b.orbit=orbit; b.state='cruise'; b.dipT=rand(8,22); b.prey=null;
+      b.ang=rand(0,TAU)+i*0.85;                                  // pair mate trails ~0.85 rad behind on the same ellipse
+      b.g.position.set(cx+Math.cos(b.ang)*orbit.ra, orbit.y, cz+Math.sin(b.ang)*orbit.rb);
+      _gulls.push(b);
+    }
+    left-=size; gi++;
+  }
+  DBG.log('GULLS n='+_gulls.length);
 }
 /* ====== METROPOLIS CENTRAL PARK + SQUIRRELS ====== */
 function parkGrassTex(){   // green speckled grass, squircle alpha so it reads as a rounded park lawn (like the corn soil)
@@ -4515,6 +4538,8 @@ function genBiome(idx){
   buildRoadsAndPower();
   // FARMLANDS: lay a lake-sized corn field beside a road + drop in its grazing crows (old corn/crows already disposed with decor above)
   _cornField=null; _crows.length=0; _cornBenders.length=0;
+  _gulls.length=0;                                                       // gull bodies live in decor (already disposed above); their rings are scene-only
+  for(const r of _gullRipples){ scene.remove(r.m); disposeObj(r.m); } _gullRipples.length=0;
   if(B.key==='FARMLANDS') buildCornField();
   if(B.key==='FARMLANDS' && lakes.length){ const lk=lakes[0];   // one turtle paddling on the farmland lake
     const a=rand(0,TAU), d=rand(0,lk.r*0.45), tx=lk.x+Math.cos(a)*d, tz=lk.z+Math.sin(a)*d;
@@ -4668,6 +4693,7 @@ function genBiome(idx){
       do{ fx=rand(-WORLD*0.7,WORLD*0.7); fz=rand(-WORLD*0.7,WORLD*0.7); }while(++tries<20 && onLand(fx,fz));
       if(!onLand(fx,fz)){ const fish=buildFish(fx,WATER_LEVEL-rand(0.5,2.5),fz); scene.add(fish); _fishes.push(fish); }
     }
+    spawnGulls();   // gulls ride the sky over the same water (after the fish so their first dips have targets)
   }
   // ISLES: decorate large island centers with no nearby targets (bald spots)
   if(B.water){
@@ -5370,6 +5396,69 @@ function updateBirds(dt,T){
     }
   }
 }
+/* ---- gulls: never land — orbit the sky in their groups, drift to fresh patches of water, and swoop
+   a beak-dip onto a live fish: touch-ring ripple + splash, the fish despawns and ONE respawns out in
+   open water (the fisherman/angler catches pay back two; the gull's is net-zero so the pond count holds) ---- */
+function _gullFishOK(f){ const u=f.userData; return u.alive && !u.hooked && !u.hookPhase && !u.myFisherman && f!==_biteFish; }
+function spawnGullRing(x,z){ const ring=new THREE.Mesh(new THREE.RingGeometry(0.18,0.34,22), new THREE.MeshBasicMaterial({color:0xbfe8ff,transparent:true,opacity:0.7,side:THREE.DoubleSide}));
+  ring.rotation.x=-Math.PI/2; ring.position.set(x,WATER_LEVEL+0.05,z); ring.renderOrder=2; scene.add(ring); _gullRipples.push({m:ring,t:0}); }
+function updateGulls(dt,T){
+  if(!_gulls.length && !_gullRipples.length) return;
+  for(const c of _gulls){
+    c.t+=dt; const g=c.g, o=c.orbit, px=g.position.x, pz=g.position.z;
+    const cruise=c.state==='cruise';
+    const a=Math.sin(c.t*(cruise?9:14))*(cruise?0.55:0.9)+0.08;    // lazy sea-bird glide-flap; harder beats through the swoop
+    c.wingL.rotation.z=a; c.wingR.rotation.z=-a;
+    if(cruise){
+      o.driftT-=dt;
+      if(o.driftT<=0){ o.driftT=rand(16,30);                       // wander the orbit to a fresh patch of open water
+        for(let t=0;t<24;t++){ const nx=rand(-WORLD*0.55,WORLD*0.55), nz=rand(-WORLD*0.55,WORLD*0.55); if(!onLand(nx,nz)){ o.cx=nx; o.cz=nz; break; } } }
+      c.ang+=o.spd*dt;
+      const tx=o.cx+Math.cos(c.ang)*o.ra, tz=o.cz+Math.sin(c.ang)*o.rb, k=1-Math.pow(0.02,dt);
+      g.position.x=lerp(px,tx,k); g.position.z=lerp(pz,tz,k);
+      const ty=Math.max(o.y+Math.sin(T*1.1+c.flap)*0.8, heightAt(g.position.x,g.position.z)+7);   // ride the sky but clear any island crest below
+      g.position.y=lerp(g.position.y,ty,1-Math.pow(0.05,dt));
+      g.rotation.z=clamp(-o.spd*0.5,-0.5,0.5); g.rotation.x=lerp(g.rotation.x,-0.1,k);
+      c.dipT-=dt;
+      if(c.dipT<=0){                                               // time to fish: swoop the nearest free fish in range
+        let best=null,bd=70*70;
+        for(const f of _fishes){ if(!_gullFishOK(f)) continue; const dd=(f.position.x-g.position.x)**2+(f.position.z-g.position.z)**2; if(dd<bd){ bd=dd; best=f; } }
+        if(best && !_crowThreat(best.position.x,best.position.z)){ c.state='dip'; c.prey=best; }
+        else c.dipT=rand(4,8);                                     // nothing in reach (or a menace below) — try again shortly
+      }
+    } else if(c.state==='dip'){
+      const f=c.prey;
+      if(!f || !_gullFishOK(f) || _crowThreat(g.position.x,g.position.z)){ c.prey=null; c.state='climb'; }   // prey hooked/taken mid-swoop or menace under the dive → pull up empty
+      else{
+        const k=1-Math.pow(0.012,dt);
+        g.position.x=lerp(px,f.position.x,k); g.position.z=lerp(pz,f.position.z,k);   // track the swimmer live
+        g.position.y=lerp(g.position.y,WATER_LEVEL+0.35,1-Math.pow(0.04,dt));
+        g.rotation.x=lerp(g.rotation.x,0.5,k); g.rotation.z=lerp(g.rotation.z,0,k);   // beak-first flare into the water
+        if(Math.hypot(f.position.x-g.position.x,f.position.z-g.position.z)<0.9 && g.position.y<WATER_LEVEL+0.8){
+          spawnGullRing(f.position.x,f.position.z);                // beak touches: circle ripple + spray, fish gone
+          Particles.burst(new THREE.Vector3(f.position.x,WATER_LEVEL+0.1,f.position.z),0xbfe8ff,8,2.5,3,0.3,0.6,1);
+          f.userData.alive=false; const fi=_fishes.indexOf(f); if(fi>=0)_fishes.splice(fi,1); scene.remove(f); disposeObj(f);
+          let fx=f.position.x, fz=f.position.z, tries=0;           // replace ONE somewhere in open water (fallback: where it was caught, so the count never thins)
+          do{ const nx=rand(-WORLD*0.7,WORLD*0.7), nz=rand(-WORLD*0.7,WORLD*0.7); if(!onLand(nx,nz)){ fx=nx; fz=nz; break; } }while(++tries<20);
+          const nf=buildFish(fx,WATER_LEVEL-rand(0.5,2.5),fz); scene.add(nf); _fishes.push(nf);
+          DBG.log('GULL catch @('+Math.round(g.position.x)+','+Math.round(g.position.z)+') fish='+_fishes.length);
+          c.prey=null; c.state='climb';
+        }
+      }
+    } else {                                                       // climb: haul back up to the group's orbit
+      const k=1-Math.pow(0.02,dt);
+      g.position.x=lerp(px,o.cx+Math.cos(c.ang)*o.ra,k); g.position.z=lerp(pz,o.cz+Math.sin(c.ang)*o.rb,k);
+      g.position.y=lerp(g.position.y,o.y,1-Math.pow(0.2,dt));
+      g.rotation.x=lerp(g.rotation.x,-0.1,k); g.rotation.z=lerp(g.rotation.z,0,k);
+      if(Math.abs(g.position.y-o.y)<1.2){ c.state='cruise'; c.dipT=rand(12,26);
+        c.ang=Math.atan2((g.position.z-o.cz)/(o.rb||1),(g.position.x-o.cx)/(o.ra||1)); }   // rejoin the ellipse where we are — no snap
+    }
+    const vx=g.position.x-px, vz=g.position.z-pz; if(Math.hypot(vx,vz)>1e-3) g.rotation.y=Math.atan2(vx,vz);
+  }
+  for(let i=_gullRipples.length-1;i>=0;i--){ const r=_gullRipples[i]; r.t+=dt; const s=1+r.t*7;   // self-animated rings (fishing's updateRipples only runs in ST.FISHING)
+    r.m.scale.set(s,s,1); r.m.material.opacity=Math.max(0,0.7*(1-r.t/1.1));
+    if(r.t>1.1){ scene.remove(r.m); disposeObj(r.m); _gullRipples.splice(i,1); } }
+}
 function updateLampHalos(T){
   const isDay=curWeather==='day';
   for(let i=0;i<_lampHalos.length;i++){
@@ -5429,7 +5518,7 @@ function frame(){
   }
 
   if(state===ST.PLAY||state===ST.TRANSITION||state===ST.DEFENSE) updateReturning(dt);  // beam-released targets ride back down
-  if(state!==ST.MENU && state!==ST.PAUSE && state!==ST.FADE){ updateFish(dt,T); updateBirds(dt,T); }
+  if(state!==ST.MENU && state!==ST.PAUSE && state!==ST.FADE){ updateFish(dt,T); updateBirds(dt,T); updateGulls(dt,T); }
   updateLampHalos(T);
   navPoll();   // controller navigation of menus
 
@@ -9796,6 +9885,8 @@ if(new URLSearchParams(location.search).has('dbg')){
     get targets(){return targets;},
     get angler(){return _angler;},
     get fishIntro(){return _fishIntro;},
+    get gulls(){return _gulls;},
+    get fishes(){return _fishes;},
     get state(){return state;}, set state(v){state=v;},
     get level(){return level;}, set level(v){level=v;},
     get intersections(){return _intersections;},
