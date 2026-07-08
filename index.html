@@ -5407,7 +5407,8 @@ function updateGulls(dt,T){
   for(const c of _gulls){
     c.t+=dt; const g=c.g, o=c.orbit, px=g.position.x, pz=g.position.z;
     const cruise=c.state==='cruise';
-    const a=Math.sin(c.t*(cruise?9:14))*(cruise?0.55:0.9)+0.08;    // lazy sea-bird glide-flap; harder beats through the swoop
+    const gliding=cruise||c.state==='align';                       // circling to line up is a glide; the dive + climb-out are hard-working beats
+    const a=Math.sin(c.t*(gliding?9:14))*(gliding?0.55:0.9)+0.08;  // lazy sea-bird glide-flap; harder beats through the swoop & climb
     c.wingL.rotation.z=a; c.wingR.rotation.z=-a;
     if(cruise){
       o.driftT-=dt;
@@ -5420,20 +5421,40 @@ function updateGulls(dt,T){
       g.position.y=lerp(g.position.y,ty,1-Math.pow(0.05,dt));
       g.rotation.z=clamp(-o.spd*0.5,-0.5,0.5); g.rotation.x=lerp(g.rotation.x,-0.1,k);
       c.dipT-=dt;
-      if(c.dipT<=0){                                               // time to fish: swoop the nearest free fish in range
+      if(c.dipT<=0){                                               // time to fish: pick the nearest free fish + set up a run-up so the dive comes STRAIGHT at it
         let best=null,bd=70*70;
         for(const f of _fishes){ if(!_gullFishOK(f)) continue; const dd=(f.position.x-g.position.x)**2+(f.position.z-g.position.z)**2; if(dd<bd){ bd=dd; best=f; } }
-        if(best && !_crowThreat(best.position.x,best.position.z)){ c.state='dip'; c.prey=best; }
+        if(best && !_crowThreat(best.position.x,best.position.z)){
+          c.state='align'; c.prey=best; c.alignT=0;
+          c.runUp=rand(13,19); c.diveH=rand(7,10);                 // how far back + how high the launch point sits from the fish
+          const sgn=Math.random()<0.5?-1:1;                        // circle in from one side or the other → a banking approach, not a straight drop
+          c.diveHeading=Math.atan2(g.position.x-best.position.x, g.position.z-best.position.z)+sgn*rand(0.9,1.5);
+        }
         else c.dipT=rand(4,8);                                     // nothing in reach (or a menace below) — try again shortly
       }
-    } else if(c.state==='dip'){
+    } else if(c.state==='align'){                                  // circle down to a launch point that lines the gull up dead-on with the fish
+      const f=c.prey;
+      if(!f || !_gullFishOK(f) || _crowThreat(g.position.x,g.position.z)){ c.prey=null; c.state='climb'; }
+      else{
+        c.alignT+=dt;
+        const diveH=WATER_LEVEL+c.diveH;
+        const ax=f.position.x+Math.sin(c.diveHeading)*c.runUp, az=f.position.z+Math.cos(c.diveHeading)*c.runUp;   // launch point trails the fish along the chosen heading
+        const k=1-Math.pow(0.03,dt);
+        g.position.x=lerp(px,ax,k); g.position.z=lerp(pz,az,k);
+        g.position.y=lerp(g.position.y,diveH,1-Math.pow(0.06,dt));   // slide down out of the orbit to the run-up altitude
+        const hx=Math.sin(g.rotation.y), hz=Math.cos(g.rotation.y), tox=ax-px, toz=az-pz, tol=Math.hypot(tox,toz)||1;
+        const cross=hx*(toz/tol)-hz*(tox/tol);                       // bank into the circling turn (roll toward the side it's curving to)
+        g.rotation.z=lerp(g.rotation.z,clamp(-cross*1.5,-0.7,0.7),k); g.rotation.x=lerp(g.rotation.x,0.06,k);
+        if((Math.hypot(ax-g.position.x,az-g.position.z)<4 && Math.abs(g.position.y-diveH)<3) || c.alignT>4){ c.state='dive'; }   // lined up (or long enough) → commit the swoop
+      }
+    } else if(c.state==='dip' || c.state==='dive'){                // dive: a committed, straight beeline swoop at the fish
       const f=c.prey;
       if(!f || !_gullFishOK(f) || _crowThreat(g.position.x,g.position.z)){ c.prey=null; c.state='climb'; }   // prey hooked/taken mid-swoop or menace under the dive → pull up empty
       else{
-        const k=1-Math.pow(0.012,dt);
-        g.position.x=lerp(px,f.position.x,k); g.position.z=lerp(pz,f.position.z,k);   // track the swimmer live
-        g.position.y=lerp(g.position.y,WATER_LEVEL+0.35,1-Math.pow(0.04,dt));
-        g.rotation.x=lerp(g.rotation.x,0.5,k); g.rotation.z=lerp(g.rotation.z,0,k);   // beak-first flare into the water
+        const k=1-Math.pow(0.02,dt);
+        g.position.x=lerp(px,f.position.x,k); g.position.z=lerp(pz,f.position.z,k);   // track the swimmer live along the run-up line
+        g.position.y=lerp(g.position.y,WATER_LEVEL+0.35,1-Math.pow(0.045,dt));
+        g.rotation.x=lerp(g.rotation.x,0.6,k); g.rotation.z=lerp(g.rotation.z,0,k);   // beak-first flare into the water
         if(Math.hypot(f.position.x-g.position.x,f.position.z-g.position.z)<0.9 && g.position.y<WATER_LEVEL+0.8){
           spawnGullRing(f.position.x,f.position.z);                // beak touches: circle ripple + spray, fish gone
           Particles.burst(new THREE.Vector3(f.position.x,WATER_LEVEL+0.1,f.position.z),0xbfe8ff,8,2.5,3,0.3,0.6,1);
@@ -5445,12 +5466,13 @@ function updateGulls(dt,T){
           c.prey=null; c.state='climb';
         }
       }
-    } else {                                                       // climb: haul back up to the group's orbit
-      const k=1-Math.pow(0.02,dt);
-      g.position.x=lerp(px,o.cx+Math.cos(c.ang)*o.ra,k); g.position.z=lerp(pz,o.cz+Math.sin(c.ang)*o.rb,k);
-      g.position.y=lerp(g.position.y,o.y,1-Math.pow(0.2,dt));
-      g.rotation.x=lerp(g.rotation.x,-0.1,k); g.rotation.z=lerp(g.rotation.z,0,k);
-      if(Math.abs(g.position.y-o.y)<1.2){ c.state='cruise'; c.dipT=rand(12,26);
+    } else {                                                       // climb: FLAP back up to the orbit — a gradual, wing-pumped ascent, nose-up, never a snap
+      const orbX=o.cx+Math.cos(c.ang)*o.ra, orbZ=o.cz+Math.sin(c.ang)*o.rb, k=1-Math.pow(0.05,dt);
+      g.position.x=lerp(px,orbX,k); g.position.z=lerp(pz,orbZ,k);
+      const beat=Math.max(0,Math.sin(c.t*14));                     // gain height on the downstroke of each flap
+      g.position.y=Math.min(o.y, g.position.y+(5+6*beat)*dt);      // ~5–11 u/s, pulsing with the wingbeats
+      g.rotation.x=lerp(g.rotation.x,-0.5,k); g.rotation.z=lerp(g.rotation.z,0,k);   // nose-up climb attitude
+      if(o.y-g.position.y<1.0){ c.state='cruise'; c.dipT=rand(12,26);
         c.ang=Math.atan2((g.position.z-o.cz)/(o.rb||1),(g.position.x-o.cx)/(o.ra||1)); }   // rejoin the ellipse where we are — no snap
     }
     const vx=g.position.x-px, vz=g.position.z-pz; if(Math.hypot(vx,vz)>1e-3) g.rotation.y=Math.atan2(vx,vz);
