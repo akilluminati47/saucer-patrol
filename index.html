@@ -706,7 +706,7 @@
   <div class="big-emoji" id="clearEmoji"><img src="assets/clear.png" alt="biome cleared" style="height:108px;width:auto;vertical-align:middle"></div>
   <div class="title glow" style="font-size:46px">BIOME CLEARED!</div>
   <div id="clearStats" class="panel holo" style="padding:18px 30px"></div>
-  <div class="row"><button class="btn" id="nextBtn">FLY TO NEXT BIOME</button><button class="btn alt" id="shopBtn">🧬 DNA SHOP</button></div>
+  <div class="row"><button class="btn" id="nextBtn">FLY TO NEXT BIOME</button><button class="btn alt" id="shopBtn">DNA SHOP</button></div>
 </div>
 
 <!-- DNA SHOP -->
@@ -714,7 +714,7 @@
   <div class="card panel holo" style="text-align:center;min-width:440px;max-width:600px">
     <div class="termhead"><span class="dot"></span>SAUCER LOADOUT · DNA SHOP<span class="grow"></span></div>
     <h2 class="glow" style="letter-spacing:3px">COSMETICS</h2>
-    <div style="margin:6px 0 14px;font-size:15px">🧬 DNA points: <b id="shopDNA" style="color:var(--warn)">0</b></div>
+    <div style="margin:6px 0 14px;font-size:15px">DNA points: <b id="shopDNA" style="color:var(--warn)">0</b></div>
     <div id="shopItems" class="biomeChips" style="grid-template-columns:repeat(4,1fr);gap:10px"></div>
     <div id="shopHint" style="margin-top:14px;font-size:13px;opacity:.92">Click to buy · click an owned item to equip / unequip</div>
     <div class="row"><button class="btn alt" id="shopBackBtn">BACK</button></div>
@@ -2581,7 +2581,7 @@ function buildFoliage(kind,rc=8,pos,roadClr=14){
   const _isEver = kind==='evergreen';
   if(pos){
     const h=heightAt(pos.x,pos.z);
-    if(h<0.3||h>(_isEver?28:9)) return null;          // evergreens are allowed up onto the hills
+    if(h<0.3||h>((_isEver||inPark(pos.x,pos.z))?28:9)) return null;   // evergreens are allowed up onto the hills; the central-park lawn plants wherever its block lands (a city hill block used to reject EVERY tree/bush/rock → bare park)
     if(nearRoad(pos.x,pos.z,roadClr)) return null;
     if(inCornField(pos.x,pos.z,1.5)) return null;
     if(onVolcano(pos.x,pos.z)) return null;           // ISLES: never on a volcano cone
@@ -5180,10 +5180,10 @@ function levelCleared(){
   highFiveT=0;
   // stats
   $('#clearStats').innerHTML=
-    `<div style="font-size:22px;color:var(--neon)">${BIOMES[curBiomeIdx].key} secured 🛸</div>
+    `<div style="font-size:22px;color:var(--neon)">${BIOMES[curBiomeIdx].key} secured</div>
      <div style="margin-top:10px">Beings abducted: <b>${abducted}</b>${extras>0?` <span style="color:var(--warn)">(+${extras} extra)</span>`:''}</div>
-     <div style="margin-top:6px">🧬 DNA earned: <b style="color:var(--neon)">+${earned.toLocaleString('en-US')}</b></div>
-     <div>Total DNA: <b style="color:var(--warn)">${dna.toLocaleString('en-US')}</b></div>
+     <div style="margin-top:6px">DNA earned: <b style="color:var(--neon)">+${earned.toLocaleString('en-US')}</b></div>
+     <div>DNA points: <b style="color:var(--warn)">${dna.toLocaleString('en-US')}</b></div>
      <div style="opacity:.7;margin-top:6px">Max combo ×${combo}</div>`;
   $('#clearEmoji').style.display = cosmetics.solo ? 'none' : '';   // Solo Cockpit mod hides the clear.png banner
   $('#nextBtn').textContent = enabledModes.fbi ? 'FBI COUNTER-STRIKE' : 'FLY TO NEXT BIOME';
