@@ -1959,6 +1959,15 @@ function regenTerrain(B){
       h:rand(4.5,9.5), r:rand(58,88)});
     const nL=randInt(1,2);
     for(let i=0;i<nL;i++) lakes.push({x:rand(-WORLD*0.7,WORLD*0.7),z:rand(-WORLD*0.7,WORLD*0.7),d:rand(5.75,9),r:rand(26,46)});
+  } else if(B.key==='VILLAGE'){
+    // VILLAGE used to fall through to the tall (h 12-26) hilly default, whose steep peaks left little flat ground and
+    // bunched every hut/animal/tree onto the few plantable flats. Now soft, wide, low mounds — a rolling countryside
+    // that leaves plenty of open ground so the scatter never clusters against a cliff.
+    const nP=randInt(2,4);
+    for(let i=0;i<nP;i++) mtPeaks.push({x:rand(-WORLD,WORLD),z:rand(-WORLD,WORLD),
+      h:rand(4,8.5), r:rand(64,96)});
+    const nL=randInt(1,2);
+    for(let i=0;i<nL;i++) lakes.push({x:rand(-WORLD*0.7,WORLD*0.7),z:rand(-WORLD*0.7,WORLD*0.7),d:rand(5.5,9),r:rand(28,48)});
   } else {
     const nP = city?randInt(1,2):randInt(4,7);
     for(let i=0;i<nP;i++) mtPeaks.push({x:rand(-WORLD,WORLD),z:rand(-WORLD,WORLD),
@@ -3160,9 +3169,15 @@ function buildRoadRibbon(parent,a,b,width,others,polyUnits=-3){
       if(heightAt(pts[i].x,pts[i].z)>=WATER_LEVEL){ i++; continue; }
       const wS=i; while(i<=N && heightAt(pts[i].x,pts[i].z)<WATER_LEVEL) i++;
       const wE=i-1;
-      const bankA=Math.max(0,wS-EXT), bankB=Math.min(N,wE+EXT);
+      // Anchor each landing on the BANK RIDGE — the highest road point within reach of the water edge — instead of the
+      // low water's edge. The arch then SPRINGS from the top of the bank, so it never dips down to the shoreline and
+      // kinks back up onto the deck (the "lip" the old fixed EXT produced) and never lands in the water. The inner bank
+      // slope down to the water rides UNDER the elevated span; the outer slope descends normally from the ridge.
+      let bankA=wS, bankB=wE;
+      for(let k=wS;k>=Math.max(0,wS-EXT);k--) if(rys[k]>rys[bankA]) bankA=k;
+      for(let k=wE;k<=Math.min(N,wE+EXT);k++) if(rys[k]>rys[bankB]) bankB=k;
       const hA=rys[bankA], hB=rys[bankB];
-      if(hA<WATER_LEVEL+0.3||hB<WATER_LEVEL+0.3) continue;
+      if(hA<WATER_LEVEL+0.3||hB<WATER_LEVEL+0.3){ i=wE+1; continue; }   // both banks somehow still wet — no dry ridge to resolve onto
       // pre-scan terrain under the arch — crest must clear the highest point on either bank
       let maxTerrain=Math.max(hA,hB);
       for(let j=bankA;j<=bankB;j+=3){
@@ -3178,7 +3193,11 @@ function buildRoadRibbon(parent,a,b,width,others,polyUnits=-3){
         const env=0.04+0.96*(0.5-0.5*Math.cos(2*Math.PI*rawT));
         // asymmetric sine: rises gently from low bank, peaks near high bank
         const asymSin=rawT<peakBias?Math.sin(Math.PI/2*rawT/peakBias):Math.sin(Math.PI/2*(1-rawT)/(1-peakBias));
-        pts[j].x=lerp(ax,bx,rawT); pts[j].z=lerp(az,bz,rawT);
+        // STRAIGHTEN over the river, but blend back to the REAL road path at the banks (sin window = 0 at both ends)
+        // so the deck stays tangent-continuous with the approach and resolves cleanly on top of it — no kink where a
+        // curved approach used to meet the hard straight chord.
+        const owx=pts[j].x, owz=pts[j].z, sW=Math.sin(Math.PI*rawT);
+        pts[j].x=lerp(owx, lerp(ax,bx,rawT), sW); pts[j].z=lerp(owz, lerp(az,bz,rawT), sW);
         rys[j]=lerp(hA,hB,rawT)+env*(crest-lerp(hA,hB,rawT))*asymSin;
         archSpan[j]=true;
       }
@@ -3370,17 +3389,17 @@ function buildRoadRibbon(parent,a,b,width,others,polyUnits=-3){
       const A=pts[runStart], B=pts[runEnd], spanLen=Math.hypot(B.x-A.x,B.z-A.z);
       const minSpan=B.water?10:14;
       if(spanLen>=minSpan){
-        // PYRAMIDS: 3 columns spaced across the river valley only (never on land/ridges)
+        // PYRAMIDS: a full row of piers under the WHOLE elevated arch — over the river AND the high dry inner-bank
+        // slopes the ridge-anchored deck now spans — with the count scaling to the span so a long/tall bridge reads as
+        // a proper viaduct instead of a sparse three. A pier is skipped only where the deck already sits near the ground
+        // (the ridge landings), so none pokes up through the road at the ends.
         let idx, p;
         if(BIOMES[curBiomeIdx].key==='PYRAMIDS'){
-          let wStart=runStart, wEnd=runEnd;
-          while(wStart<=runEnd && heightAt(pts[wStart].x,pts[wStart].z)>=WATER_LEVEL) wStart++;
-          while(wEnd>=runStart && heightAt(pts[wEnd].x,pts[wEnd].z)>=WATER_LEVEL) wEnd--;
-          if(wStart<wEnd){
-            for(let j=0;j<3;j++){ idx=Math.round(lerp(wStart,wEnd,(j+1)/4)); p=pts[idx];
-              const col=doricColumn(p.x,p.z, heightAt(p.x,p.z)-1.5, rys[idx]-0.95); if(col){ col.scale.set(2,1,2); parent.add(col); _ringBlockers.push({x:p.x,z:p.z,r:1.3,top:rys[idx],isDecor:true}); }
-              pierCount++;
-            }
+          const nP=clamp(Math.round(spanLen/10), 3, 10);
+          for(let j=0;j<nP;j++){ idx=Math.round(lerp(runStart,runEnd,(j+1)/(nP+1))); p=pts[idx];
+            const gy=heightAt(p.x,p.z); if(rys[idx]-gy < 2.2) continue;      // near a landing → deck rides the ground, no pier needed
+            const col=doricColumn(p.x,p.z, gy-1.5, rys[idx]-0.95); if(col){ col.scale.set(2,1,2); parent.add(col); _ringBlockers.push({x:p.x,z:p.z,r:1.3,top:rys[idx],isDecor:true}); }
+            pierCount++;
           }
         } else {
           const nP=Math.min(B.water?12:5, Math.max(1, Math.round(spanLen/20)));
@@ -4350,12 +4369,13 @@ function centerSettings(){
 function noteHighScore(){ if(level>highScoreLevel){ highScoreLevel=level; saveGame(); } }
 // pick the next biome from the enabled set (random, avoid immediate repeat when possible)
 function nextBiomeIdx(){
-  const pool=(enabledBiomes&&enabledBiomes.length)?enabledBiomes.slice():BIOMES.map((_,i)=>i);
-  // prefer biomes not yet played THIS tier so a round actually covers the whole set before repeating
-  const fresh=pool.filter(i=>i!==curBiomeIdx && !sizeVisited.includes(i));
-  if(fresh.length) return pick(fresh);
-  const choices=pool.length>1?pool.filter(i=>i!==curBiomeIdx):pool;
-  return pick(choices.length?choices:pool);
+  // march through the enabled biomes in the order their badges appear (BIOMES index order), wrapping around —
+  // FARMLANDS→TOWNSHIP→…→PYRAMIDS→FARMLANDS — instead of jumping around at random, so a run tours the set in order
+  const pool=((enabledBiomes&&enabledBiomes.length)?enabledBiomes.slice():BIOMES.map((_,i)=>i))
+    .filter((v,i,a)=>a.indexOf(v)===i).sort((a,b)=>a-b);   // de-dupe + sort to chip order (re-enabled chips push to the end)
+  if(pool.length<=1) return pool[0]??0;
+  const at=pool.indexOf(curBiomeIdx);                       // current not in pool (just disabled) → −1 → wraps to pool[0]
+  return pool[(at+1)%pool.length];
 }
 const WEATHER_CYCLE=['day','sunset','night'];
 
@@ -4625,15 +4645,12 @@ function genBiome(idx){
   if(B.key==='METROPOLIS') quota = Math.min(99, quota*2);
   updateQuota();
   if(wPool.every(i=>sizeVisited.includes(i))){ sizeRound++; sizeVisited=[]; }
-  // time of day stays fixed for every biome in the rotation until all enabled biomes have been
-  // visited once at it, then the NEXT fade advances to the next time of day for the new round
-  const weather=_forceWeather || WEATHER_CYCLE[weatherCycleIdx%WEATHER_CYCLE.length];
+  // TIME OF DAY: roll a fresh one every level from the player's enabled TIME chips (each ~33% when all three are
+  // on) rather than marching day→sunset→night in a fixed round pattern. _forceWeather (fishing / first-load) wins.
+  const _timePool=WEATHER_CYCLE.filter(w=>enabledTimes[w]);
+  const weather=_forceWeather || (_timePool.length?pick(_timePool):'day');
   _forceWeather=null;
   setTimeOfDay(weather, B);
-  if(!weatherVisited.includes(idx)) weatherVisited.push(idx);
-  if(wPool.every(i=>weatherVisited.includes(i))){
-    weatherVisited=[]; weatherCycleIdx=(weatherCycleIdx+1)%WEATHER_CYCLE.length;
-  }
   regenTerrain(B);
   // lake fish — spawn now that regenTerrain has populated `lakes` for THIS biome (was stale at the top of genBiome)
   for(const l of lakes){
@@ -6210,6 +6227,20 @@ function updateChasers(dt){
       if(rp){ const rd=Math.hypot(rp.p.x-cx,rp.p.z-cz);
         if(rd<30){ desx+=(rp.p.x-cx)/rd*0.8; desz+=(rp.p.z-cz)/rd*0.8; } }
     }
+    // WIDE water berth (off-deck only — bridges cross freely): sample a fan of points well ahead; every one that's over
+    // water pushes the heading away from it, so cops arc around a lake/river long before the edge instead of nosing
+    // straight in. A cop already floating (sunk) marks the spot the last one went under — push extra-wide of it so a
+    // fresh cop doesn't dive into the SAME water. (heightAt returns deck height on a bridge → those samples read as dry.)
+    if(!onRoadDeck(cx,cz)){
+      let wax=0, waz=0; const base=Math.atan2(hd.z,hd.x);
+      for(let a=-2;a<=2;a++){ const ang=base+a*0.35, wx=cx+Math.cos(ang)*18, wz=cz+Math.sin(ang)*18;
+        if(isWater(wx,wz)){ wax+=cx-wx; waz+=cz-wz; } }
+      const wl=Math.hypot(wax,waz);
+      if(wl>1e-3){ desx+=wax/wl*2.4; desz+=waz/wl*2.4; }
+      for(const sc of _sunkCops){ if(!sc||!sc.userData||!sc.userData.sunk) continue;
+        const ax=cx-sc.position.x, az=cz-sc.position.z, ad=Math.hypot(ax,az);
+        if(ad<22 && ad>1e-3){ const w=(22-ad)/22; desx+=ax/ad*w*3.2; desz+=az/ad*w*3.2; } }
+    }
     for(const f of _buildingFootprints){ const bx=cx-f.x, bz=cz-f.z;
       const taper=(f.kind==='pyramid'||f.kind==='obelisk')?1.0-clamp((c.position.y-(f.base??0))/Math.max(1,f.top-(f.base??0)),0,0.95):1;
       const effR=(f.isBox?0:f.r*taper);   // box dist is already from the wall — don't add the circle radius
@@ -6846,6 +6877,23 @@ function humveeSolidPush(pos,spd){
     const dx=pos.x-b.x, dz=pos.z-b.z, dist=Math.hypot(dx,dz), minDist=b.r+HUMVEE_R;
     if(dist<minDist&&dist>0.01){ pos.x+=dx/dist*(minDist-dist); pos.z+=dz/dist*(minDist-dist); hit=true; }
   }
+  // BRIDGE RAILS: keep the rig between the guard rails on EVERY biome's bridges. Clamp its offset from the road
+  // centreline to the rail line whenever the deck it's on genuinely spans water / a drop (rails only exist there), so
+  // it can't slide past the railing and off the side of a span — worst on the narrow pyramid arch. Releases at the
+  // banks (terrain beside the deck is land there), so the rig fans back out onto the approaches freely.
+  if(onRoadDeck(pos.x,pos.z)){
+    const rp=nearestRoadPoint(pos.x,pos.z);
+    if(rp){ const pts=rp.pts, j=rp.j;
+      const pa=pts[Math.max(0,j-1)], pb=pts[Math.min(pts.length-1,j+1)];
+      let tx=pb.x-pa.x, tz=pb.z-pa.z; const tl=Math.hypot(tx,tz)||1; tx/=tl; tz/=tl;
+      const nx=-tz, nz=tx, off=(pos.x-rp.p.x)*nx+(pos.z-rp.p.z)*nz, side=off>=0?1:-1;
+      const deckY=roadDeckY(pos.x,pos.z);
+      const gEdge=heightAt(rp.p.x+nx*side*(ROAD_HALF+1.5), rp.p.z+nz*side*(ROAD_HALF+1.5));
+      const railed = deckY!==null && (gEdge<WATER_LEVEL+0.25 || deckY>gEdge+1.6);
+      const RAIL=ROAD_HALF-1.6;                                              // inner limit — rig body stays inside the posts
+      if(railed && Math.abs(off)>RAIL){ const d=side*RAIL-off; pos.x+=nx*d; pos.z+=nz*d; hit=true; }
+    }
+  }
   if(hit&&spd>1){ vibrate(Math.min(1,spd/10), Math.min(1,spd/17.5), 90); _rockVel=Math.max(_rockVel,spd*0.44); _rockT=0; }
 }
 function humveeTrample(pos){
@@ -7223,6 +7271,24 @@ function humveeDrive(dt,T){
     if(pathCrossesWater(hx,hz,s.x,s.z)){ const t=roadCrossTarget(hx,hz,s);
       if(t){ const tx=t.x-hx,tz=t.z-hz,tl=Math.hypot(tx,tz)||1; desx=tx/tl; desz=tz/tl; bridging=true; } }
   }
+  // ON A BRIDGE: once the rig is on a deck that actually spans water / a drop, COMMIT to following the deck centreline
+  // toward the saucer's side instead of re-deciding the whole route every frame. Otherwise pathCrossesWater flickers
+  // on/off along the span (and the saucer-avoid / LOS-circle steers below fight it), so the rig yaws back and forth mid-
+  // bridge. Aiming straight down the deck — plus the lateral rail clamp in humveeSolidPush — makes a crossing go where
+  // the path says, no flip-flopping.
+  let onBridge=false;
+  if(onRoadDeck(hx,hz)){
+    const rp=nearestRoadPoint(hx,hz);
+    if(rp){ const pts=rp.pts, j=rp.j;
+      const pa=pts[Math.max(0,j-1)], pb=pts[Math.min(pts.length-1,j+1)];
+      let tx=pb.x-pa.x, tz=pb.z-pa.z; const tl=Math.hypot(tx,tz)||1; tx/=tl; tz/=tl;
+      const nnx=-tz, nnz=tx, deckY=roadDeckY(hx,hz);
+      const gL=heightAt(rp.p.x+nnx*(ROAD_HALF+1.5), rp.p.z+nnz*(ROAD_HALF+1.5));   // ground just beyond each rail
+      const gR=heightAt(rp.p.x-nnx*(ROAD_HALF+1.5), rp.p.z-nnz*(ROAD_HALF+1.5));
+      onBridge = deckY!==null && (gL<WATER_LEVEL+0.25||gR<WATER_LEVEL+0.25 || deckY>gL+1.6 || deckY>gR+1.6);
+      if(onBridge){ const fwd=(tx*dx+tz*dz)>=0?1:-1; desx=tx*fwd; desz=tz*fwd; bridging=true; }   // downstream tangent toward the saucer
+    }
+  }
   const hd=_hdir.lengthSq()>1e-4?_hdir.clone().normalize():new THREE.Vector3(desx,0,desz).normalize();
   // shore-follow + building avoidance apply in BOTH intro and pathing (so it always glides clear), except over a bridge
   if(!bridging){ const look=11, fx=hx+hd.x*look, fz=hz+hd.z*look;
@@ -7252,13 +7318,13 @@ function humveeDrive(dt,T){
       if(inside){ _losBlocked=true; break; }
     }
   }
-  // saucer avoidance — reduce at close range so it doesn't fight the lock
+  // saucer avoidance — reduce at close range so it doesn't fight the lock (skipped on a bridge: the deck is the only route)
   const toSaucer=Math.hypot(dx,dz);
-  if(toSaucer<35 && toSaucer>0.5 && toSaucer>8){
+  if(!onBridge && toSaucer<35 && toSaucer>0.5 && toSaucer>8){
     const repel=clamp((35-toSaucer)/25,0,1);
     desx-=dx/toSaucer*repel*3.2; desz-=dz/toSaucer*repel*3.2; }
-  // circle when LOS blocked: strong perpendicular steer to loop around buildings
-  if(_losBlocked && dist>3.5){
+  // circle when LOS blocked: strong perpendicular steer to loop around buildings (never off a bridge — follow the deck)
+  if(!onBridge && _losBlocked && dist>3.5){
     const perpX=-dz/dist, perpZ=dx/dist;
     desx+=perpX*4.5; desz+=perpZ*4.5;
     // reduce forward pull so the humvee goes more sideways
