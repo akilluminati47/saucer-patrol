@@ -1258,8 +1258,11 @@ const skyMat=new THREE.ShaderMaterial({ side:THREE.BackSide, depthWrite:false, f
 const skyDome=new THREE.Mesh(new THREE.SphereGeometry(1000,32,16), skyMat);
 skyDome.frustumCulled=false; skyDome.renderOrder=-1000; scene.add(skyDome);
 
-/* ---- biome-specific parallax horizon silhouette + drifting clouds (blue-sky biomes) ---- */
-let HorizonBand=null, CloudLayer=null, _cloudTex=null;
+/* ---- LAYERED PARALLAX HORIZON — a far hazy range ring + a near biome-skyline ring at different radii (true
+   parallax as you cross the map), a ground APRON that carries the biome's terrain past the playable plate out to
+   the horizon (no more void beyond the map edge — fly-away cutscenes cross real-looking land/sea), and drifting
+   clouds (day + warm sunset). All static: 2 cylinders + 1 ring + ≤14 sprites, textures baked once per genBiome. ---- */
+let HorizonFar=null, HorizonNear=null, GroundApron=null, CloudLayer=null, _cloudTex=null;
 function _cloudTexture(){
   if(_cloudTex) return _cloudTex;
   const c=document.createElement('canvas'); c.width=c.height=128; const x=c.getContext('2d');
@@ -1272,82 +1275,242 @@ function _cloudTexture(){
   _cloudTex=new THREE.CanvasTexture(c); return _cloudTex;
 }
 function disposeBackgrounds(){
-  if(HorizonBand){ scene.remove(HorizonBand); if(HorizonBand.geometry)HorizonBand.geometry.dispose();
-    if(HorizonBand.material){ if(HorizonBand.material.map)HorizonBand.material.map.dispose(); HorizonBand.material.dispose(); } HorizonBand=null; }
+  [HorizonFar,HorizonNear,GroundApron].forEach(b=>{ if(!b) return; scene.remove(b);
+    if(b.geometry)b.geometry.dispose();
+    if(b.material){ if(b.material.map)b.material.map.dispose(); b.material.dispose(); } });
+  HorizonFar=HorizonNear=GroundApron=null;
   if(CloudLayer){ scene.remove(CloudLayer); CloudLayer.traverse(n=>{ if(n.material)n.material.dispose(); }); CloudLayer=null; }   // sprites share _cloudTex (kept cached)
 }
-function _horizonTexture(B,weather){
-  const W=2048,H=320, c=document.createElement('canvas'); c.width=W;c.height=H; const x=c.getContext('2d');
-  x.clearRect(0,0,W,H);
+// per-weather atmosphere colour the whole background stack melts into — matches setTimeOfDay's fogCol family so
+// baked haze gradients (band bases, apron rim) tie seamlessly into the live scene fog at any fog-slider setting
+function _hazeColor(B,weather){
+  return new THREE.Color(weather==='night'?0x0a1430 : weather==='sunset'?0xd06a44 : (B?B.sky:0x6fa8d8));
+}
+// one silhouette layer as a canvas: far = big hazy landforms, near = the biome's signature skyline. Every sin
+// frequency is an INTEGER cycle count across the canvas so the texture wraps seam-free around the cylinder.
+function _horizonTexture(B,weather,far){
+  const W=2048,H=256, c=document.createElement('canvas'); c.width=W;c.height=H; const x=c.getContext('2d');
   const night=weather==='night', sunset=weather==='sunset';
-  // silhouette shades — darker, sky-aware so it reads as far distance
-  const dark = night?'#070d1c' : sunset?'#3a1f2e' : '#2c3a4c';
-  const mid  = night?'#0b1428' : sunset?'#4c2c3a' : '#39495d';
-  const lite = night?'#101d38' : sunset?'#5e3a44' : '#46586e';
-  const ground=H;                          // canvas bottom = horizon base (cylinder bottom → world y≈0)
-  const fillTo=(yTop)=>{ x.lineTo(W,ground); x.lineTo(0,ground); x.closePath(); };
-  const ridge=(amp,base,step,col,jitter)=>{ x.fillStyle=col; x.beginPath(); x.moveTo(0,ground);
-    let first=true;
-    for(let px=0;px<=W;px+=step){ const n=Math.sin(px*0.011+amp)*0.5+Math.sin(px*0.027+amp*2)*0.3+Math.sin(px*0.061)*0.2;
-      const y=ground-base-(n*0.5+0.5)*amp - (jitter?Math.random()*jitter:0);
-      if(first){ x.lineTo(0,y); first=false; } x.lineTo(px,y); }
-    fillTo(); x.fill(); };
+  const haze=_hazeColor(B,weather);
+  // silhouette shades — the far layer sits deep in the atmosphere (heavily mixed toward the sky), the near layer stays crisp
+  const mixK=far?0.55:0.14;
+  const sh=h=>{ const cc=new THREE.Color(h); cc.lerp(haze,mixK); return '#'+cc.getHexString(); };
+  const dark=sh(night?0x070d1c : sunset?0x3a1f2e : 0x2c3a4c);
+  const mid =sh(night?0x0b1428 : sunset?0x4c2c3a : 0x39495d);
+  const lite=sh(night?0x101d38 : sunset?0x5e3a44 : 0x46586e);
+  const G=H;                               // canvas bottom = band base (cylinder bottom → world y≈0)
+  const cyc=k=>TAU*k/W;                    // k whole waves across the width → perfect wrap
+  const ridge=(base,amp,col,k1,k2,k3,step)=>{ const ph=rand(0,TAU); x.fillStyle=col; x.beginPath(); x.moveTo(0,G);
+    for(let px=0;px<=W;px+=step){ const n=Math.sin(px*cyc(k1)+ph)*0.5+Math.sin(px*cyc(k2)+ph*2.1)*0.3+Math.sin(px*cyc(k3)+ph*0.7)*0.2;
+      x.lineTo(px, G-base-(n*0.5+0.5)*amp); }
+    x.lineTo(W,G); x.closePath(); x.fill(); };
+  const win=(tx,ty,w,dens,alpha)=>{ if(!night) return;   // lit windows, night only
+    x.fillStyle='rgba(255,222,130,'+alpha+')';
+    for(let wy=ty+5; wy<G-6; wy+=9){ for(let wx=tx+3; wx<tx+w-4; wx+=8){ if(Math.random()<dens) x.fillRect(wx,wy,3,4); } } };
   const key=B?B.key:'FARMLANDS';
-  if(key==='METROPOLIS'){
-    // city skyline: blocky towers (lit windows at night)
-    x.fillStyle=dark; let px=0;
-    while(px<W){ const w=24+Math.random()*70, h=40+Math.random()*210; const tx=px, ty=ground-h;
-      x.fillStyle=Math.random()<0.5?dark:mid; x.fillRect(tx,ty,w,h);
-      if(night){ x.fillStyle='rgba(255,224,120,0.85)'; for(let wy=ty+6; wy<ground-4; wy+=10){ for(let wx=tx+4; wx<tx+w-4; wx+=9){ if(Math.random()<0.5) x.fillRect(wx,wy,4,5); } } }
-      px+=w+4+Math.random()*10; }
-  } else if(key==='PYRAMIDS'){
-    ridge(70,10,16,mid,0);                                   // soft dune ridge
-    // a couple of faint pyramid triangles
-    x.fillStyle=dark;
-    [[W*0.32,150],[W*0.5,210],[W*0.66,170]].forEach(([cx,ph])=>{ x.beginPath(); x.moveTo(cx,ground-ph); x.lineTo(cx-ph*0.95,ground); x.lineTo(cx+ph*0.95,ground); x.closePath(); x.fill(); });
-  } else if(key==='ISLES'){
-    // distant islands: rounded humps separated by sea gaps (transparent water between)
-    x.fillStyle=mid; let ix=40;
-    while(ix<W){ const w=120+Math.random()*220, h=30+Math.random()*70; x.beginPath();
-      x.moveTo(ix,ground); x.quadraticCurveTo(ix+w*0.5,ground-h*1.4, ix+w,ground); x.closePath(); x.fill();
-      ix+=w+120+Math.random()*220; }
-  } else if(key==='TOWNSHIP'){
-    ridge(40,8,14,mid,0);                                    // low hills
-    // low-rise rooftops + a water tower
-    x.fillStyle=dark; let px=0; while(px<W){ const w=30+Math.random()*50, h=24+Math.random()*46; x.fillRect(px,ground-h,w,h);
-      if(Math.random()<0.4){ x.beginPath(); x.moveTo(px,ground-h); x.lineTo(px+w/2,ground-h-14); x.lineTo(px+w,ground-h); x.fill(); } px+=w+18+Math.random()*30; }
+  if(far){
+    if(key==='METROPOLIS'){
+      // distant mega-skyline: sparse super-blocks + spires floating in the haze
+      let px=rand(0,60);
+      while(px<W-100){ const w=rand(38,92), h=rand(60,185), ty=G-h;
+        x.fillStyle=Math.random()<0.5?mid:lite; x.fillRect(px,ty,w,h);
+        if(Math.random()<0.3&&ty>40) x.fillRect(px+w*0.5-2, ty-rand(14,30), 4, 32);   // spire
+        win(px,ty,w,0.12,0.3);
+        px+=w+rand(40,150); }
+    } else if(key==='PYRAMIDS'){
+      // far dune sea — long soft waves
+      ridge(12,86,lite, 3,7,11, 16);
+      ridge(0, 50,mid,  5,9,17, 16);
+    } else if(key==='ISLES'){
+      // hazy atolls + one tall smoking volcano on the sea line
+      let ix=rand(30,120);
+      for(let i=0;i<6&&ix<W-320;i++){ const w=rand(150,300), h=rand(16,40);
+        x.fillStyle=Math.random()<0.5?lite:mid; x.beginPath();
+        x.moveTo(ix,G); x.quadraticCurveTo(ix+w/2,G-h*1.5, ix+w,G); x.closePath(); x.fill();
+        ix+=w+rand(200,380); }
+      const vx=rand(W*0.3,W*0.7), vh=rand(95,130), vw=vh*1.35;
+      x.fillStyle=mid; x.beginPath(); x.moveTo(vx-vw,G); x.lineTo(vx-vw*0.14,G-vh); x.lineTo(vx+vw*0.14,G-vh); x.lineTo(vx+vw,G); x.closePath(); x.fill();
+      x.fillStyle=lite;                                            // lazy smoke puffs drifting off the crater
+      for(let s=0;s<3;s++){ x.globalAlpha=0.5-s*0.13; x.beginPath(); x.arc(vx+6+s*13, G-vh-8-s*15, 7+s*6, 0, TAU); x.fill(); }
+      x.globalAlpha=1;
+    } else {
+      // FARMLANDS / VILLAGE / TOWNSHIP — a grand two-ridge mountain range
+      ridge(14,148,lite, 4,9,15, 14);
+      ridge(0,  90,mid,  6,13,23,14);
+    }
   } else {
-    // FARMLANDS / VILLAGE → clean rolling hills backed by a soft, continuous forest tree-line
-    ridge(120,4,18,dark,0);
-    ridge(70,4,16,mid,0);
-    // two layered forest canopies — each a SOLID band filled to the ground with a finely-scalloped treetop edge
-    // (no stick-figure trunks, no gaps): a hazy far line, then a darker green near line for depth. Replaces the old
-    // row of little lollipop trees whose thin trunk-bars read as "small bars all over" the lower horizon.
-    const canopy=(base,amp,col,ph)=>{ x.fillStyle=col; x.beginPath(); x.moveTo(0,ground);
-      for(let px=0;px<=W;px+=6){ const n=Math.sin(px*0.09+ph)*0.5+Math.sin(px*0.21+1.3+ph)*0.3+Math.sin(px*0.53+ph)*0.2;
-        x.lineTo(px, ground-base-(n*0.5+0.5)*amp); }
-      x.lineTo(W,ground); x.lineTo(0,ground); x.closePath(); x.fill(); };
-    canopy(30,26,lite,0);                                                        // far, hazy treetops
-    canopy(14,30, night?'#0a1422':sunset?'#2e1b27':'#2f4034', 2.3);              // near, darker green tree-line
+    if(key==='METROPOLIS'){
+      // near skyline: a haze-lit back row, then a dark front row with antennas + rooftop tanks (lit windows at night)
+      let px=rand(0,40);
+      while(px<W-70){ const w=rand(30,68), h=rand(48,150), ty=G-h;
+        x.fillStyle=mid; x.fillRect(px,ty,w,h); win(px,ty,w,0.2,0.5); px+=w+rand(6,26); }
+      px=rand(0,50);
+      while(px<W-90){ const w=rand(36,88), h=rand(66,195), ty=G-h;
+        x.fillStyle=dark; x.fillRect(px,ty,w,h);
+        if(Math.random()<0.34&&ty>48) x.fillRect(px+w/2-2, ty-rand(16,38), 4, 40);     // antenna mast
+        if(Math.random()<0.25) x.fillRect(px+rand(4,Math.max(5,w-16)), ty-7, 12, 7);   // rooftop tank/hut
+        win(px,ty,w,0.5,0.85);
+        px+=w+rand(10,42); }
+    } else if(key==='PYRAMIDS'){
+      ridge(6,56,mid, 6,11,19, 18);                                // mid dunes
+      // great pyramids — two-tone (sun face + shade face) so they read 3-D
+      [[W*0.16,rand(120,150)],[W*0.44,rand(165,200)],[W*0.62,rand(90,120)],[W*0.82,rand(135,168)]].forEach(([cx,ph])=>{
+        const hw=ph*0.92;
+        x.fillStyle=lite; x.beginPath(); x.moveTo(cx,G-ph); x.lineTo(cx-hw,G); x.lineTo(cx,G); x.closePath(); x.fill();
+        x.fillStyle=dark; x.beginPath(); x.moveTo(cx,G-ph); x.lineTo(cx+hw,G); x.lineTo(cx,G); x.closePath(); x.fill();
+      });
+      const ox=W*rand(0.70,0.76);                                  // an obelisk needle on the dune line
+      x.fillStyle=dark; x.beginPath(); x.moveTo(ox-7,G); x.lineTo(ox-4,G-64); x.lineTo(ox,G-76); x.lineTo(ox+4,G-64); x.lineTo(ox+7,G); x.closePath(); x.fill();
+    } else if(key==='ISLES'){
+      // island chain with leaning palms + little sails on the water line
+      let ix=rand(30,140);
+      while(ix<W-320){ const w=rand(150,280), h=rand(26,60);
+        x.fillStyle=dark; x.beginPath(); x.moveTo(ix,G); x.quadraticCurveTo(ix+w/2,G-h*1.5, ix+w,G); x.closePath(); x.fill();
+        const nP=randInt(1,3);
+        for(let p=0;p<nP;p++){ const pxx=ix+w*rand(0.25,0.75), py=G-h*rand(0.55,0.85), lean=rand(-0.35,0.35);
+          x.strokeStyle=dark; x.lineWidth=3; x.beginPath(); x.moveTo(pxx,py); x.quadraticCurveTo(pxx+lean*14,py-11, pxx+lean*22,py-20); x.stroke();
+          const hx=pxx+lean*22, hy=py-20; x.lineWidth=2.5;
+          for(let fr=0;fr<5;fr++){ const a=Math.PI+fr*(Math.PI/4)+rand(-0.1,0.1);
+            x.beginPath(); x.moveTo(hx,hy); x.quadraticCurveTo(hx+Math.cos(a)*8,hy+Math.sin(a)*2-4, hx+Math.cos(a)*13,hy+Math.sin(a)*5); x.stroke(); }
+        }
+        ix+=w+rand(200,430); }
+      if(!night) for(let s=0;s<2;s++){ const sx=rand(80,W-80), sl=rand(9,14);   // day/sunset: two tiny sails
+        x.fillStyle='rgba(236,240,244,0.85)';
+        x.beginPath(); x.moveTo(sx,G-2); x.lineTo(sx,G-2-sl); x.lineTo(sx+sl*0.7,G-2); x.closePath(); x.fill(); }
+    } else if(key==='TOWNSHIP'){
+      ridge(10,44,mid, 5,11,19, 16);
+      // low-rise main street: gabled roofs + chimneys, a church steeple, the water tower
+      let px=rand(0,30);
+      while(px<W-80){ const w=rand(26,48), h=rand(20,40);
+        x.fillStyle=dark; x.fillRect(px,G-h,w,h);
+        x.beginPath(); x.moveTo(px-2,G-h); x.lineTo(px+w/2,G-h-rand(8,15)); x.lineTo(px+w+2,G-h); x.closePath(); x.fill();
+        if(Math.random()<0.4) x.fillRect(px+rand(3,w-7),G-h-13,4,10);            // chimney
+        if(night&&Math.random()<0.55){ x.fillStyle='rgba(255,214,120,0.8)'; x.fillRect(px+rand(3,w-8),G-h+rand(4,Math.max(5,h-9)),4,5); }
+        px+=w+rand(14,60); }
+      const stx=W*rand(0.30,0.40);                                 // church: nave + steeple
+      x.fillStyle=dark; x.fillRect(stx-16,G-30,32,30); x.fillRect(stx-5,G-58,10,30);
+      x.beginPath(); x.moveTo(stx-7,G-58); x.lineTo(stx,G-76); x.lineTo(stx+7,G-58); x.closePath(); x.fill();
+      const wtx=W*rand(0.72,0.80);                                 // water tower: tank on legs
+      x.beginPath(); x.ellipse(wtx,G-52,15,11,0,0,TAU); x.fill(); x.fillRect(wtx-15,G-56,30,12);
+      x.lineWidth=3; x.strokeStyle=dark;
+      x.beginPath(); x.moveTo(wtx-11,G-44); x.lineTo(wtx-14,G); x.moveTo(wtx+11,G-44); x.lineTo(wtx+14,G); x.stroke();
+    } else {
+      // FARMLANDS / VILLAGE — rolling hills, layered forest canopies + working-farm silhouettes between them.
+      // Canopies stay SOLID scalloped bands (no stick-figure trunks — thin repeated bars read as noise).
+      ridge(8,64,dark, 5,9,17, 16);
+      const canopy=(base,amp,col,k1,k2,ph)=>{ x.fillStyle=col; x.beginPath(); x.moveTo(0,G);
+        for(let px2=0;px2<=W;px2+=6){ const n=Math.sin(px2*cyc(k1)+ph)*0.5+Math.sin(px2*cyc(k2)+1.3+ph)*0.3+Math.sin(px2*cyc(k2*2+7)+ph)*0.2;
+          x.lineTo(px2, G-base-(n*0.5+0.5)*amp); }
+        x.lineTo(W,G); x.closePath(); x.fill(); };
+      canopy(26,24,lite, 29,67, 0);                                // far, hazy treetops
+      x.fillStyle=dark;
+      if(key==='VILLAGE'){                                         // thatched hut clusters on the tree line
+        [W*rand(0.12,0.20),W*rand(0.45,0.55),W*rand(0.75,0.85)].forEach(hx2=>{
+          for(let k2=0;k2<randInt(2,3);k2++){ const ox2=hx2+k2*26, hw2=rand(10,13);
+            x.fillRect(ox2-hw2,G-30,hw2*2,12);
+            x.beginPath(); x.moveTo(ox2-hw2-3,G-30); x.lineTo(ox2,G-30-hw2*1.4); x.lineTo(ox2+hw2+3,G-30); x.closePath(); x.fill(); }
+        });
+      } else {                                                     // FARMLANDS: barn+silo pairs + a windmill
+        [W*rand(0.10,0.20),W*rand(0.55,0.68)].forEach(bx=>{
+          x.fillRect(bx,G-46,46,26);                               // barn body
+          x.beginPath(); x.moveTo(bx-3,G-46); x.lineTo(bx+10,G-58); x.lineTo(bx+36,G-58); x.lineTo(bx+49,G-46); x.closePath(); x.fill();
+          x.fillRect(bx+56,G-56,13,36);                            // silo
+          x.beginPath(); x.arc(bx+62.5,G-56,6.5,Math.PI,0); x.fill();
+        });
+        const wx2=W*rand(0.82,0.90);                               // windmill on the ridge
+        x.beginPath(); x.moveTo(wx2-7,G-20); x.lineTo(wx2-3,G-62); x.lineTo(wx2+3,G-62); x.lineTo(wx2+7,G-20); x.closePath(); x.fill();
+        x.save(); x.translate(wx2,G-64); x.rotate(rand(0,TAU)); x.lineWidth=4; x.strokeStyle=dark;
+        for(let b2=0;b2<4;b2++){ x.rotate(Math.PI/2); x.beginPath(); x.moveTo(0,-3); x.lineTo(0,-24); x.stroke(); } x.restore();
+      }
+      canopy(8,30, night?'#0a1422':sunset?'#2e1b27':'#2f4034', 41,97, 2.3);   // near darker tree-line over their feet
+    }
   }
-  const t=new THREE.CanvasTexture(c); t.wrapS=THREE.RepeatWrapping; t.repeat.x=2; return t;
+  // melt the silhouette bases into the atmosphere colour → they sit IN the haze instead of floating on a hard line
+  const hx3=haze.getHexString(), hr=parseInt(hx3.slice(0,2),16), hg=parseInt(hx3.slice(2,4),16), hb=parseInt(hx3.slice(4,6),16);
+  const gr=x.createLinearGradient(0,far?H*0.30:H*0.42,0,H);
+  gr.addColorStop(0,'rgba('+hr+','+hg+','+hb+',0)'); gr.addColorStop(1,'rgba('+hr+','+hg+','+hb+','+(far?0.95:0.8)+')');
+  x.globalCompositeOperation='source-atop'; x.fillStyle=gr; x.fillRect(0,0,W,H); x.globalCompositeOperation='source-over';
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; return t;
+}
+// far-ground apron: a ring that tucks under the plate rim and rolls out to the horizon rings, so the biome's
+// terrain visibly continues past the playable map (open sea on ISLES). Colours are pre-baked (albedo × weather
+// light, fading into the haze) on an unlit material → matches the lit plate at the seam AND the band bases at the
+// rim, and costs one draw call of ~1.5k static triangles. Scene fog still applies (it's world geometry).
+function _buildApron(B,weather){
+  const isOcean=!!(B&&B.water);
+  const night=weather==='night', sunset=weather==='sunset';
+  const haze=_hazeColor(B,weather);
+  const IN=WORLD*1.02, OUT=905, SEG=96;
+  const F=[0,0.03,0.07,0.13,0.22,0.35,0.52,0.74,1];                // ring fractions — dense near the seam
+  const p1=rand(0,TAU), p2=rand(0,TAU), p3=rand(0,TAU);
+  // baked weather light (approximates the sun+hemi response of the lit plate at the seam)
+  const lr=night?0.34:sunset?1.05:1.04, lg=night?0.40:sunset?0.80:1.02, lb=night?0.58:sunset?0.62:1.0;
+  const cBase=new THREE.Color(isOcean?0x0e2f5e:(B?B.ground:0x4f8a3a));
+  const cHigh=new THREE.Color(B?B.accent:0x7cc24a);
+  const cBed =new THREE.Color(B&&B.waterbed?B.waterbed:0x8a9a5a);
+  const smooth=(a,b,v)=>{ const t=clamp((v-a)/(b-a),0,1); return t*t*(3-2*t); };
+  const pos=[], col=[], idx=[];
+  for(let j=0;j<F.length;j++){
+    const f=F[j], rr=IN+(OUT-IN)*f;
+    for(let i=0;i<=SEG;i++){
+      const th=i/SEG*TAU, cx=Math.cos(th), sz=Math.sin(th);
+      let y;
+      if(isOcean) y=WATER_LEVEL-0.4;                               // flat open sea under the graded water sheet (deep enough to clear far-distance z precision — 0.1x2200 frustum gives ~10cm depth steps out there)
+      else{
+        // seam zone samples the SAME heightAt the plate displaced to (roads aren't built yet there either), then the
+        // rim ridge decays into rolling plains; sampling is clamped to the plate so the raw rim-slope term never runs away
+        const rs=Math.min(rr,WORLD*1.1);
+        const h0=heightAt(cx*rs,sz*rs)-0.3;
+        const roll=(Math.sin(th*3+p1)*0.5+Math.sin(th*7+p2)*0.3+Math.sin(th*13+p3)*0.2)*0.5+0.5;
+        const sw=Math.pow(f,1.6);
+        const plain=1.6+roll*lerp(3,15,sw)+sw*5;
+        y=lerp(h0,plain,smooth(WORLD*1.12,WORLD*1.85,rr));
+      }
+      pos.push(cx*rr,y,sz*rr);
+      let c;
+      if(isOcean) c=cBase.clone();
+      else{ c=(y<WATER_LEVEL?cBed:cBase).clone(); c.lerp(cHigh,clamp(y/6,0,0.5)); }
+      c.r*=lr; c.g*=lg; c.b*=lb;
+      c.lerp(haze,Math.pow(f,1.1)*0.9);                            // atmospheric perspective baked in (reads even at fog 0)
+      col.push(c.r,c.g,c.b);
+    }
+  }
+  for(let j=0;j<F.length-1;j++) for(let i=0;i<SEG;i++){
+    const a=j*(SEG+1)+i, b=a+SEG+1;
+    idx.push(a,b,a+1, a+1,b,b+1);
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+  g.setIndex(idx);
+  const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide}));
+  m.frustumCulled=false; scene.add(m); return m;
 }
 function buildBackgrounds(B,weather){
   disposeBackgrounds();
-  // horizon silhouette band — a wide BackSide cylinder centred on the world (subtle parallax as you cross the map)
-  const tex=_horizonTexture(B,weather);
-  const geo=new THREE.CylinderGeometry(900,900,200,64,1,true);
-  const matH=new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.BackSide,depthWrite:false,fog:false});
-  HorizonBand=new THREE.Mesh(geo,matH); HorizonBand.position.y=100; HorizonBand.renderOrder=-999; HorizonBand.frustumCulled=false; scene.add(HorizonBand);
-  // clouds — only in blue-sky (day) biomes
-  if(weather==='day'){
+  // background stack render order: skydome(-1000) → sun/moon(-501/-500) → far band(-480) → near band(-470) →
+  // clouds(-460) → world. Bands draw AFTER the sun, so a low sunset sun now sets BEHIND the skyline; alphaTest +
+  // depthWrite make the silhouettes occlude the stars and the apron behind them (proper layered parallax).
+  const mkBand=(tex,r,h,rep,order)=>{ tex.wrapS=THREE.RepeatWrapping; tex.repeat.x=rep;
+    const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,72,1,true),
+      new THREE.MeshBasicMaterial({map:tex,transparent:true,alphaTest:0.35,depthWrite:true,side:THREE.BackSide,fog:false}));
+    m.position.y=h/2; m.renderOrder=order; m.frustumCulled=false; scene.add(m); return m; };
+  HorizonFar =mkBand(_horizonTexture(B,weather,true ), 920,230,3,-480);
+  HorizonNear=mkBand(_horizonTexture(B,weather,false), 600,150,2,-470);
+  GroundApron=_buildApron(B,weather);
+  // clouds — white cotton by day, warm embers at sunset, none at night (the stars own that sky)
+  if(weather!=='night'){
+    const sunset=weather==='sunset';
     CloudLayer=new THREE.Group(); CloudLayer.frustumCulled=false;
     const tx=_cloudTexture();
-    for(let i=0;i<14;i++){ const m=new THREE.SpriteMaterial({map:tx,transparent:true,depthWrite:false,fog:false,opacity:rand(0.3,0.6)});
+    for(let i=0,n=sunset?10:14;i<n;i++){
+      const m=new THREE.SpriteMaterial({map:tx,transparent:true,depthWrite:false,fog:false,
+        color:sunset?0xffb98c:0xffffff, opacity:sunset?rand(0.22,0.42):rand(0.3,0.6)});
       const s=new THREE.Sprite(m); const sc=rand(120,260); s.scale.set(sc,sc*0.62,1);
-      s.position.set(rand(-720,720), rand(160,250), rand(-720,720)); s.userData.spd=rand(3,8); s.renderOrder=-998; CloudLayer.add(s); }   // sit well above the horizon line
+      s.position.set(rand(-720,720), rand(160,250), rand(-720,720)); s.userData.spd=rand(3,8); s.renderOrder=-460; CloudLayer.add(s); }   // sit well above the horizon line
     scene.add(CloudLayer);
   }
+  applyFog();   // re-apply the band visibility gates for the current draw-distance setting
 }
 
 let curWeather='night';
@@ -1403,6 +1566,10 @@ function applyFog(){
   camera.far=far; camera.updateProjectionMatrix();
   skyDome.scale.setScalar(Math.min(1, far*0.9/1000));
   if(scene.fog) scene.fog.density=_baseFogDen*1.9*f; // taper to 0 (fully off) at the empty slider; peak = old max-fog density
+  // horizon rings sit at fixed radii (600/920) with fog:false — hide each once the far plane pulls inside it
+  // (that fog level buries the view in haze long before the ring, so nothing should float crisp in the soup)
+  if(HorizonNear) HorizonNear.visible = far>640;
+  if(HorizonFar)  HorizonFar.visible  = far>960;
 }
 setTimeOfDay('night');
 
@@ -4481,7 +4648,7 @@ function genBiome(idx){
     for(let i=0;i<3;i++){ const a=rand(0,TAU), d=rand(0,l.r*0.3); const fx=l.x+Math.cos(a)*d, fz=l.z+Math.sin(a)*d; const fish=buildFish(fx,WATER_LEVEL-rand(0.3,1.5),fz); scene.add(fish); _fishes.push(fish); }
   }
   DBG.log('FISH lakes='+lakes.length+' n='+_fishes.length+(_fishLake?(' fishLake r='+Math.round(_fishLake.r)):''));
-  buildBackgrounds(B, weather);   // per-biome parallax horizon silhouette + day-sky clouds
+  buildBackgrounds(B, weather);   // layered parallax horizon rings + far-ground apron + clouds (per biome/weather)
 
   // ground (height-mapped: hills, mountains, lake basins)
   const gGeo=new THREE.PlaneGeometry(WORLD*2.2,WORLD*2.2,120,120);
@@ -6359,8 +6526,13 @@ function updateFade(dt,T){
     s.rotation.y += dy * (1-Math.pow(0.06,dt));                  // slow, controlled turn toward the long-way exit
     // the two aliens look at each other 3 distinct times while it turns & lifts (calm, not destroyed)
     if((t>=0.4&&t-dt<0.4)||(t>=1.2&&t-dt<1.2)||(t>=2.0&&t-dt<2.0)) glanceT=0.6;
-    // LIFT: a quick, modest climb (it gets away faster now) — kept low so the cam never has to follow it up
-    const maxH=Math.max(heightAt(s.position.x,s.position.z)+14, WATER_LEVEL+15);
+    // LIFT: a quick, modest climb (it gets away faster now) — kept low so the cam never has to follow it up.
+    // Terrain-follow is clamped to the plate: past the map edge the raw heightAt rim-slope keeps growing ~0.35/u,
+    // which used to yank the ship up an invisible ramp over the (flat) apron. Instead a gentle 8% climb-out grade
+    // takes over beyond the rim, so it rises smoothly into the horizon layers and never ducks behind the rim ridge.
+    const ex=clamp(s.position.x,-WORLD,WORLD), ez=clamp(s.position.z,-WORLD,WORLD);
+    const past=Math.max(0, Math.max(Math.abs(s.position.x),Math.abs(s.position.z))-WORLD);
+    const maxH=Math.max(heightAt(ex,ez)+14, WATER_LEVEL+15)+past*0.08;
     s.position.y=lerp(s.position.y, maxH, 1-Math.pow(0.05,dt));
     // EXIT: quicker getaway — ramp to a high cruise much sooner
     const speed = t>0.7 ? lerp(0,240,clamp((t-0.7)/1.3,0,1)) : lerp(0,14,clamp(t/0.7,0,1));
@@ -7517,7 +7689,12 @@ function updateDeparture(dt,T){
   // Phase 3 (4-7.5s): lift and accelerate away
   if(t>=4){
     camera.position.lerp(_escCamPos,1-Math.pow(0.005,dt));
-    const cruiseY=Math.max(_escFromY, heightAt(s.position.x,s.position.z)+18);   // leave from the altitude it reached during the abduction — never dips back down
+    // leave from the altitude it reached during the abduction — never dips back down. heightAt is clamped to the
+    // plate (its rim-slope keeps growing past the edge → the ship used to soar up an invisible ramp over the flat
+    // apron); beyond the rim a soft 8% grade keeps it climbing gently into the horizon layers instead.
+    const dx=clamp(s.position.x,-WORLD,WORLD), dz=clamp(s.position.z,-WORLD,WORLD);
+    const dPast=Math.max(0, Math.max(Math.abs(s.position.x),Math.abs(s.position.z))-WORLD);
+    const cruiseY=Math.max(_escFromY, heightAt(dx,dz)+18+dPast*0.08);
     s.position.y=lerp(s.position.y,cruiseY,1-Math.pow(0.04,dt));
     const lt=t-4;
     const speed=lt>1.5?lerp(0,175,clamp((lt-1.5)/2.2,0,1)):lerp(0,8,clamp(lt/1.5,0,1));
@@ -9685,8 +9862,13 @@ warmup();
 function genBiomePreview(){ // light preview behind menu (farm) without targets noise
   setTimeOfDay('sunset', BIOMES[0]);   // gorgeous sunset backdrop behind the cockpit menu
   const gGeo=new THREE.PlaneGeometry(WORLD*2.2,WORLD*2.2,40,40);
+  // displace to heightAt so the far-ground apron (which samples the same field) meets the preview plate seamlessly
+  const pv=gGeo.attributes.position;
+  for(let i=0;i<pv.count;i++) pv.setZ(i, heightAt(pv.getX(i),-pv.getY(i)));
+  gGeo.computeVertexNormals();
   groundMat=new THREE.MeshStandardMaterial({color:BIOMES[0].ground,roughness:0.95,flatShading:true});
   groundMesh=new THREE.Mesh(gGeo,groundMat); groundMesh.rotation.x=-Math.PI/2; groundMesh.receiveShadow=true; scene.add(groundMesh);
+  buildBackgrounds(BIOMES[0],'sunset');   // layered sunset horizon + warm clouds behind the cockpit menu
   for(let i=0;i<6;i++) buildStructure(pick(BIOMES[0].structures));
 }
 
