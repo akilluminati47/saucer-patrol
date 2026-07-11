@@ -6207,6 +6207,30 @@ function updateChasers(dt){
     let desx=dx/dist, desz=dz/dist;
     if(!u.hd) u.hd=new THREE.Vector3(desx,0,desz);
     const hd=u.hd.lengthSq()>1e-4?u.hd.clone().normalize():new THREE.Vector3(desx,0,desz);
+    // BRIDGE ROUTING: on a span, commit to the end whose land exit actually gets closer to the saucer; when
+    // it's a toss-up (saucer mid-span or over open water) hold the slow follow — creep abeam and keep the
+    // headlights pinned on the saucer instead of flip-flopping between the ends. Hysteresis lives in u.bDir/u.bFollow.
+    const br=bridgeRoute(cx,cz,sp);
+    if(br){
+      const ch=bridgeChoice(br,sp,cx,cz,u.bDir||0,!!u.bFollow);
+      u.bDir=ch.dir; u.bFollow=ch.follow;
+      if(ch.follow){
+        u.hd.lerp(_steer.set(dx/dist,0,dz/dist),1-Math.pow(0.02,dt));       // headlights on the saucer
+        const creep=clamp(br.along*0.5,-6,6);                                // hold station abeam of it
+        u.spd=lerp(u.spd,Math.abs(creep),1-Math.pow(0.0015,dt));
+        let fx=clamp(cx+br.tx*Math.sign(creep)*u.spd*dt,-WORLD,WORLD), fz=clamp(cz+br.tz*Math.sign(creep)*u.spd*dt,-WORLD,WORLD);
+        if(!drivable(fx,fz)){ fx=cx; fz=cz; }
+        c.position.x=fx; c.position.z=fz;
+        const fgy=roadDeckY(fx,fz)??heightAt(fx,fz); u.groundY=fgy;
+        c.position.y=fgy+Math.abs(Math.sin(T*12+u.wobble))*0.05;
+        const fh=u.hd.lengthSq()>1e-4?u.hd.clone().normalize():hd;
+        c.rotation.y=Math.atan2(-fh.z,fh.x); c.rotation.x=-0.06;
+        const ffl=Math.sin(T*16)>0; u.lr.material.emissiveIntensity=ffl?3.0:0.15; u.lb.material.emissiveIntensity=ffl?0.15:3.0;
+        u.rev.material.emissiveIntensity=u.spd<2?2.4:0.0;
+        continue;
+      }
+      desx=br.tx*ch.dir; desz=br.tz*ch.dir;                                  // committed run for the chosen bank
+    } else { u.bDir=0; u.bFollow=false; }
     // gentle road-recentering: only when near the edge, nudge toward center
     if(onRoadDeck(cx,cz)){
       const rp=nearestRoadPoint(cx,cz);
@@ -6258,7 +6282,10 @@ function updateChasers(dt){
       u.hd.lerp(_steer.set(desx,0,desz), 0.3);
       const n2=u.hd.lengthSq()>1e-4?u.hd.clone().normalize():new THREE.Vector3(desx,0,desz);
       const grade2=terrainGrade(cx,cz,n2.x,n2.z,8);
-      if(grade2>=maxGrade*0.8){ u.spd=0; continue; }
+      if(grade2>=maxGrade*0.8){ u.spd=0;
+        u.hd.lerp(_steer.set(dx/dist,0,dz/dist),1-Math.pow(0.1,dt));         // stuck at a cliff → swing the headlights onto the saucer
+        const sh=u.hd.lengthSq()>1e-4?u.hd.clone().normalize():u.hd; c.rotation.y=Math.atan2(-sh.z,sh.x);
+        continue; }
     }
     const aheadOK=drivable(cx+n.x*6,cz+n.z*6) && drivable(cx+n.x*11,cz+n.z*11);
     // if already near water heading in, let momentum carry them into the sink
@@ -6621,6 +6648,7 @@ let _brakeZoom=12;           // camera zoom: 12=normal, 5=scoped when braking �
 // humvee chase-cam distance: small close→far range (12 is the CLOSEST; only builds outward), scroll/pinch/Select
 const HUMVEE_ZOOM=[12,16,20]; let _humveeZoomIdx=0; let _humveeCamDist=12;
 let _humveeStuckT=0;     // how long it's been boxed-in/jittering
+let _bridgeDir=0,_bridgeFollow=false;   // committed bridge-exit side (±1 along the deck tangent) + slow abeam-follow latch — hysteresis so mid-span decisions don't flip-flop
 let _humveeGliding=false; // smooth height transition in progress
 let _rockT=0, _rockMag=0, _rockVel=0;  // suspension rocking oscillation
 let _debugTireT=0;  // tire diagnostic log timer
@@ -7015,6 +7043,57 @@ function nearestLandRoadPoint(x,z){ let best=null,bd=1e9;
     for(let j=0;j<pts.length;j++){ const p=pts[j]; if(!onLand(p.x,p.z)||onVolcano(p.x,p.z)) continue;
       const d=(p.x-x)**2+(p.z-z)**2; if(d<bd){ bd=d; best={pts,j,p}; } } }
   return best; }
+// BRIDGE ROUTING (player rig + the heat): when a unit sits on a deck that genuinely spans water/a drop,
+// walk the deck both ways to the first point back over land and score each exit by (deck run to reach it +
+// straight line from it to the saucer). Callers use the scores + `along` (signed deck distance to the
+// saucer's abeam point) to commit to the CORRECT end, or to hold a slow point-at-the-saucer follow when
+// neither end actually gets closer (saucer mid-span / hovering over open water).
+function _deckSpans(pts,k){ const p=pts[k];
+  const pa=pts[Math.max(0,k-1)], pb=pts[Math.min(pts.length-1,k+1)];
+  let tx=pb.x-pa.x, tz=pb.z-pa.z; const tl=Math.hypot(tx,tz)||1; tx/=tl; tz/=tl;
+  const nx=-tz, nz=tx;
+  const gL=heightAt(p.x+nx*(ROAD_HALF+1.5), p.z+nz*(ROAD_HALF+1.5));   // ground just beyond each rail
+  const gR=heightAt(p.x-nx*(ROAD_HALF+1.5), p.z-nz*(ROAD_HALF+1.5));
+  return gL<WATER_LEVEL+0.25||gR<WATER_LEVEL+0.25||p.y>gL+1.6||p.y>gR+1.6; }
+function bridgeRoute(x,z,s){
+  if(!onRoadDeck(x,z)) return null;
+  const rp=nearestRoadPoint(x,z); if(!rp) return null;
+  const pts=rp.pts, j=rp.j;
+  if(!_deckSpans(pts,j)) return null;
+  const pa=pts[Math.max(0,j-1)], pb=pts[Math.min(pts.length-1,j+1)];   // deck tangent at the unit (points toward increasing index = the B end)
+  let tx=pb.x-pa.x, tz=pb.z-pa.z; const tl=Math.hypot(tx,tz)||1; tx/=tl; tz/=tl;
+  let a=null,adA=0; for(let k=j;k>0;k--){ adA+=Math.hypot(pts[k].x-pts[k-1].x,pts[k].z-pts[k-1].z); if(!_deckSpans(pts,k-1)){ a=pts[k-1]; break; } }
+  let b=null,adB=0; for(let k=j;k<pts.length-1;k++){ adB+=Math.hypot(pts[k+1].x-pts[k].x,pts[k+1].z-pts[k].z); if(!_deckSpans(pts,k+1)){ b=pts[k+1]; break; } }
+  const landA=a?Math.hypot(s.x-a.x,s.z-a.z):1e9;                       // straight saucer distance FROM each land exit
+  const landB=b?Math.hypot(s.x-b.x,s.z-b.z):1e9;
+  return {tx,tz,
+    along:(s.x-x)*tx+(s.z-z)*tz,                                       // signed deck distance to the saucer's abeam point
+    dNow:Math.hypot(s.x-x,s.z-z),
+    scoreA:a?adA+landA:1e9, scoreB:b?adB+landB:1e9,                    // total run via each end
+    landA, landB};
+}
+// Which way off the bridge: 'dir' is the committed travel sign along the deck tangent (+1 = bridgeRoute's B
+// end), 'follow' means neither end is worth it right now — hold the slow abeam follow with the headlights on
+// the saucer. prevDir/prevFollow feed the hysteresis so the choice can't flip-flop at the decision boundary.
+function bridgeChoice(br,s,x,z,prevDir,prevFollow){
+  const M=6;
+  const cross=(s.x-x)*(-br.tz)+(s.z-z)*br.tx;
+  const overDeck=Math.abs(cross)<12 && onRoadDeck(s.x,s.z);            // saucer riding above this road line → chase it along the deck
+  let dir=0, follow=false;
+  if(overDeck){ follow=Math.abs(br.along)<(prevFollow?9:5); dir=br.along>=0?1:-1; }   // abeam of it → hold; else run the deck at it
+  else if(isWater(s.x,s.z)){                                           // saucer over open water: land only helps if an end is truly closer
+    const best=Math.min(br.landA,br.landB);
+    follow = best > br.dNow-(prevFollow?9:4);
+    dir = br.landA<br.landB?-1:1;
+  } else {
+    dir = Math.abs(br.scoreA-br.scoreB)<M ? (prevDir||(br.along>=0?1:-1)) : (br.scoreA<br.scoreB?-1:1);   // toss-up → stick with the committed side
+  }
+  if(!follow && prevDir && dir!==prevDir){                             // committed side holds unless the other end wins by a real margin
+    const sPrev=prevDir<0?br.scoreA:br.scoreB, sNew=dir<0?br.scoreA:br.scoreB;
+    if(sPrev-sNew<M) dir=prevDir;
+  }
+  return {dir,follow};
+}
 // rest the rig on the ground: tilt the chassis to the four-wheel contact plane, sit it at the mean ground
 // (never below → no clipping/sinking through the map), drop each wheel onto its exact ground point so all
 // four touch on any angle, and kick biome-tinted dust off the rear tyres while rolling.
@@ -7277,17 +7356,35 @@ function humveeDrive(dt,T){
   // bridge. Aiming straight down the deck — plus the lateral rail clamp in humveeSolidPush — makes a crossing go where
   // the path says, no flip-flopping.
   let onBridge=false;
-  if(onRoadDeck(hx,hz)){
-    const rp=nearestRoadPoint(hx,hz);
-    if(rp){ const pts=rp.pts, j=rp.j;
-      const pa=pts[Math.max(0,j-1)], pb=pts[Math.min(pts.length-1,j+1)];
-      let tx=pb.x-pa.x, tz=pb.z-pa.z; const tl=Math.hypot(tx,tz)||1; tx/=tl; tz/=tl;
-      const nnx=-tz, nnz=tx, deckY=roadDeckY(hx,hz);
-      const gL=heightAt(rp.p.x+nnx*(ROAD_HALF+1.5), rp.p.z+nnz*(ROAD_HALF+1.5));   // ground just beyond each rail
-      const gR=heightAt(rp.p.x-nnx*(ROAD_HALF+1.5), rp.p.z-nnz*(ROAD_HALF+1.5));
-      onBridge = deckY!==null && (gL<WATER_LEVEL+0.25||gR<WATER_LEVEL+0.25 || deckY>gL+1.6 || deckY>gR+1.6);
-      if(onBridge){ const fwd=(tx*dx+tz*dz)>=0?1:-1; desx=tx*fwd; desz=tz*fwd; bridging=true; }   // downstream tangent toward the saucer
-    }
+  const br=bridgeRoute(hx,hz,s);
+  if(br){
+    onBridge=true;
+    const ch=bridgeChoice(br,s,hx,hz,_bridgeDir,_bridgeFollow);
+    _bridgeDir=ch.dir; _bridgeFollow=ch.follow;
+    if(!ch.follow){ desx=br.tx*ch.dir; desz=br.tz*ch.dir; bridging=true; }   // committed run for the chosen bank
+  } else { _bridgeDir=0; _bridgeFollow=false; }
+  // BRIDGE SLOW FOLLOW: the saucer is mid-span / over open water with no land exit that gets closer — don't
+  // flip-flop between the ends. Creep along the deck to hold station abeam of the saucer and keep the nose
+  // (headlights) pinned on it until an exit is actually worth taking; then the commit above resumes.
+  if(onBridge && _bridgeFollow){
+    _hdir.lerp(_steer.set(dx/dist,0,dz/dist),1-Math.pow(0.02,dt));           // headlights sweep onto the saucer
+    const creep=clamp(br.along*0.5,-7,7);                                     // hold station abeam of it
+    _hspeed=lerp(_hspeed,Math.abs(creep),1-Math.pow(0.002,dt));
+    let fx=clamp(hx+br.tx*Math.sign(creep)*_hspeed*dt,-WORLD,WORLD), fz=clamp(hz+br.tz*Math.sign(creep)*_hspeed*dt,-WORLD,WORLD);
+    if(!drivable(fx,fz)){ fx=hx; fz=hz; }
+    h.position.x=fx; h.position.z=fz;
+    collideBuildings(h.position,null,HUMVEE_R);
+    humveeSolidPush(h.position,_hspeed); humveeTrample(h.position);
+    const fdy=roadDeckY(h.position.x,h.position.z);
+    const fyTgt=(fdy!==null?fdy:heightAt(h.position.x,h.position.z))+Math.abs(Math.sin(T*11))*0.04;
+    h.position.y=lerp(h.position.y,fyTgt,1-Math.pow(0.0015,dt));
+    h.position.y+=_rollBoost; _rollBoost*=Math.pow(0.01,dt); if(_rollBoost<0.05)_rollBoost=0;
+    if(_hdir.lengthSq()>0.001){ const nn=_hdir.clone().normalize(); h.rotation.y=Math.atan2(-nn.z,nn.x); }
+    _rockT+=dt; const rockF=_rockVel*Math.sin(_rockT*10)*Math.exp(-_rockT*2.5); _rockVel*=Math.pow(0.005,dt);
+    h.rotation.x=lerp(h.rotation.x,rockF,0.22); h.rotation.z=lerp(h.rotation.z,0,0.22);   // flat deck
+    const ff=Math.sin(T*16)>0; Humvee.lr.material.emissiveIntensity=ff?3:0.2; Humvee.lb.material.emissiveIntensity=ff?0.2:3;
+    Humvee.rev.material.emissiveIntensity=_hspeed<2?2.4:0;
+    _humveeStuckT=0; return;
   }
   const hd=_hdir.lengthSq()>1e-4?_hdir.clone().normalize():new THREE.Vector3(desx,0,desz).normalize();
   // shore-follow + building avoidance apply in BOTH intro and pathing (so it always glides clear), except over a bridge
@@ -7442,7 +7539,9 @@ function humveeDrive(dt,T){
   // (tire/ground diagnostics now live in humveeSit, which owns the rig's final orientation + wheel contact)
   const f=Math.sin(T*16)>0; Humvee.lr.material.emissiveIntensity=f?3:0.2; Humvee.lb.material.emissiveIntensity=f?0.2:3;
   Humvee.rev.material.emissiveIntensity=(reversing||_humveeBrake||_hspeed<2)?2.4:0;
-  if(!_humveeBrake && dist>standoff+10 && _hspeed<3){ _humveeStuckT+=dt; if(_humveeStuckT>1.0) _humveeReverseT=1.6; }
+  if(!_humveeBrake && dist>standoff+10 && _hspeed<3){ _humveeStuckT+=dt;
+    if(_humveeStuckT>0.35) _hdir.lerp(_steer.set(dx/dist,0,dz/dist),1-Math.pow(0.1,dt));   // boxed in → at least swing the headlights onto the saucer
+    if(_humveeStuckT>1.0) _humveeReverseT=1.6; }
   else _humveeStuckT=0;
 }
 function defenseCamera(dt,T){
@@ -10165,6 +10264,13 @@ if(new URLSearchParams(location.search).has('dbg')){
     get bigLevel(){return _bigLevel;}, get enforcer(){return _enforcer;}, get enforcerHits(){return _enforcerHits;},
     get reinforced(){return _reinforced;}, get enfRockets(){return _enfRockets.length;}, get enfAbductT(){return _enfAbductT;},
     hitEnforcer(n=1){ for(let i=0;i<n;i++) enforcerHitSaucer(); },
+    // bridge-routing QA hooks (humvee/heat exit picking + slow abeam follow)
+    get humvee(){return Humvee;}, get saucerG(){return Saucer.group;}, get chasers(){return chasers;},
+    heightAt, isWater, bridgeRoute, bridgeChoice, buildChaser,
+    get bridgeDir(){return _bridgeDir;}, get bridgeFollow(){return _bridgeFollow;},
+    get hdir(){return _hdir;}, get hspeed(){return _hspeed;}, set hspeed(v){_hspeed=v;},
+    get manualDriveT(){return _manualDriveT;}, set manualDriveT(v){_manualDriveT=v;},
+    get fbiIntroT(){return _fbiIntroT;}, set fbiIntroT(v){_fbiIntroT=v;},
     // knockback QA: place the nearest pedestrian beside the rig and trample it at speed
     testKnock(){ let p=null; for(const t of targets){ const u=t.userData; if(PERSON_KINDS.includes(u.kind)&&u.alive&&!u.knocked){ p=t; break; } }
       if(!p) return 'no person'; p.position.set(Humvee.group.position.x+1.6,p.position.y,Humvee.group.position.z); p.userData.groundY=heightAt(p.position.x,p.position.z);
