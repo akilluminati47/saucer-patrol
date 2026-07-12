@@ -6096,25 +6096,13 @@ function updatePlay(dt){
       if(!u._startPos) u._startPos=t.position.clone();
       if(!u._beamReacted){ u._beamReacted=true;
         Audio.sfx.abduct(u.size); triggerBackPulse(u.category);
-        // fisherman: detach gear as side objects that tumble up independently
-        const wp=t.position.clone();
+        // fisherman: only the tackle box detaches to tumble up independently — rod + bobber stay in his hands, shrinking/spinning with the body
         if(u._cooler){
+          const wp=t.position.clone();
           t.remove(u._cooler);
           u._cooler.position.copy(wp);
           u._cooler.userData={startPos:wp.clone(),rotX:rand(-3,3),rotY:rand(-4,4),rotZ:rand(-2,2)};
           scene.add(u._cooler);
-        }
-        if(u._rod){
-          t.remove(u._rod);
-          u._rod.position.copy(wp);
-          u._rod.userData={startPos:wp.clone(),rotX:rand(-2,2),rotZ:rand(-3,3)};
-          scene.add(u._rod);
-        }
-        if(u._bobber){
-          t.remove(u._bobber);
-          u._bobber.position.copy(wp);
-          u._bobber.userData={startPos:wp.clone()};
-          scene.add(u._bobber);
         }
       }
       const rate=(0.22/(0.6+u.size))*(1+supercharge*5.5);
@@ -6129,25 +6117,18 @@ function updatePlay(dt){
         t.rotation.y+=dt*(6+u.size*4)*(1+supercharge*2);
         t.rotation.x+=dt*3*(1+supercharge);
       }
-      // update cooler + rod side objects: tumble, faster shrink, lerp toward beam hole
+      // update the cooler side object only: tumble, faster shrink, lerp toward beam hole (rod + bobber ride the body itself, above)
       if(u._cooler){ const ec=clamp(e*1.2,0,1); u._cooler.position.lerpVectors(u._cooler.userData.startPos,under,ec);
         u._cooler.rotation.x+=u._cooler.userData.rotX*dt; u._cooler.rotation.y+=u._cooler.userData.rotY*dt; u._cooler.rotation.z+=u._cooler.userData.rotZ*dt;
         u._cooler.scale.setScalar(lerp(1,0.03,e*1.15)); }
-      if(u._rod){ const ec=clamp(e*1.2,0,1); u._rod.position.lerpVectors(u._rod.userData.startPos,under,ec);
-        u._rod.rotation.x+=u._rod.userData.rotX*dt; u._rod.rotation.z+=u._rod.userData.rotZ*dt;
-        u._rod.scale.setScalar(lerp(1,0.03,e*1.15)); }
-      if(u._bobber){ const ec=clamp(e*1.2,0,1); u._bobber.position.lerpVectors(u._bobber.userData.startPos,under,ec);
-        u._bobber.position.y+=Math.sin(T*8)*0.3; u._bobber.scale.setScalar(lerp(1,0.03,e*1.15)); }
       setEmissive(t,0x7cffb2,0.55+Math.sin(T*10+u.wobble)*0.25);
       if(supercharge){ addShake(0.05*(0.5+u.size)); vibrate(0.3*settings.shake, 0.15*settings.shake, 80); if(Math.random()<0.4)Particles.burst(under,0xffffff,2,3,3); }
       if(u.absorb>=1) absorb(t);
     } else if(u.beamed){                      // left the beam → ride it back down to the surface (set-down)
       u.beamed=false; u.returning=true; u._beamReacted=false; u._startPos=null;
       if(u.armL){ u.armL.rotation.z=0.18; u.armR.rotation.z=-0.18; }
-      // remove fisherman side objects if released
+      // remove the fisherman's cooler side object if released (rod + bobber were never detached)
       if(u._cooler){ scene.remove(u._cooler); u._cooler=null; }
-      if(u._rod){ scene.remove(u._rod); u._rod=null; }
-      if(u._bobber){ scene.remove(u._bobber); u._bobber=null; }
       u.relY=t.position.y; u.relScale=t.scale.x; u.relAbsorb=Math.max(u.absorb,0.001); u.groundY=heightAt(t.position.x,t.position.z);
     }
   }
