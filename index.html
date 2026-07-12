@@ -8229,14 +8229,15 @@ function buildFishPier(sx,sz,len,ang){
   const deck=new THREE.Mesh(new THREE.BoxGeometry(2.4,0.24,len),mat('#9a7a4a')); deck.position.set(0,deckY,len/2); deck.receiveShadow=true; g.add(deck);
   const ca=Math.cos(ang), sa=Math.sin(ang);   // local→world (Y-rotation only, matches g.rotation.y=ang below) — used to sample the real bed depth under each post
   const stanchion=(px,z)=>{ const s=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,railY-deckY,6),mat('#6a4a2a')); s.position.set(px,(deckY+railY)/2,z); g.add(s); };   // holds the rail bar up off the deck instead of leaving it floating
-  for(let z=1; z<len; z+=2.2){ for(const px of [-1.05,1.05]){
+  let firstZ=null, lastZ=null;
+  for(let z=1; z<len; z+=2.2){ if(firstZ===null) firstZ=z; lastZ=z; for(const px of [-1.05,1.05]){
     const wx=sx+px*ca+z*sa, wz=sz-px*sa+z*ca, bedY=heightAt(wx,wz);
     const postBottom=Math.min(bedY-0.15, deckY-0.6), postH=deckY-postBottom;   // reach the actual lake/ocean bed, however deep it runs here
     const post=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,postH,8),mat('#6a4a2a')); post.position.set(px,(postBottom+deckY)/2,z); post.castShadow=true; g.add(post);
     stanchion(px,z);
     const rail=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.1,2.2),mat('#7a5a36')); rail.position.set(px,railY,z); g.add(rail);
   }}
-  for(const px of [-1.05,1.05]){ stanchion(px,0.15); stanchion(px,len-0.15); }   // end posts close the railing off at the shore end + the head, regardless of where the 2.2 stride lands
+  if(firstZ!==null) for(const px of [-1.05,1.05]){ stanchion(px,firstZ-1.1); stanchion(px,lastZ+1.1); }   // end posts sit flush with the true outer edge of the first/last rail box — never past it, never short of it
   const plat=new THREE.Mesh(new THREE.BoxGeometry(3.6,0.24,3.0),mat('#9a7a4a')); plat.position.set(0,deckY,len+1.0); plat.receiveShadow=true; g.add(plat);
   g.position.set(sx,0,sz); g.rotation.y=ang;     // +Z runs along (dx,dz) into the water
   return g;
