@@ -7769,7 +7769,7 @@ function endDefenseWin(){
   $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#hud').style.display='block';
   try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){}
   noteHighScore(); Audio.sfx.cleared(); Audio.sfx.launch();
-  toast('🎯 SAUCER DOWNED . . '+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
+  toast(+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
   flyToNextBiome(true);   // the battered saucer hyperspeeds off during the fade-out
 }
 function endDefenseLose(msg){
@@ -7812,7 +7812,7 @@ function updateHumveeAbduct(dt,T){
       $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#hud').style.display='block';
       try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){}
       noteHighScore(); Audio.sfx.cleared(); Audio.sfx.launch();
-      toast('🎯 SAUCER DOWNED . . '+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
+      toast(+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
       saucerHitT=Math.max(saucerHitT,2.0);
     } else {
       Particles.burst(s.position.clone().setY(s.position.y-1.5),0x9effff,22,4,4);
