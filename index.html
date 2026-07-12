@@ -9820,7 +9820,7 @@ function buildShop(){
   const wrap=$('#shopItems'); if(!wrap) return; wrap.innerHTML='';
   COSMETICS.forEach(c=>{
     const owned=!!cosmetics.owned[c.id];
-    const equipped = c.type==='solo' ? (owned && cosmetics.solo) : (cosmetics[c.type]===c.id);
+    const equipped = c.type==='solo' ? (owned && cosmetics.solo) : (owned && cosmetics[c.type]===c.id);
     const affordable = dna>=c.price;
     const el=document.createElement('div');
     el.className='shopItem'+(equipped?' equipped':owned?' owned':(affordable?'':' locked'));
