@@ -1627,7 +1627,7 @@ const Saucer = (()=>{
   const emitter=new THREE.Mesh(new THREE.CylinderGeometry(1.1,1.1,0.3,24),
     new THREE.MeshStandardMaterial({color:0x7cffb2,emissive:0x7cffb2,emissiveIntensity:1.6}));
   emitter.position.y=-1.2; group.add(emitter);
-  // glowing body ring around the beam port on the saucer hull � prominent additive glow
+  // glowing body ring around the beam port on the saucer hull   prominent additive glow
   const bodyRing=new THREE.Mesh(new THREE.TorusGeometry(1.55,0.14,16,48),
     new THREE.MeshBasicMaterial({color:0x7cffb2,transparent:true,opacity:0.7,depthWrite:false,blending:THREE.AdditiveBlending}));
   bodyRing.position.y=-0.78; bodyRing.rotation.x=Math.PI/2; bodyRing.userData.noEm=true; group.add(bodyRing);
@@ -1815,6 +1815,7 @@ const BASE_WORLD = 220;        // default half-extent
 let WORLD = BASE_WORLD;        // grows per-biome with re-clear scaling (set in genBiome)
 const targets=[];              // abductable things
 const chasers=[];              // police / fbi pursuit cars (sub-set of targets)
+const COP_LEGACY_WATER_CHANCE=0.15;   // this share of cops skips the water-avoidance steering entirely and drives the old straight-line path — some should still blunder into the lake and become floaters
 const decor=[];                // non-abductable scenery to clear each biome
 const _fishes=[];              // ambient fish swimming near fishermen
 let _totalFishCaught=0;       // biome-wide catch tally → triggers fisherman departure at ~12
@@ -1823,6 +1824,7 @@ let _fishermenLeaving=false;  // flag for pack-up + walk-off sequence
 let _fishRig=[], _fishSpot=null, _fishSpawn=null, _baitShop=null, _fishWaypoint=null, _tackleBox=null;
 let _fishermanCaught=0;        // fish landed this biome → tackle box grows (capped at 10)
 let _fishOnBoat=false;         // trolling from the boat hides the shore tackle-box mechanic
+let _boatPoleOut=false;        // the rod was handed off to the boat's stern holder because quota was hit WHILE aboard — stays visible there until disembarking, and never appears just from boarding with an already-full box
 // on-foot player (pass 3): the walking angler + auto-walk + third-person camera state
 let _angler=null, _anglerYaw=0, _fishCamYaw=0, _autoWalk=false, _walkTarget=null, _anglerAtSpot=false, _fishPierDef=null;
 // casting + reeling minigame (pass 4)
@@ -1891,6 +1893,7 @@ let groundMesh=null, groundMat=null;
 
 /* ---- terrain height field: rolling hills + mountains + lake basins ---- */
 const WATER_LEVEL=0.0;
+const FISH_DEEP_PASS=WATER_LEVEL-1.7;   // dive at/below this depth and a fish counts as "under" a bridge/road pillar — free to cross to the far side instead of bouncing off it
 let mtPeaks=[], lakes=[];
 let _oceanBase=0, _islands=[];
 let _riverPts=[];   // PYRAMIDS: wide shallow river waypoints
@@ -3845,7 +3848,8 @@ function buildChaser(kind, spawn){
 
   g.userData={kind,size:1.7,points:60,beamed:false,absorb:0,wobble:rand(0,TAU),
     label:isFBI?'FBI':'POLICE', alive:true, walker:false, isVehicle:true, chaser:true, category:'cop',
-    noQuota:true, speed:rand(26,32), faceY:1.4, groundY:0, lr,lb, rev, hd:null, spd:0, vx:0,vz:0};
+    noQuota:true, speed:rand(26,32), faceY:1.4, groundY:0, lr,lb, rev, hd:null, spd:0, vx:0,vz:0,
+    legacyWaterPath:Math.random()<COP_LEGACY_WATER_CHANCE};   // a minority skip water-avoidance and can still drive straight into the lake
   // spawn at the given staging point (the FBI convoy), else a random map edge
   if(spawn){ g.position.set(spawn.x, heightAt(spawn.x,spawn.z), spawn.z); }
   else { const edge=randInt(0,3); const m=WORLD*0.8;
@@ -4607,7 +4611,7 @@ function genBiome(idx){
   targets.forEach(t=>{scene.remove(t); disposeObj(t);}); targets.length=0; chasers.length=0; chasersSpawned=false; _copQueue.length=0; _copSpawnT=0; _jamSpawned=false;
   disposeFoliageInst();   // free the previous biome's instanced-foliage meshes before clearing decor
   decor.forEach(d=>{scene.remove(d); disposeObj(d);}); decor.length=0; _fishes.forEach(f=>{scene.remove(f); disposeObj(f);}); _fishes.length=0;
-  disposeFishRig(); _fishermanCaught=0; _fishOnBoat=false; _creel=[]; _boxesSold=0; _fishSold=0;   // clear the fishing rig + reset the day's catch + per-biome box cap + fish-sold tally
+  disposeFishRig(); _fishermanCaught=0; _fishOnBoat=false; _boatPoleOut=false; _creel=[]; _boxesSold=0; _fishSold=0;   // clear the fishing rig + reset the day's catch + per-biome box cap + fish-sold tally
   TireStreaks.clear();   // wipe leftover tyre marks from the previous biome
   _townKind=null;        // walker→taxi pickup is TOWNSHIP-only; re-enabled in that biome's block below
   // enforcer-humvee encounter resets per biome
@@ -5391,18 +5395,22 @@ function updateFish(dt,T){
         f.position.y=lerp(f.position.y, WATER_LEVEL-0.12, 0.2);
         u.dirAngle+=Math.PI*0.7*(Math.random()<0.5?1:-1);
       } else {
-        f.position.y=lerp(f.position.y, WATER_LEVEL-rand(0.3,1.5), 0.02);
+        f.position.y=lerp(f.position.y, WATER_LEVEL-rand(0.3,1.9), 0.02);
       }
-      // wall avoidance: pier posts + bridge/road support pillars — touching one bounces the fish outward and kicks off
-      // a quick dash toward open water at a lower depth before the normal swim/rest cycle resumes on its own
-      { let hit=null, hitR=0;
+      // wall avoidance: pier posts always block (small dock, nothing to cross under); bridge/road support pillars only
+      // block a fish still swimming shallow — dive at/below FISH_DEEP_PASS and it ducks clean underneath, the same way
+      // boats/rigs already pass freely under these same decks, so it can cross to the far side of the road/intersection
+      { let hit=null, hitR=0, nearPillar=false;
         if(_fishPierDef && _fishPierDef.posts){ for(const p of _fishPierDef.posts){ const pd=Math.hypot(f.position.x-p.x,f.position.z-p.z); if(pd<0.55){ hit=p; hitR=0.55; break; } } }
-        if(!hit) for(const b of _ringBlockers){ if(!b.isDecor) continue; const rr=(b.r||1.3)+0.4, bd=Math.hypot(f.position.x-b.x,f.position.z-b.z); if(bd<rr){ hit=b; hitR=rr; break; } }
+        if(!hit) for(const b of _ringBlockers){ if(!b.isDecor) continue; const rr=(b.r||1.3)+0.4, bd=Math.hypot(f.position.x-b.x,f.position.z-b.z);
+          if(bd<rr+3 && f.position.y>FISH_DEEP_PASS) nearPillar=true;                       // closing in on a span while still shallow → start diving now, ahead of actually touching it
+          if(bd<rr && f.position.y>FISH_DEEP_PASS){ hit=b; hitR=rr; break; } }                // already deep enough → swims straight through/under, no bounce
         if(hit){ const hdx=f.position.x-hit.x, hdz=f.position.z-hit.z, hd=Math.hypot(hdx,hdz);
           const ux=hd>0.01?hdx/hd:Math.sin(u.dirAngle), uz=hd>0.01?hdz/hd:Math.cos(u.dirAngle);
           f.position.x=hit.x+ux*hitR; f.position.z=hit.z+uz*hitR;
           u.dirAngle=Math.atan2(ux,uz); u.dartT=Math.max(u.dartT,0.5); u.swimming=true;   // dash off the wall (reuses the existing dart speed-boost)
-          f.position.y=Math.min(f.position.y, WATER_LEVEL-1.6); }                          // dive to open water at a lower depth
+          f.position.y=Math.min(f.position.y, WATER_LEVEL-2.3); }                          // dive well below the pass depth so the retry goes straight under
+        else if(nearPillar){ f.position.y=lerp(f.position.y, WATER_LEVEL-2.0, 0.05); }       // proactive dive on approach, instead of only reacting after bumping it
       }
       // spawn-phase: edge-born fish swim to lake center then to fisherman
       if(u._spawnPhase==='edgeIn'){
@@ -6178,7 +6186,7 @@ function updatePlay(dt){
     s.rotation.set(0, Math.atan2(_saucerSpot.x, _saucerSpot.z), 0);   // face the map centre so the opening view overlooks the whole biome
     camYaw=0;                                                          // start behind the saucer, looking inward across the biome
     camTarget=1;
-    camMode=lerp(0,1,easeInOutCubic(clamp(_transT/4.8,0,1))); // slow 180� pan � cockpit to rear
+    camMode=lerp(0,1,easeInOutCubic(clamp(_transT/4.8,0,1))); // slow 180  pan   cockpit to rear
     // aliens glance at each other twice during arrival
     if((_transT>=0.5&&_transT-dt<0.5)||(_transT>=1.6&&_transT-dt<1.6)) glanceT=0.7;
     if(_transT>4.5){ state=ST.PLAY; _transT=0; }
@@ -6241,14 +6249,23 @@ function updateChasers(dt){
       if(rp){ const rx=rp.p.x-cx, rz=rp.p.z-cz; const rd=Math.hypot(rx,rz)||1;
         if(rd>2.5){ desx+=rx/rd*0.6; desz+=rz/rd*0.6; } }
     }
-    // water avoidance — steer away, or approach a road bridge if available
+    // water avoidance — steer away, or approach a road bridge if available (skipped for the legacy-path minority,
+    // who drive the old straight line and can still blunder into the lake and become floaters)
     const look=14;
+    if(!u.legacyWaterPath){
     if(!drivable(cx+hd.x*look,cz+hd.z*look)){
       // if already near water and heading in, slide — don't steer away
       const nearWater=!drivable(cx+hd.x*4,cz+hd.z*4) && isWater(cx+hd.x*4,cz+hd.z*4);
       if(!nearWater){
-        const turn=drivable(cx-hd.z*look,cz+hd.x*look)?1:(drivable(cx+hd.z*look,cz-hd.x*look)?-1:1);
-        desx+=(-hd.z)*turn*2.4; desz+=(hd.x)*turn*2.4;
+        // commit to a turn side with hysteresis — recomputing "which way to swerve" fresh every single frame was
+        // the main source of the rapid left/right flip-flopping near a shoreline. Stick with one side for a beat,
+        // and only re-decide early if that committed side has actually become blocked.
+        const leftOK=drivable(cx-hd.z*look,cz+hd.x*look), rightOK=drivable(cx+hd.z*look,cz-hd.x*look);
+        u.waterTurnT=(u.waterTurnT||0)-dt;
+        if(!u.waterTurn || u.waterTurnT<=0 || (u.waterTurn===1&&!leftOK) || (u.waterTurn===-1&&!rightOK)){
+          u.waterTurn=leftOK?1:(rightOK?-1:1); u.waterTurnT=rand(1.1,2.0);
+        }
+        desx+=(-hd.z)*u.waterTurn*2.4; desz+=(hd.x)*u.waterTurn*2.4;
       }
       // also gentle pull toward nearest road
       const rp=nearestRoadPoint(cx,cz);
@@ -6268,6 +6285,7 @@ function updateChasers(dt){
       for(const sc of _sunkCops){ if(!sc||!sc.userData||!sc.userData.sunk) continue;
         const ax=cx-sc.position.x, az=cz-sc.position.z, ad=Math.hypot(ax,az);
         if(ad<22 && ad>1e-3){ const w=(22-ad)/22; desx+=ax/ad*w*3.2; desz+=az/ad*w*3.2; } }
+    }
     }
     for(const f of _buildingFootprints){ const bx=cx-f.x, bz=cz-f.z;
       const taper=(f.kind==='pyramid'||f.kind==='obelisk')?1.0-clamp((c.position.y-(f.base??0))/Math.max(1,f.top-(f.base??0)),0,0.95):1;
@@ -7769,7 +7787,7 @@ function endDefenseWin(){
   $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#hud').style.display='block';
   try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){}
   noteHighScore(); Audio.sfx.cleared(); Audio.sfx.launch();
-  toast(+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
+  toast('var(--warn)');
   flyToNextBiome(true);   // the battered saucer hyperspeeds off during the fade-out
 }
 function endDefenseLose(msg){
@@ -7812,7 +7830,7 @@ function updateHumveeAbduct(dt,T){
       $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#hud').style.display='block';
       try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){}
       noteHighScore(); Audio.sfx.cleared(); Audio.sfx.launch();
-      toast(+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
+      toast('var(--warn)');
       saucerHitT=Math.max(saucerHitT,2.0);
     } else {
       Particles.burst(s.position.clone().setY(s.position.y-1.5),0x9effff,22,4,4);
@@ -8292,7 +8310,8 @@ function fishermanLandFish(){ _fishermanCaught++; _totalFishCaught++;
   }
   try{ Audio.sfx.crash(prize?1.4:1); }catch(e){}                                   // the catch slams into the box — vehicle-crash impact
   DBG.log('FISHLAND caught='+_fishermanCaught+' '+_SPECIES_NAME[sp]+(prize?' TROPHY':'')+' size='+size.toFixed(2)+' dna='+val);
-  if(_fishermanCaught===FISH_QUOTA && !_quotaScene) startQuotaCutscene(); }
+  if(_fishermanCaught===FISH_QUOTA){ if(_fishOnBoat) _boatPoleOut=true;   // quota completed while aboard → the rod goes into the stern holder (not created just by boarding with an already-full box)
+    if(!_quotaScene) startQuotaCutscene(); } }
 
 // the on-foot player: a simple angler with wobbling legs and a held rod (casting animates it in pass 4)
 function buildPlayerAngler(){
@@ -8493,11 +8512,12 @@ function updateIdleBoatAudio(){
    The whole scheme rides on just TWO on-screen buttons that RELABEL by context; _computeFishTouchMap decides what each does right now. */
 function _computeFishTouchMap(){
   const onBoat=_boat&&_fishOnBoat;
-  const carrying=!onBoat && _fishermanCaught>=FISH_QUOTA && _creel.length>0;
+  const carrying=_fishermanCaught>=FISH_QUOTA && _creel.length>0;   // hands full hauling the box — true whether on foot or still aboard
   const ph=_castPhase, atSpot=_anglerAtSpot;
   const castLabel = ph==='hooked' ? 'REEL' : (ph==='cast'||ph==='bite') ? 'HOOK!' : 'CAST';   // the primary button reads the cast state
-  if(carrying) return {a:'none',b:'none',la:'HAUL',lb:''};                                    // hands full → walk the box to the hut, no actions
+  if(carrying && !onBoat) return {a:'none',b:'none',la:'HAUL',lb:''};                          // on foot, hands full → walk the box to the hut, no actions
   if(onBoat){
+    if(carrying) return {a:'gas',b:'reverse',la:'GAS',lb:'REV'};                                // box in hand while aboard → just drive back to shore, no casting until it's cleared
     if(atSpot && ph==='ready' && boatLandSpot()!=null) return {a:'land',b:'none',la:'LAND',lb:''};   // beached + eased off → hold to step ashore (the cast button becomes LAND)
     if(atSpot){ if(ph==='hooked') return {a:'reel',b:'cancel',la:'REEL',lb:'CANCEL'};            // fighting → REEL + CANCEL lets it off the hook (ANGLE lives on the L-thumb ◄►)
       return {a:'cast', b:'cancel', la:castLabel, lb:'CANCEL'}; }                                // stopped/trolling eased off → cast from the boat
@@ -8881,7 +8901,7 @@ function updateCast(dt,inp){
   const axEdgeL=axS===-1&&_angleAxisPrev!==-1, axEdgeR=axS===1&&_angleAxisPrev!==1; _angleAxisPrev=axS;
   if(_angleCD>0) _angleCD=Math.max(0,_angleCD-dt);
   if(_angleAnimT>0) _angleAnimT=Math.max(0,_angleAnimT-dt);
-  const carrying = !_fishOnBoat && _fishermanCaught>=FISH_QUOTA && _creel.length>0;   // on foot (boat may be moored nearby but not boarded), hands full hauling the box → can't cast
+  const carrying = _fishermanCaught>=FISH_QUOTA && _creel.length>0;   // hands full hauling the box → can't cast, whether on foot or still aboard the boat
   const reeling = _castPhase==='hooked' && rb;                                        // reeling-hand bounce: amplitude ramps while holding REEL during the fight
   _reelBob = lerp(_reelBob, reeling?1:0, 1-Math.pow(0.05,dt));
   if(reeling||_reelBob>0.01) _reelCrankT += dt*(reeling?16:7);                         // advance the crank phase (fast while cranking, idles down as it settles)
@@ -9284,14 +9304,16 @@ function disembarkBoat(){ const land=boatLandSpot(); if(!land){ toast('Nose the 
   _fishOnBoat=false; _autoWalk=false; _anglerAtSpot=false; _boatSpeed=0; _castPhase='ready'; _boatRunning=true; hideBobber();   // left the motor idling → 3D-panned diesel while you're on foot
   _angler.position.set(land.x, terrainSurfaceY(land.x,land.z), land.z);
   _anglerYaw=Math.atan2(_boat.position.x-land.x, _boat.position.z-land.z); _fishCamYaw=_anglerYaw; _angler.rotation.y=_anglerYaw;
-  if(_boat.userData.rod) _boat.userData.rod.visible=false; if(_angler.userData._rod) _angler.userData._rod.visible=true;
+  const carry=_fishermanCaught>=FISH_QUOTA && _creel.length>0;
+  _boatPoleOut=false;   // stepping ashore ends the transfer — the stern holder goes empty and stays empty until the box is sold
+  if(_boat.userData.rod) _boat.userData.rod.visible=false; if(_angler.userData._rod) _angler.userData._rod.visible=!carry;
   DBG.log('BOAT disembark @('+Math.round(land.x)+','+Math.round(land.z)+')'); return true;   // no center-screen toast — the HUD hint covers board/ashore prompts
 }
 function boardBoat(){ if(!_boat) return; _fishOnBoat=true; _anglerAtSpot=true; _autoWalk=false; _castPhase='ready'; _boatRunning=false; hideBobber();   // back aboard → the listener rides the boat, engine recentres
   DBG.log('BOAT board'); }   // no center-screen toast — the HUD hint covers board/ashore prompts
 function updateBoat(dt,T){
   // telepathy cutscene / shop hold reuse the angler position (which we keep glued to the boat)
-  if(_quotaScene){ _quotaT+=dt; showAnglerFullBody(); if(_telBeam){ _telBeam.position.set(_boat.position.x,_boat.position.y,_boat.position.z); _telBeam.rotation.y+=dt*0.7; const rs=_telBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_quotaT*2+i)%4); }
+  if(_quotaScene){ _quotaT+=dt; showAnglerFullBody(); if(_boat.userData.rod) _boat.userData.rod.visible=_boatPoleOut; if(_telBeam){ _telBeam.position.set(_boat.position.x,_boat.position.y,_boat.position.z); _telBeam.rotation.y+=dt*0.7; const rs=_telBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_quotaT*2+i)%4); }
     const a=_boatYaw+0.6; camera.position.set(_boat.position.x-Math.sin(a)*6,_boat.position.y+3.4,_boat.position.z-Math.cos(a)*6); camera.lookAt(_boat.position.x,_boat.position.y+2,_boat.position.z);
     if(_quotaT>2.6 && !_phoneShown) showQuotaPhone(); return; }
   if(_fishShopOpen){ const fx=Math.sin(_fishCamYaw),fz=Math.cos(_fishCamYaw); camera.position.set(_boat.position.x-fx*10,_boat.position.y+5.5,_boat.position.z-fz*10); camera.lookAt(_boat.position.x,_boat.position.y+1,_boat.position.z); return; }
@@ -9345,15 +9367,21 @@ function updateBoat(dt,T){
       let dY=by-_anglerYaw; while(dY>Math.PI)dY-=TAU; while(dY<-Math.PI)dY+=TAU; _anglerYaw+=dY*(1-Math.pow(0.02,dt)); } }
   _anglerAtSpot=Math.abs(_boatSpeed)<2.5;                   // ease off the throttle to cast
   _angler.rotation.y = _anglerAtSpot ? _anglerYaw : _boatYaw;   // eased off to cast → face where you're casting; trolling → face the boat's heading
-  // rod stowed astern while underway (trolling); into your hands the moment you ease off and stop
-  if(_boat.userData.rod) _boat.userData.rod.visible = !_anglerAtSpot;
-  if(_angler && _angler.userData._rod) _angler.userData._rod.visible = _anglerAtSpot && !(_fishView===1 && _castPhase==='ready');   // first person: rod stays out of hand after a catch until you cast off again
+  const carry=_fishermanCaught>=FISH_QUOTA && _creel.length>0;   // quota met, box in hand — same flag the on-foot path uses
+  // rod stowed astern while underway (trolling); into your hands the moment you ease off and stop — UNLESS the box is
+  // in hand: then the stern holder only shows the rod if THIS quota catch is the one that transferred it there
+  // (_boatPoleOut), and it never returns to the angler's hands until the box is sold
+  if(_boat.userData.rod) _boat.userData.rod.visible = carry ? _boatPoleOut : !_anglerAtSpot;
+  if(_angler && _angler.userData._rod) _angler.userData._rod.visible = !carry && _anglerAtSpot && !(_fishView===1 && _castPhase==='ready');   // first person: rod stays out of hand after a catch until you cast off again
   const fx=Math.sin(_fishCamYaw), fz=Math.cos(_fishCamYaw), px=_boat.position.x, py=_boat.position.y, pz=_boat.position.z;
   if(_angler){ _angler.visible=true; const fp=_fishView===1, ud=_angler.userData; if(ud._fpHide) ud._fpHide.forEach(m=>{ if(m) m.visible=!fp; });
+    // box in hand → both arms cradle it regardless of driving/casting; otherwise the normal eased-off/driving rod poses
+    if(ud._carryBox) ud._carryBox.visible=carry;
+    if(ud._carryArms) ud._carryArms.forEach(ar=>{ if(ar) ar.visible=carry; });
     // eased off (rod in hand) → left rest arm + right rod-reach; DRIVING (rod stowed astern) → BOTH arms rest at the sides
-    if(ud._restArm){ ud._restArm.visible=!fp; ud._restArm.rotation.x=0.04; }                 // gripL — left rest arm, shown whether casting or driving (snap to rest; the walk-swing only runs on foot)
-    if(ud._gripArms && ud._gripArms[1]) ud._gripArms[1].visible=_anglerAtSpot && !fp;         // gripR rod-reach — only with the rod in hand
-    if(ud._restArmR) ud._restArmR.visible=!_anglerAtSpot && !fp; }                            // right rest arm — only while driving / trolling
+    if(ud._restArm){ ud._restArm.visible=!carry && !fp; ud._restArm.rotation.x=0.04; }        // gripL — left rest arm, shown whether casting or driving (snap to rest; the walk-swing only runs on foot)
+    if(ud._gripArms && ud._gripArms[1]) ud._gripArms[1].visible=!carry && _anglerAtSpot && !fp;   // gripR rod-reach — only with the rod in hand
+    if(ud._restArmR) ud._restArmR.visible=!carry && !_anglerAtSpot && !fp; }                  // right rest arm — only while driving / trolling
   if(_fishView===1){ _fishPitch=clamp(_fishPitch-(inp.camY||0)*dt*1.0,-0.7,0.95); const bob=Math.sin(T*1.6)*0.04, ly=Math.tan(_fishPitch)*9; const cy=Math.sin(_fishCamYaw), cz=Math.cos(_fishCamYaw);   // first person: right-stick Y REVERSED (push up → look up)
     camera.position.set(px+cy*0.2, py+1.5+bob, pz+cz*0.2); camera.lookAt(px+cy*9, py+1.4+bob+ly, pz+cz*9); }
   else {                                                             // third person aboard — same free up/down pitch + zoom as the on-foot camera, with the ground-clear scan so it never clips terrain
