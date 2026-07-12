@@ -163,6 +163,8 @@
   .gpbtn.circle::before{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;border:2.4px solid #fff;border-radius:50%;transform:translate(-50%,-50%)}
   /* Nintendo Switch: dark Pro-Controller body with a Switch-red glow (A = confirm, B = back) */
   .gpbtn.sw{background:radial-gradient(circle at 38% 32%,#4a4f57,#23262b);box-shadow:0 0 9px rgba(230,0,18,.8);border-color:rgba(230,0,18,.85)}
+  /* Kenney input-prompt icons (assets/input, "Double" 128px set): inline key/button art in hints & tips */
+  .inpico{height:1.45em;vertical-align:-0.38em;margin:0 1px}
   /* FISHERMAN HUD: cast meter, catch-me box, reeling bars (bottom/top-centre, non-interactive) */
   #fishHud{position:absolute;inset:0;pointer-events:none;z-index:6;display:none;font-family:"JetBrains Mono","Courier New",monospace}
   .fishlbl{font-size:10px;letter-spacing:2px;opacity:.8}
@@ -3947,7 +3949,7 @@ function startEnforcerAbduct(){
   _enfAbductT=2.8; _alienLeanT=2.8;
   if(_enforcer){ _enforcer.userData._abY=_enforcer.position.y; _enforcer.userData._abS0=_enforcer.scale.x; }
   Audio.beamOn&&Audio.beamOn(true,'turbo');
-  toast('🛸 THE SAUCER GRABBED THE ENFORCER!','var(--warn)');
+  toast('☢️ THE SAUCER GRABBED THE ENFORCER!','var(--warn)');
 }
 function updateEnforcerAbduct(dt,T){
   _enfAbductT-=dt;
@@ -3977,7 +3979,9 @@ function updateEnforcerAbduct(dt,T){
     scene.remove(h); const ti=targets.indexOf(h); if(ti>=0)targets.splice(ti,1); const ci=chasers.indexOf(h); if(ci>=0)chasers.splice(ci,1); _enforcer=null;
     for(const r of _enfRockets){ if(r.m) scene.remove(r.m); } _enfRockets.length=0;
     Beam.mat.opacity=0; Beam.core.material.opacity=0; Saucer.beamLight.intensity=0; Audio.beamOn&&Audio.beamOn(false);
-    _enfAbductT=0; toast('🎯 ENFORCER ABDUCTED: biome secured!','var(--neon)');
+    const enfPts=((h.userData&&h.userData.points)||240)*6;   // the alt-win prize: 6x the enforcer's normal worth, banked into this biome's DNA
+    score+=enfPts; $('#scoreVal').textContent=Math.floor(score);
+    _enfAbductT=0; toast('🕴️ ENFORCER ABDUCTED: biome secured! +'+enfPts+' DNA','var(--neon)');
     levelCleared();
   }
 }
@@ -5159,7 +5163,7 @@ function absorb(t){
   // further abductions while the beam stays alive are "extras" worth an escalating DNA bonus. updatePlay finalizes
   // the clear once the beam catches nothing (see the quotaMet check after the beam loop). Police count toward quota too.
   if(abducted>=quota){
-    if(!quotaMet){ quotaMet=true; toast('✅ QUOTA MET — keep the beam on the group for bonus DNA!','var(--neon)'); }
+    if(!quotaMet){ quotaMet=true; toast('✔️ QUOTA MET — keep the beam on the group for bonus DNA!','var(--neon)'); }
     else { extras++; const bonus=Math.round(U.points*0.5*extras); score+=bonus; $('#scoreVal').textContent=Math.floor(score);
       toast('🧬 EXTRA ×'+extras+'   +'+bonus+' DNA','var(--warn)'); }
   }
@@ -5180,7 +5184,7 @@ function levelCleared(){
   highFiveT=0;
   // stats
   $('#clearStats').innerHTML=
-    `<div style="font-size:22px;color:var(--neon)">${BIOMES[curBiomeIdx].key} secured</div>
+    `<div style="font-size:22px;color:var(--neon)">${BIOMES[curBiomeIdx].key}</div>
      <div style="margin-top:10px">Beings abducted: <b>${abducted}</b>${extras>0?` <span style="color:var(--warn)">(+${extras} extra)</span>`:''}</div>
      <div style="margin-top:6px">DNA earned: <b style="color:var(--neon)">+${earned.toLocaleString('en-US')}</b></div>
      <div>DNA points: <b style="color:var(--warn)">${dna.toLocaleString('en-US')}</b></div>
@@ -7765,7 +7769,7 @@ function endDefenseWin(){
   $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#hud').style.display='block';
   try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){}
   noteHighScore(); Audio.sfx.cleared(); Audio.sfx.launch();
-  toast('🎯 SAUCER DOWNED: '+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
+  toast('🎯 SAUCER DOWNED . . '+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
   flyToNextBiome(true);   // the battered saucer hyperspeeds off during the fade-out
 }
 function endDefenseLose(msg){
@@ -7808,7 +7812,7 @@ function updateHumveeAbduct(dt,T){
       $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#hud').style.display='block';
       try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){}
       noteHighScore(); Audio.sfx.cleared(); Audio.sfx.launch();
-      toast('🎯 SAUCER DOWNED: '+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
+      toast('🎯 SAUCER DOWNED . . '+fbiHitsNeeded+' hits! It hyper-jumps away…','var(--warn)');
       saucerHitT=Math.max(saucerHitT,2.0);
     } else {
       Particles.burst(s.position.clone().setY(s.position.y-1.5),0x9effff,22,4,4);
@@ -9039,6 +9043,16 @@ function updateCast(dt,inp){
     return;
   }
 }
+// Kenney input-prompt art for the board/ashore HOLD action (keyboard Q + the live pad's TOP face button —
+// standard-mapping buttons[3]: Xbox Y / PS Triangle / Switch X). Brand-matched via padBrand() so the icon
+// live-switches with the active device; keyboard-only players just see the Q key.
+function boardKeyIcons(){
+  const img=n=>'<img class="inpico" src="assets/input/'+n+'.png" alt="">';
+  if(!(usingPad||activePad())) return img('keyboard_q');
+  const brand=padBrand();
+  const top=brand==='ps'?'playstation_button_color_triangle':brand==='switch'?'switch_button_x':'xbox_button_color_y';
+  return img('keyboard_q')+' / '+img(top);
+}
 function updateFishHud(){
   const show=(id,on)=>{ const e=$('#'+id); if(e) e.style.display=on?'block':'none'; };   // '' would revert to the CSS display:none
   const ready=_castPhase==='ready' && !_autoWalk;
@@ -9050,13 +9064,13 @@ function updateFishHud(){
       const canAshore = onBoat && boatLandSpot()!=null;                                       // nosed the hull onto the shore → prompt to step off
       const roaming = !carrying && !_anglerAtSpot && !onBoat && !nearBoat;                     // still on foot heading for the water → idle-gated so it isn't nagging while you move
       let tip;
-      if(carrying) tip='📦 Box full — haul it to the Bait &amp; Tackle hut to sell';
-      else if(canAshore) tip='🚤 Hold <b>Q / Ⓨ</b> to step ashore!';
-      else if(nearBoat) tip='🚤 Hold <b>Q / Ⓨ</b> to board your boat!';
+      if(carrying) tip='📦 Box full, haul it to the Bait &amp; Tackle hut to sell';
+      else if(canAshore) tip='🚤 Hold '+boardKeyIcons()+' to step ashore!';
+      else if(nearBoat) tip='🚤 Hold '+boardKeyIcons()+' to board your boat!';
       else if(onBoat) tip = _anglerAtSpot ? '🎣 Cast your bait, hook and reel in a catch!' : '';   // eased off → cast tip; while driving/trolling show nothing
       else if(roaming) tip='<b>ESC / START</b> to pause, view the <b>MAIN MENU</b> to read your Fisherman Moves!';
       else tip='🎣 Cast your bait, hook and reel in a catch!';                                 // on foot at the water's edge
-      h.innerHTML=tip;
+      if(h._tip!==tip){ h._tip=tip; h.innerHTML=tip; }   // only reparse on change — the tips now carry <img> icons, and a per-frame innerHTML reset would rebuild them 60x/s
       h.style.display = tip?'block':'none';
       h.style.opacity = (tip && (!roaming || _fishIdleT>=3)) ? '1' : '0';                      // roaming tip fades in after 3s of stillness; cast/board/ashore/box prompts show at once; nothing while driving
     } else if(h){ h.style.display='none'; h.style.opacity='0'; } }
@@ -10266,7 +10280,7 @@ if(new URLSearchParams(location.search).has('dbg')){
     hitEnforcer(n=1){ for(let i=0;i<n;i++) enforcerHitSaucer(); },
     // bridge-routing QA hooks (humvee/heat exit picking + slow abeam follow)
     get humvee(){return Humvee;}, get saucerG(){return Saucer.group;}, get chasers(){return chasers;},
-    heightAt, isWater, bridgeRoute, bridgeChoice, buildChaser,
+    heightAt, isWater, bridgeRoute, bridgeChoice, buildChaser, boardKeyIcons,
     get bridgeDir(){return _bridgeDir;}, get bridgeFollow(){return _bridgeFollow;},
     get hdir(){return _hdir;}, get hspeed(){return _hspeed;}, set hspeed(v){_hspeed=v;},
     get manualDriveT(){return _manualDriveT;}, set manualDriveT(v){_manualDriveT=v;},
