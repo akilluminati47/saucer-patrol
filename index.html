@@ -5167,7 +5167,7 @@ function absorb(t){
   // further abductions while the beam stays alive are "extras" worth an escalating DNA bonus. updatePlay finalizes
   // the clear once the beam catches nothing (see the quotaMet check after the beam loop). Police count toward quota too.
   if(abducted>=quota){
-    if(!quotaMet){ quotaMet=true; toast('✔️ QUOTA MET — keep the beam on the group for bonus DNA!','var(--neon)'); }
+    if(!quotaMet){ quotaMet=true; toast('✔️ QUOTA MET, keep the beam on the group for bonus DNA!','var(--neon)'); }
     else { extras++; const bonus=Math.round(U.points*0.5*extras); score+=bonus; $('#scoreVal').textContent=Math.floor(score);
       toast('🧬 EXTRA ×'+extras+'   +'+bonus+' DNA','var(--warn)'); }
   }
@@ -6294,8 +6294,14 @@ function updateChasers(dt){
       const safe=effR+(f.kind==='pyramid'||f.kind==='obelisk'?3:4);
       if(bd<safe && (f.isBox||bd>1e-3)){ const w=(safe-bd)/safe; desx+=bx/(bd||1e-4)*w*2.4; desz+=bz/(bd||1e-4)*w*2.4; } }
     const dl=Math.hypot(desx,desz)||1; desx/=dl; desz/=dl;
-    u.hd.lerp(_steer.set(desx,0,desz), 1-Math.pow(0.02,dt));
-    const n=u.hd.lengthSq()>1e-4?u.hd.clone().normalize():new THREE.Vector3(desx,0,desz);
+    // Turn the heading toward the desired direction at a CAPPED rate, keeping u.hd unit-length. A plain vector lerp let
+    // u.hd collapse toward zero whenever opposing steer forces (chase pull vs. water/obstacle push) cancelled out, and
+    // normalizing that near-zero vector snapped the car's facing ~180° frame-to-frame — the rapid direction-flip jitter.
+    { const desAng=Math.atan2(desz,desx); let curAng=Math.atan2(u.hd.z,u.hd.x);
+      let dA=desAng-curAng; while(dA>Math.PI)dA-=TAU; while(dA<-Math.PI)dA+=TAU;
+      curAng+=clamp(dA*(1-Math.pow(0.02,dt)), -3.2*dt, 3.2*dt);   // proportional ease-in + hard ≤~183°/s cap → smooth cornering, never an instant flip
+      u.hd.set(Math.cos(curAng),0,Math.sin(curAng)); }
+    const n=u.hd;   // kept unit-length above, so the facing is always stable — no near-zero normalization blow-up
     const grade=terrainGrade(cx,cz,n.x,n.z,8);
     const maxGrade=0.45; const speedMul=slopeSpeedMul(grade,maxGrade);
     if(speedMul===0 && grade>0){
@@ -7787,7 +7793,7 @@ function endDefenseWin(){
   $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#hud').style.display='block';
   try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){}
   noteHighScore(); Audio.sfx.cleared(); Audio.sfx.launch();
-  toast('var(--warn)');
+  toast(fbiHits+' HITS LANDED, UFO FLEES!','var(--warn)');
   flyToNextBiome(true);   // the battered saucer hyperspeeds off during the fade-out
 }
 function endDefenseLose(msg){
@@ -7830,7 +7836,7 @@ function updateHumveeAbduct(dt,T){
       $('#fbiHud').style.display='none'; $('#crosshair').style.display='none'; $('#hud').style.display='block';
       try{ document.exitPointerLock&&document.exitPointerLock(); }catch(e){}
       noteHighScore(); Audio.sfx.cleared(); Audio.sfx.launch();
-      toast('var(--warn)');
+      toast(fbiHits+' HITS LANDED, UFO FLEES!','var(--warn)');
       saucerHitT=Math.max(saucerHitT,2.0);
     } else {
       Particles.burst(s.position.clone().setY(s.position.y-1.5),0x9effff,22,4,4);
@@ -9428,7 +9434,7 @@ function sellCreel(){ const n=_creel.length; if(n===0) return 0;
   toast('Sold '+n+' fish · +'+_dna(total)+' 🧬'+(mult>1?' (×1.2)':'')+'  ·  box '+_boxesSold+'/5','var(--warn)',2800);
   DBG.log('FISHSELL n='+n+' mult='+mult+' dna+'+total+' boxes='+_boxesSold+' total='+dna); return total; }
 function quotaStay(){ hideQuotaPhone(); removeTelBeam(); _quotaScene=false; _phoneShown=false; $('#fishHud').style.display='block';
-  toast('Keep fishing — sell your catch back at the Bait & Tackle hut','var(--neon2)',3200); }
+  toast('Keep fishing, sell your catch back at the Bait & Tackle hut','var(--neon2)',3200); }
 // NEW WATERS never rolls dice: the water biomes advance in the menu-chip order (wrapping), and every move also steps the
 // time of day through the enabled TIME chips (day → sunset → night → …), so a long run tours every look in sequence.
 function nextFishingBiome(){
