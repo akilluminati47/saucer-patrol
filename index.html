@@ -1881,6 +1881,7 @@ let _shopCut=null, _shopCutT=0, _dnaAtShopOpen=0, _shopWalkFrom=null, _shopWalkT
 let _shopSoldN=0, _shopSoldDNA=0;   // this shop visit's auto-sale (fish count + DNA) → shown under the caught badge in the gear shop
 let _fishView=0, _viewPrev=false;   // 0 = third person (bird's-eye) · 1 = first person (head bob + free look). Toggle: V / middle-click / Select·Back
 let _boardHoldT=0;                  // ISLES: hold Q / Ⓨ timer to step ashore (when beached) or climb back aboard
+let _boatRockA=0,_boatRockT=0,_boatImpactCD=0;   // hull-collision rocking (amplitude decays out) + impact re-trigger cooldown
 let _fishIdleT=0;                   // seconds the roaming angler has stood still → the "walk to the water" tip only appears after 3s and fades the moment you move
 function _viewToggle(inp){ const v=!!inp.selectView; if(v&&!_viewPrev) _fishView=_fishView?0:1; _viewPrev=v; }
 let _cornField=null;           // FARMLANDS: a lake-sized corn plot laid in rows parallel to a road
@@ -6943,8 +6944,19 @@ function humveeTrample(pos){
   for(const t of targets){
     const u=t.userData;
     if(!u.alive||u.beamed||u.traffic||u.knocked) continue;   // shaking/laying/fishing folks CAN be run over (tremble/fallen no longer immune); only the already-knocked & beamed are skipped
-    if(!PERSON_KINDS.includes(u.kind) && u.kind!=='fisherman') continue;
+    const isAnimal = u.category==='animal';
+    if(!isAnimal && !PERSON_KINDS.includes(u.kind) && u.kind!=='fisherman') continue;
     const dx=t.position.x-pos.x, dz=t.position.z-pos.z;   // away from the humvee
+    if(isAnimal){   // drive OVER animals: they crouch-squash with a duck squeak, the rig thuds + a sharp rumble — no ragdoll, no despawn
+      if(dx*dx+dz*dz<9 && !(u.duckT>0)){
+        u.duckT=0.9; u._duckBase=t.scale.y;
+        try{ Audio.sfx.duck&&Audio.sfx.duck(); }catch(e){}
+        Audio.sfx.thud&&Audio.sfx.thud(0.9);                                   // same pedestrian body-impact bump
+        vibrate(Math.min(1,(_hspeed||0)/12)*settings.shake, Math.min(1,(_hspeed||0)/20)*0.7*settings.shake, 70);   // short + sharp
+        _rockVel=Math.max(_rockVel,(_hspeed||0)*0.18); _rockT=0;
+      }
+      continue;
+    }
     if(dx*dx+dz*dz<9){
       // KNOCKBACK: the person hops back/flips (scaled by impact), tumbles, lands laying sideways, then shrinks away
       const spd=_hspeed||0, force=clamp(spd/26,0.25,1.5);
@@ -6968,6 +6980,11 @@ function humveeTrample(pos){
 }
 // knocked pedestrians: ballistic hop/flip → land laying flat → shrink away → despawn (+ replacement on fade). Runs in DEFENSE.
 function updateKnockedPeople(dt,T){
+  // run-over ANIMALS crouch-squash and pop back up (set in humveeTrample) — a quick dip-and-recover on scale.y
+  for(const t of targets){ const u=t.userData; if(!u||!(u.duckT>0)) continue;
+    u.duckT-=dt; const base=u._duckBase||u.baseScale||1;
+    if(u.duckT<=0){ t.scale.y=base; u.duckT=0; }
+    else t.scale.y=base*(1-0.5*Math.sin(clamp(1-u.duckT/0.9,0,1)*Math.PI)); }
   for(let i=targets.length-1;i>=0;i--){ const t=targets[i], u=t.userData; if(!u||!u.knocked||!u.alive) continue;
     if(!u.klanded){
       u.kvel.y-=26*dt;
@@ -8164,8 +8181,17 @@ function makeTrophyFish(){
   const f=new THREE.Group();
   const inner=new THREE.Group(); inner.position.x=-0.42; f.add(inner);
   const fb=new THREE.Mesh(new THREE.SphereGeometry(0.62,14,12),mat('#39b0c8')); fb.scale.set(1.6,0.85,0.4); fb.userData.noEm=true; inner.add(fb);   // body
-  const ft=new THREE.Mesh(new THREE.ConeGeometry(0.46,0.7,4),mat('#2f93a8')); ft.rotation.z=Math.PI/2; ft.position.x=1.15; ft.scale.set(1,1,0.35); ft.userData.noEm=true; inner.add(ft);   // tail wrist
-  const fin=new THREE.Mesh(new THREE.ConeGeometry(0.42,0.62,3),mat('#2f93a8')); fin.rotation.z=-Math.PI/2; fin.position.x=1.66; fin.scale.set(1,1.35,0.14); fin.userData.noEm=true; inner.add(fin);   // caudal TAIL FIN — tall, flat, fanning out past the wrist
+  // caudal TAIL FIN — one flat FORKED fin drawn as a real fish-tail silhouette: a narrow wrist flaring into two
+  // swept lobes with a concave V-notch trailing edge (replaces the old bulky wrist-cone + fan-cone pair)
+  const fs=new THREE.Shape();
+  fs.moveTo(0,0.16);
+  fs.quadraticCurveTo(0.30,0.26, 0.62,0.56);    // leading edge sweeps back/up to the top lobe tip
+  fs.quadraticCurveTo(0.36,0.20, 0.30,0);       // concave trailing edge curls in to the fork notch
+  fs.quadraticCurveTo(0.36,-0.20, 0.62,-0.56);  // back out to the bottom lobe tip
+  fs.quadraticCurveTo(0.30,-0.26, 0,-0.16);     // and forward again to the wrist
+  fs.closePath();
+  const fg=new THREE.ExtrudeGeometry(fs,{depth:0.09,bevelEnabled:false}); fg.translate(0,0,-0.045);
+  const fin=new THREE.Mesh(fg,mat('#2f93a8')); fin.position.x=0.95; fin.userData.noEm=true; inner.add(fin);   // wrist tucks into the body's tail end
   const fe=new THREE.Mesh(new THREE.SphereGeometry(0.08,8,8),mat('#0a0a0a')); fe.position.set(-0.78,0.12,0.18); inner.add(fe);   // eye
   f.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
   return f;
@@ -8364,6 +8390,10 @@ function pierGroundY(x,z){
   return P.deckY;
 }
 function onPierHead(x,z){ const P=_fishPierDef; if(!P) return false; const along=(x-P.sx)*P.dx+(z-P.sz)*P.dz; return pierGroundY(x,z)!=null && along>P.len-1.6; }
+function pierDist(x,z){ const P=_fishPierDef; if(!P) return Infinity;   // XZ distance to the dock's centreline segment (shore base → just past the head platform)
+  const ex=P.dx*(P.len+2.5), ez=P.dz*(P.len+2.5);
+  const t=clamp(((x-P.sx)*ex+(z-P.sz)*ez)/(ex*ex+ez*ez),0,1);
+  return Math.hypot(x-(P.sx+ex*t), z-(P.sz+ez*t)); }
 // castable from any shore/bridge edge: scan a few rings out (not just one tight one) so you're "at the spot" whenever water is within reach, not only on the pier head
 function nearDeepWater(x,z){ for(let r=2.4;r<=5.2;r+=1.4){ for(let a=0;a<TAU;a+=TAU/10){ if(heightAt(x+Math.cos(a)*r,z+Math.sin(a)*r)<WATER_LEVEL-0.2) return true; } } return false; }
 // keep-clear zone around the shop AND the front of its dock, so nothing spawns clipping the hut OR blocking the doorway/
@@ -9100,10 +9130,11 @@ function updateFishHud(){
       const onBoat = _boat && _fishOnBoat;
       const nearBoat = _boat && !_fishOnBoat && _angler && Math.hypot(_angler.position.x-_boat.position.x,_angler.position.z-_boat.position.z)<4.5;   // walked up to the moored boat → prompt to climb aboard
       const canAshore = onBoat && boatLandSpot()!=null;                                       // nosed the hull onto the shore → prompt to step off
+      const atDock = onBoat && pierDist(_boat.position.x,_boat.position.z)<5.2;                // eased up beside the fishing dock → "dock your vessel" wording
       const roaming = !carrying && !_anglerAtSpot && !onBoat && !nearBoat;                     // still on foot heading for the water → idle-gated so it isn't nagging while you move
       let tip;
       if(carrying) tip='📦 Box full, haul it to the Bait &amp; Tackle hut to sell';
-      else if(canAshore) tip='🚤 Hold '+boardKeyIcons()+' to step ashore!';
+      else if(canAshore) tip='🚤 Hold '+boardKeyIcons()+(atDock?' to dock your vessel!':' to step ashore!');
       else if(nearBoat) tip='🚤 Hold '+boardKeyIcons()+' to board your boat!';
       else if(onBoat) tip = _anglerAtSpot ? '🎣 Cast your bait, hook and reel in a catch!' : '';   // eased off → cast tip; while driving/trolling show nothing
       else if(roaming) tip='<b>ESC / START</b> to pause, view the <b>MAIN MENU</b> to read your Fisherman Moves!';
@@ -9310,17 +9341,17 @@ function buildAnglerEasterEgg(){
   DBG.log('EGGDOCK hut('+Math.round(hutX)+','+Math.round(hutZ)+') boat('+Math.round(bx)+','+Math.round(bz)+')');
 }
 // ---- ISLES: step ashore when beached / climb back aboard (hold Q on keyboard, hold Ⓨ on the pad) ----
-function boatLandSpot(){ if(!_boat) return null; const b=_boat.position;        // nearest dry ground within reach of the hull
+function boatLandSpot(){ if(!_boat) return null; const b=_boat.position;        // nearest dry ground OR dock deck within reach of the hull
   let hit=null;
   for(let r=1.8; r<=4.8 && !hit; r+=0.6){ for(let a=0;a<TAU;a+=TAU/16){ const x=b.x+Math.cos(a)*r, z=b.z+Math.sin(a)*r;
-    if(heightAt(x,z)>WATER_LEVEL+0.04){ hit={a,r}; break; } } }
+    if(pierGroundY(x,z)!=null || heightAt(x,z)>WATER_LEVEL+0.04){ hit={a,r}; break; } } }
   if(!hit) return null;
-  const x=b.x+Math.cos(hit.a)*(hit.r+0.7), z=b.z+Math.sin(hit.a)*(hit.r+0.7);    // step a touch further onto dry land
-  return heightAt(x,z)>WATER_LEVEL ? {x,z} : {x:b.x+Math.cos(hit.a)*hit.r, z:b.z+Math.sin(hit.a)*hit.r};
+  const x=b.x+Math.cos(hit.a)*(hit.r+0.7), z=b.z+Math.sin(hit.a)*(hit.r+0.7);    // step a touch further onto dry land / the deck
+  return (pierGroundY(x,z)!=null || heightAt(x,z)>WATER_LEVEL) ? {x,z} : {x:b.x+Math.cos(hit.a)*hit.r, z:b.z+Math.sin(hit.a)*hit.r};
 }
 function disembarkBoat(){ const land=boatLandSpot(); if(!land){ toast('Nose the boat onto the shore to step off','var(--warn)',2200); return false; }
   _fishOnBoat=false; _autoWalk=false; _anglerAtSpot=false; _boatSpeed=0; _castPhase='ready'; _boatRunning=true; hideBobber();   // left the motor idling → 3D-panned diesel while you're on foot
-  _angler.position.set(land.x, terrainSurfaceY(land.x,land.z), land.z);
+  _angler.position.set(land.x, pierGroundY(land.x,land.z) ?? terrainSurfaceY(land.x,land.z), land.z);   // stepping off AT the dock lands on the deck, not the seabed
   _anglerYaw=Math.atan2(_boat.position.x-land.x, _boat.position.z-land.z); _fishCamYaw=_anglerYaw; _angler.rotation.y=_anglerYaw;
   const carry=_fishermanCaught>=FISH_QUOTA && _creel.length>0;
   _boatPoleOut=false;   // stepping ashore ends the transfer — the stern holder goes empty and stays empty until the box is sold
@@ -9330,6 +9361,9 @@ function disembarkBoat(){ const land=boatLandSpot(); if(!land){ toast('Nose the 
 function boardBoat(){ if(!_boat) return; _fishOnBoat=true; _anglerAtSpot=true; _autoWalk=false; _castPhase='ready'; _boatRunning=false; hideBobber();   // back aboard → the listener rides the boat, engine recentres
   if(!_boatTipShown){ _boatTipShown=true; toast('🎣 Fishin’ Impossible: captain your vessel, ease off throttle to cast and fish any side','var(--neon2)',5200,true); }   // first board of the biome — priority-locks the toast so nothing else steps on it
   DBG.log('BOAT board'); }
+function boatImpact(k){ k=clamp(k,0,1); if(_boatImpactCD>0 || k<0.1) return; _boatImpactCD=0.45;   // one kick per hit, scaled to how hard the hull came in
+  _boatRockA=Math.max(_boatRockA, 0.05+k*0.2); _boatRockT=0;
+  try{ vibrate((0.3+0.65*k)*settings.shake, (0.2+0.45*k)*settings.shake, 150); }catch(e){} }
 function updateBoat(dt,T){
   // telepathy cutscene / shop hold reuse the angler position (which we keep glued to the boat)
   if(_quotaScene){ _quotaT+=dt; showAnglerFullBody(); if(_boat.userData.rod) _boat.userData.rod.visible=_boatPoleOut; if(_telBeam){ _telBeam.position.set(_boat.position.x,_boat.position.y,_boat.position.z); _telBeam.rotation.y+=dt*0.7; const rs=_telBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_quotaT*2+i)%4); }
@@ -9352,15 +9386,23 @@ function updateBoat(dt,T){
     _boatSpeed = lerp(_boatSpeed,target,1-Math.pow(0.25,dt));
     const hx=Math.sin(_boatYaw), hz=Math.cos(_boatYaw), nx=_boat.position.x+hx*_boatSpeed*dt, nz=_boat.position.z+hz*_boatSpeed*dt;
     if(heightAt(nx,nz)<WATER_LEVEL-0.3){ _boat.position.x=clamp(nx,-WORLD*0.95,WORLD*0.95); _boat.position.z=clamp(nz,-WORLD*0.95,WORLD*0.95); }
-    else _boatSpeed*=0.25;                                                          // nosed into a shore/island
+    else { boatImpact(Math.abs(_boatSpeed)/topF); _boatSpeed*=0.25; }               // nosed into a shore/island → rumble + rock scaled to way
   } else _boatSpeed*=Math.pow(0.3,dt);
   // TIGHT stone-pillar collision (bridge support columns etc.) — the hull can't nose through them, while the rails/deck
   // overhead are skipped so the boat still passes freely UNDER a bridge span (the PYRAMIDS arch has full mast clearance)
   for(const b of _ringBlockers){ if(b.isRail||b.isBldg||b.r<0.8) continue;
     const bdx=_boat.position.x-b.x, bdz=_boat.position.z-b.z, bd=Math.hypot(bdx,bdz), minD=b.r+1.0;
-    if(bd<minD&&bd>1e-3){ _boat.position.x+=bdx/bd*(minD-bd); _boat.position.z+=bdz/bd*(minD-bd); _boatSpeed*=0.35; } }
+    if(bd<minD&&bd>1e-3){ _boat.position.x+=bdx/bd*(minD-bd); _boat.position.z+=bdz/bd*(minD-bd); boatImpact(Math.abs(_boatSpeed)/topF); _boatSpeed*=0.35; } }
+  // the fishing DOCK is solid to the hull too — push out perpendicular from its centreline, same impact kick
+  if(_fishPierDef){ const pd=pierDist(_boat.position.x,_boat.position.z), minD=2.6;
+    if(pd<minD && pd>1e-3){ const P=_fishPierDef, ex=P.dx*(P.len+2.5), ez=P.dz*(P.len+2.5);
+      const t2=clamp(((_boat.position.x-P.sx)*ex+(_boat.position.z-P.sz)*ez)/(ex*ex+ez*ez),0,1);
+      const nx=_boat.position.x-(P.sx+ex*t2), nz=_boat.position.z-(P.sz+ez*t2), nl=Math.hypot(nx,nz)||1;
+      _boat.position.x+=nx/nl*(minD-pd); _boat.position.z+=nz/nl*(minD-pd);
+      boatImpact(Math.abs(_boatSpeed)/topF); _boatSpeed*=0.35; } }
+  _boatImpactCD=Math.max(0,_boatImpactCD-dt); _boatRockT+=dt; _boatRockA*=Math.pow(0.25,dt);   // impact rocking rings out then decays
   _boat.position.y=WATER_LEVEL+0.15+Math.sin(T*1.6)*0.1;
-  _boat.rotation.set(Math.sin(T*1.2)*0.03,_boatYaw,-inp.mx*0.07*clamp(Math.abs(_boatSpeed)/topF,0,1));
+  _boat.rotation.set(Math.sin(T*1.2)*0.03 + Math.sin(_boatRockT*9)*_boatRockA, _boatYaw, -inp.mx*0.07*clamp(Math.abs(_boatSpeed)/topF,0,1) + Math.sin(_boatRockT*7)*_boatRockA*0.6);
   _boatGearN = Math.abs(_boatSpeed)<0.5?0:Math.min(BOAT_GEARS,1+Math.floor(Math.abs(_boatSpeed)/topF*BOAT_GEARS));
   try{ Audio.setHumveeEngine(clamp(Math.abs(_boatSpeed)/topF*(0.36+0.15*_boatPower),0,0.55)); }catch(e){}   // diesel rev, held in a LOWER gear (boat tops ~gear 2 ≈120-130Hz, not the humvee's high gear 3/4 ≈200Hz); upgraded materials rev a touch harder
   try{ const bs=clamp(Math.abs(_boatSpeed)/topF,0,1); if(bs>0.04) vibrate(bs*0.32*settings.shake, bs*0.2*settings.shake, 90); }catch(e){}   // boat-engine rumble, builds with way
