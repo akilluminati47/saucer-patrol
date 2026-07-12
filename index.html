@@ -8534,7 +8534,7 @@ function setupFishingGrounds(){
   _angler=buildPlayerAngler(); scene.add(_angler); _fishRig.push(_angler);
   _introDoorPos=new THREE.Vector3(hutX+dx*1.9, heightAt(hutX+dx*1.9,hutZ+dz*1.9), hutZ+dz*1.9);
   _angler.position.copy(_introDoorPos);
-  _anglerYaw=ang; _fishCamYaw=ang;
+  _anglerYaw=ang; _fishCamYaw=ang; _angler.rotation.y=ang;   // face straight out the doorway (toward the water/dock) from the very first frame — the mesh was left at its build default until the walk-out beat, which read as a spawn-then-snap
   _walkTarget=new THREE.Vector3(headX-dx*1.6, WATER_LEVEL+0.55, headZ-dz*1.6);
   _autoWalk=false; _anglerAtSpot=false; _shopArmed=false; _fishShopOpen=false;
   syncFishGear(); applyRodSkin();                      // reflect the equipped lure tier + rod skin on the new angler
