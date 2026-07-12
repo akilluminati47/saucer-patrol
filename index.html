@@ -9546,7 +9546,7 @@ function startFishing(){
   Audio.beamOn(false); Audio.setAmbientActive(false);   // no saucer-hologram ambient drone in the fishing grounds (restored on exit to menu)
   last=performance.now()/1000;
   // onboarding note — boat (ocean) only; the on-foot angler gets no auto-walk popup (the HUD tip covers it)
-  if(_fishOnBoat) toast('🎣 Trolling grounds: drive WASD through the gears, ease off throttle, HOLD cast to fish any side','var(--neon2)', 5200);
+  if(_fishOnBoat) toast('🎣 Fishin’ Impossible: captain your vessel, ease off throttle to cast and fish any side','var(--neon2)', 5200);
   // CLEAR THE BLACK OVERLAY — the loader does fade(1,0) (instant black). The saucer/defense paths fade back in,
   // but the fisherman path never did, so the whole scene + intro cutscene rendered behind an opaque #fade ("pitch black" bug).
   // Stage one intro-camera frame first (double-rAF, matching the escape path), then reveal from black.
