@@ -541,7 +541,7 @@
     </div>
   </div>
   <div id="comboTag"></div>
-  <div id="beamHint"><span id="beamHintText">⚡ HOLD <b>SPACE / RT</b> TO SUPERCHARGE BEAM</span></div>
+  <div id="beamHint"><span id="beamHintText">⚡ SUPERCHARGE THE BEAM!</span></div>
 </div>
 <div id="toast"></div>
 
@@ -1824,6 +1824,7 @@ let _fishermenLeaving=false;  // flag for pack-up + walk-off sequence
 let _fishRig=[], _fishSpot=null, _fishSpawn=null, _baitShop=null, _fishWaypoint=null, _tackleBox=null;
 let _fishermanCaught=0;        // fish landed this biome → tackle box grows (capped at 10)
 let _fishOnBoat=false;         // trolling from the boat hides the shore tackle-box mechanic
+let _boatTipShown=false;       // one-shot boat-controls onboarding toast, re-armed per biome in genBiome
 let _boatPoleOut=false;        // the rod was handed off to the boat's stern holder because quota was hit WHILE aboard — stays visible there until disembarking, and never appears just from boarding with an already-full box
 // on-foot player (pass 3): the walking angler + auto-walk + third-person camera state
 let _angler=null, _anglerYaw=0, _fishCamYaw=0, _autoWalk=false, _walkTarget=null, _anglerAtSpot=false, _fishPierDef=null;
@@ -4480,6 +4481,7 @@ function bakeFoliageInstances(){
       _e.set(0, gr.rotation.y||0, 0); _q.setFromEuler(_e); _s.set(gr.scale.x,gr.scale.y,gr.scale.z);
       _m4.compose(gr.position, _q, _s); im.setMatrixAt(i, _m4);
       gr.visible=false;   // keep the Group for logic; just stop drawing it
+      gr.userData._instMesh=im; gr.userData._instIdx=i;   // so a later removal (e.g. clearInsideBaitShop) can zero THIS instance out of the batch too
     }
     im.instanceMatrix.needsUpdate=true;
     scene.add(im); _foliageInst.push(im);
@@ -4611,7 +4613,7 @@ function genBiome(idx){
   targets.forEach(t=>{scene.remove(t); disposeObj(t);}); targets.length=0; chasers.length=0; chasersSpawned=false; _copQueue.length=0; _copSpawnT=0; _jamSpawned=false;
   disposeFoliageInst();   // free the previous biome's instanced-foliage meshes before clearing decor
   decor.forEach(d=>{scene.remove(d); disposeObj(d);}); decor.length=0; _fishes.forEach(f=>{scene.remove(f); disposeObj(f);}); _fishes.length=0;
-  disposeFishRig(); _fishermanCaught=0; _fishOnBoat=false; _boatPoleOut=false; _creel=[]; _boxesSold=0; _fishSold=0;   // clear the fishing rig + reset the day's catch + per-biome box cap + fish-sold tally
+  disposeFishRig(); _fishermanCaught=0; _fishOnBoat=false; _boatPoleOut=false; _creel=[]; _boxesSold=0; _fishSold=0; _boatTipShown=false;   // clear the fishing rig + reset the day's catch + per-biome box cap + fish-sold tally + re-arm the once-per-biome boarding tip
   TireStreaks.clear();   // wipe leftover tyre marks from the previous biome
   _townKind=null;        // walker→taxi pickup is TOWNSHIP-only; re-enabled in that biome's block below
   // enforcer-humvee encounter resets per biome
@@ -5114,7 +5116,11 @@ function bumpCombo(){ combo++; comboTimer=2.2;
   }
 }
 
-function toast(msg,col='var(--neon)',dur=1200){ const t=$('#toast'); t.textContent=msg; t.style.color=col;
+let _toastLockUntil=0;   // a priority toast (e.g. the first-board tip) holds the display and suppresses everything else until it fades
+function toast(msg,col='var(--neon)',dur=1200,lock=false){ const now=performance.now();
+  if(!lock && now<_toastLockUntil) return;               // a priority toast is still showing — drop this one rather than stomp it
+  if(lock) _toastLockUntil=now+dur;
+  const t=$('#toast'); t.textContent=msg; t.style.color=col;
   t.style.opacity='1'; clearTimeout(t._t); t._t=setTimeout(()=>t.style.opacity='0',dur); }
 let _saveDirty=false;
 function markSaveDirty(){
@@ -8210,15 +8216,13 @@ function buildFishPier(sx,sz,len,ang){
   const deck=new THREE.Mesh(new THREE.BoxGeometry(2.4,0.24,len),mat('#9a7a4a')); deck.position.set(0,deckY,len/2); deck.receiveShadow=true; g.add(deck);
   const ca=Math.cos(ang), sa=Math.sin(ang);   // local→world (Y-rotation only, matches g.rotation.y=ang below) — used to sample the real bed depth under each post
   const stanchion=(px,z)=>{ const s=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,railY-deckY,6),mat('#6a4a2a')); s.position.set(px,(deckY+railY)/2,z); g.add(s); };   // holds the rail bar up off the deck instead of leaving it floating
-  let firstZ=null, lastZ=null;
-  for(let z=1; z<len; z+=2.2){ if(firstZ===null) firstZ=z; lastZ=z; for(const px of [-1.05,1.05]){
+  for(let z=1; z<len; z+=2.2){ for(const px of [-1.05,1.05]){
     const wx=sx+px*ca+z*sa, wz=sz-px*sa+z*ca, bedY=heightAt(wx,wz);
     const postBottom=Math.min(bedY-0.15, deckY-0.6), postH=deckY-postBottom;   // reach the actual lake/ocean bed, however deep it runs here
     const post=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,postH,8),mat('#6a4a2a')); post.position.set(px,(postBottom+deckY)/2,z); post.castShadow=true; g.add(post);
-    stanchion(px,z);
+    stanchion(px,z);   // one rail stanchion per piling only — no separate end posts
     const rail=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.1,2.2),mat('#7a5a36')); rail.position.set(px,railY,z); g.add(rail);
   }}
-  if(firstZ!==null) for(const px of [-1.05,1.05]){ stanchion(px,firstZ-1.1); stanchion(px,lastZ+1.1); }   // end posts sit flush with the true outer edge of the first/last rail box — never past it, never short of it
   const plat=new THREE.Mesh(new THREE.BoxGeometry(3.6,0.24,3.0),mat('#9a7a4a')); plat.position.set(0,deckY,len+1.0); plat.receiveShadow=true; g.add(plat);
   g.position.set(sx,0,sz); g.rotation.y=ang;     // +Z runs along (dx,dz) into the water
   return g;
@@ -8374,7 +8378,10 @@ function clearInsideBaitShop(hx,hz,dx,dz){
     const r=objR(o), rx=o.position.x-hx, rz=o.position.z-hz, along=rx*dx+rz*dz, perp=rx*(-dz)+rz*dx;
     return along>-(backLim+r) && along<fwdLim+r && Math.abs(perp)<halfWidth+r; };
   for(let i=targets.length-1;i>=0;i--){ const o=targets[i]; if(zoneHit(o)){ scene.remove(o); disposeObj(o); targets.splice(i,1); const ci=chasers.indexOf(o); if(ci>=0)chasers.splice(ci,1); } }
-  for(let i=decor.length-1;i>=0;i--){ const o=decor[i]; if(o.userData&&(o.userData.folKind||o.userData.struct)&&zoneHit(o)){ scene.remove(o); disposeObj(o); decor.splice(i,1); } }
+  const _zeroM4=new THREE.Matrix4().makeScale(0,0,0);   // baked foliage/rocks are drawn from an InstancedMesh (see bakeFoliageInstances) — hiding the source Group alone doesn't hide the baked instance, so zero its own slot in the batch too
+  for(let i=decor.length-1;i>=0;i--){ const o=decor[i]; if(o.userData&&(o.userData.folKind||o.userData.struct)&&zoneHit(o)){
+    if(o.userData._instMesh){ o.userData._instMesh.setMatrixAt(o.userData._instIdx,_zeroM4); o.userData._instMesh.instanceMatrix.needsUpdate=true; }
+    scene.remove(o); disposeObj(o); decor.splice(i,1); } }
 }
 
 // unit shore normal pointing INTO the water = the terrain's steepest-descent direction (perpendicular to the waterline)
@@ -9321,7 +9328,8 @@ function disembarkBoat(){ const land=boatLandSpot(); if(!land){ toast('Nose the 
   DBG.log('BOAT disembark @('+Math.round(land.x)+','+Math.round(land.z)+')'); return true;   // no center-screen toast — the HUD hint covers board/ashore prompts
 }
 function boardBoat(){ if(!_boat) return; _fishOnBoat=true; _anglerAtSpot=true; _autoWalk=false; _castPhase='ready'; _boatRunning=false; hideBobber();   // back aboard → the listener rides the boat, engine recentres
-  DBG.log('BOAT board'); }   // no center-screen toast — the HUD hint covers board/ashore prompts
+  if(!_boatTipShown){ _boatTipShown=true; toast('🎣 Fishin’ Impossible: captain your vessel, ease off throttle to cast and fish any side','var(--neon2)',5200,true); }   // first board of the biome — priority-locks the toast so nothing else steps on it
+  DBG.log('BOAT board'); }
 function updateBoat(dt,T){
   // telepathy cutscene / shop hold reuse the angler position (which we keep glued to the boat)
   if(_quotaScene){ _quotaT+=dt; showAnglerFullBody(); if(_boat.userData.rod) _boat.userData.rod.visible=_boatPoleOut; if(_telBeam){ _telBeam.position.set(_boat.position.x,_boat.position.y,_boat.position.z); _telBeam.rotation.y+=dt*0.7; const rs=_telBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_quotaT*2+i)%4); }
@@ -9545,8 +9553,8 @@ function startFishing(){
   state=ST.FISHING; camMode=0; _wasFishing=false;
   Audio.beamOn(false); Audio.setAmbientActive(false);   // no saucer-hologram ambient drone in the fishing grounds (restored on exit to menu)
   last=performance.now()/1000;
-  // onboarding note — boat (ocean) only; the on-foot angler gets no auto-walk popup (the HUD tip covers it)
-  if(_fishOnBoat) toast('🎣 Fishin’ Impossible: captain your vessel, ease off throttle to cast and fish any side','var(--neon2)', 5200);
+  // onboarding note — boat (ocean) only; the on-foot angler gets no auto-walk popup (the HUD tip covers it).
+  // Fires on the first BOARDING of the biome (see boardBoat), not here, so it appears at the moment it's actually relevant.
   // CLEAR THE BLACK OVERLAY — the loader does fade(1,0) (instant black). The saucer/defense paths fade back in,
   // but the fisherman path never did, so the whole scene + intro cutscene rendered behind an opaque #fade ("pitch black" bug).
   // Stage one intro-camera frame first (double-rAF, matching the escape path), then reveal from black.
@@ -10108,7 +10116,7 @@ function initTouch(){
   _isTouchDevice=true;
   document.body.classList.add('touch');
   // swap beam hint for touch players
-  const bhText=$('#beamHintText'); if(bhText) bhText.innerHTML='⚡ PRESS <b>BEAM</b> TO SUPERCHARGE';
+  const bhText=$('#beamHintText'); if(bhText) bhText.innerHTML='⚡ SUPERCHARGE THE BEAM!';
   ['Move','Beam','Fire','StrafeL','StrafeR','FireR','Boost','FishA','FishB'].forEach(id=>_tEl[id.toLowerCase()]=$('#t'+id));
   _tEl.overlay=$('#touchOverlay');   // element id is #touchOverlay, NOT #tOverlay — query it explicitly (this was the bug that kept the overlay hidden)
   // tap the quest/ABDUCT box (saucer) or the FBI center badge to pause — use pointerdown for instant touch response
