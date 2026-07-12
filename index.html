@@ -8225,15 +8225,18 @@ function pierPostPositions(sx,sz,len,ang){   // world (x,z) of every pier post �
   return out;
 }
 function buildFishPier(sx,sz,len,ang){
-  const g=new THREE.Group(); const deckY=WATER_LEVEL+0.55;
+  const g=new THREE.Group(); const deckY=WATER_LEVEL+0.55, railY=deckY+0.72;
   const deck=new THREE.Mesh(new THREE.BoxGeometry(2.4,0.24,len),mat('#9a7a4a')); deck.position.set(0,deckY,len/2); deck.receiveShadow=true; g.add(deck);
   const ca=Math.cos(ang), sa=Math.sin(ang);   // local→world (Y-rotation only, matches g.rotation.y=ang below) — used to sample the real bed depth under each post
+  const stanchion=(px,z)=>{ const s=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,railY-deckY,6),mat('#6a4a2a')); s.position.set(px,(deckY+railY)/2,z); g.add(s); };   // holds the rail bar up off the deck instead of leaving it floating
   for(let z=1; z<len; z+=2.2){ for(const px of [-1.05,1.05]){
     const wx=sx+px*ca+z*sa, wz=sz-px*sa+z*ca, bedY=heightAt(wx,wz);
     const postBottom=Math.min(bedY-0.15, deckY-0.6), postH=deckY-postBottom;   // reach the actual lake/ocean bed, however deep it runs here
     const post=new THREE.Mesh(new THREE.CylinderGeometry(0.12,0.12,postH,8),mat('#6a4a2a')); post.position.set(px,(postBottom+deckY)/2,z); post.castShadow=true; g.add(post);
-    const rail=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.1,2.2),mat('#7a5a36')); rail.position.set(px,deckY+0.72,z); g.add(rail);
+    stanchion(px,z);
+    const rail=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.1,2.2),mat('#7a5a36')); rail.position.set(px,railY,z); g.add(rail);
   }}
+  for(const px of [-1.05,1.05]){ stanchion(px,0.15); stanchion(px,len-0.15); }   // end posts close the railing off at the shore end + the head, regardless of where the 2.2 stride lands
   const plat=new THREE.Mesh(new THREE.BoxGeometry(3.6,0.24,3.0),mat('#9a7a4a')); plat.position.set(0,deckY,len+1.0); plat.receiveShadow=true; g.add(plat);
   g.position.set(sx,0,sz); g.rotation.y=ang;     // +Z runs along (dx,dz) into the water
   return g;
@@ -8432,10 +8435,29 @@ function pondRoadSplit(L){
 function setupFishingGrounds(){
   disposeFishRig();
   try{ Audio.muteEngines(); }catch(e){}   // on foot at a lake/river/ocean shore there is no engine — kill the leftover saucer purr / any diesel carried over from a previous ISLES boat session
-  let sx,sz,dx,dz,found=false;
-  if(_fishLake){                                   // march out from the lake centre to a clean shore, road-free
+  let sx,sz,dx,dz,found=false, foundLen=0;
+  // The bait shop sits HUT_IN behind the dock base and the angler auto-walks that land strip, then out along the deck.
+  // dockFit keeps that walk FLAT + building-free and VARIES the dock length to reach THIS shore's actual drop-off — a
+  // shallow-shelving bank gets a longer dock, a steep one a shorter one — so the head + platform always sit over deep water.
+  const WDEEP=WATER_LEVEL-0.6;
+  const dockFit=(bx,bz,ux,uz,flatTol)=>{
+    if(flatTol<20){                                                        // flat + clear gate (skipped on the last, most-relaxed pass so placement can never regress to "no grounds")
+      let lo=1e9,hi=-1e9;
+      for(let t=-2.5;t<=HUT_IN+0.5;t+=1.2){ const h=heightAt(bx-ux*t,bz-uz*t); if(h<=WATER_LEVEL) return 0; lo=Math.min(lo,h); hi=Math.max(hi,h); }   // walk strip must stay on dry land
+      if(hi-lo>flatTol) return 0;                                          // too much rise/fall over the short walk → not "relatively flat"
+      const A={x:bx-ux*HUT_IN,z:bz-uz*HUT_IN}, B={x:bx,z:bz};
+      for(const f of _buildingFootprints){ if(distPointSeg(f.x,f.z,A,B)<(f.r||3)+1.8) return 0; }   // a barn/house sitting on the auto-walk path
+    }
+    let deepT=0; for(let t=4;t<=24;t+=1){ if(heightAt(bx+ux*t,bz+uz*t)<WDEEP){ deepT=t; break; } }   // reach out to real deep water, then a hair past
+    return deepT? clamp(deepT+2,9,24) : 0;                                 // → the dock length to build (varies per shore); 0 = never gets deep, skip
+  };
+  // Prefer a WIDE berth from roads for BOTH the dock and the hut behind it, and relax toward the old minimums only if the
+  // shoreline can't offer it — so the dock lands FAR from roads whenever the map allows, but placement never fails.
+  const ROAD_CLEAR=[[18,22,2.4],[14,17,3.0],[11,14,4.2],[9,12,99]];   // [dock clearance, hut clearance, max path rise] — prefer far-from-road + FLAT, relaxing together (last pass disables the flat/clear gate)
+  if(_fishLake){                                   // march out from the biome's LARGEST lake centre to a clean shore, road-free
     const lx=_fishLake.x, lz=_fishLake.z, r=_fishLake.r;
     const split=pondRoadSplit(_fishLake);          // if a road/bridge bisects the pond, keep the dock+boat on the LARGER portion
+    for(const [dcl,hcl,flatTol] of ROAD_CLEAR){ if(found) break;
     for(let tries=0; tries<60 && !found; tries++){
       const a=rand(0,TAU), ux=Math.cos(a), uz=Math.sin(a);
       let shoreT=null;
@@ -8443,32 +8465,33 @@ function setupFishingGrounds(){
       if(shoreT==null) continue;
       if(split){ const sx0=lx+ux*shoreT, sz0=lz+uz*shoreT, s=(sx0-split.cx)*split.nx+(sz0-split.cz)*split.nz; if((s>=0?1:-1)!==split.sign) continue; }   // skip shores on the smaller side of the dividing road
       const d=dockFromShore(lx+ux*shoreT,lz+uz*shoreT); if(!d) continue;   // snap to the waterline + jut straight out (perpendicular to the shore)
-      if(nearRoad(d.sx,d.sz,9)) continue;
+      if(nearRoad(d.sx,d.sz,dcl)) continue;
       const hx=d.sx-d.dx*HUT_IN, hz=d.sz-d.dz*HUT_IN;
-      if(heightAt(hx,hz)<=WATER_LEVEL || nearRoad(hx,hz,12)) continue;   // the store must sit WELL BACK from any road (12u), and on solid ground behind the dock
-      let reaches=false; for(let t=3;t<=16;t+=1.5){ if(heightAt(d.sx+d.dx*t,d.sz+d.dz*t)<WATER_LEVEL-0.4){ reaches=true; break; } }
-      if(!reaches) continue;
-      sx=d.sx; sz=d.sz; dx=d.dx; dz=d.dz; found=true;
-    }
+      if(heightAt(hx,hz)<=WATER_LEVEL || nearRoad(hx,hz,hcl)) continue;   // the store must sit WELL BACK from any road, on solid ground behind the dock
+      const fitLen=dockFit(d.sx,d.sz,d.dx,d.dz,flatTol); if(!fitLen) continue;   // flat/clear walk-path gate + the shore-specific dock length that reaches real deep water
+      sx=d.sx; sz=d.sz; dx=d.dx; dz=d.dz; found=true; foundLen=fitLen;
+    } }
   }
   if(!found){                                      // rivers / ocean / fallback: any shore with deep water ahead — this is also the ISLES path now (the
     // ocean is just a very large "lake"), so the bait shop + dock + moored boat spawn the exact same way on every biome
     const hiH = BIOMES[curBiomeIdx] && BIOMES[curBiomeIdx].water ? 6 : 3;   // island beaches can sit higher above the waterline than a lake bank
+    for(const [dcl,hcl,flatTol] of ROAD_CLEAR){ if(found) break;
     for(let i=0;i<600 && !found;i++){
-      const x=rand(-WORLD*0.7,WORLD*0.7), z=rand(-WORLD*0.7,WORLD*0.7), h=heightAt(x,z);
-      if(h<=WATER_LEVEL+0.3 || h>WATER_LEVEL+hiH || onVolcano(x,z,4) || nearRoad(x,z,9)) continue;   // never on/near an ISLES volcano cone
+      let x,z;
+      if(_fishLake){ const a=rand(0,TAU), rr=rand(_fishLake.r*0.7,_fishLake.r*1.3); x=_fishLake.x+Math.cos(a)*rr; z=_fishLake.z+Math.sin(a)*rr; }   // primary scan came up empty → keep circling the LARGEST lake, don't wander onto a small pond
+      else { x=rand(-WORLD*0.7,WORLD*0.7); z=rand(-WORLD*0.7,WORLD*0.7); }
+      const h=heightAt(x,z);
+      if(h<=WATER_LEVEL+0.3 || h>WATER_LEVEL+hiH || onVolcano(x,z,4) || nearRoad(x,z,dcl)) continue;   // never on/near an ISLES volcano cone
       const d=dockFromShore(x,z); if(!d) continue;                        // base snapped to the waterline, dock juts perpendicular OUT from the land (T-shape)
-      if(onVolcano(d.sx,d.sz,3) || nearRoad(d.sx,d.sz,9)) continue;
+      if(onVolcano(d.sx,d.sz,3) || nearRoad(d.sx,d.sz,dcl)) continue;
       const hx=d.sx-d.dx*HUT_IN, hz=d.sz-d.dz*HUT_IN;
-      if(heightAt(hx,hz)<=WATER_LEVEL || onVolcano(hx,hz,2) || nearRoad(hx,hz,12)) continue;   // the store must sit WELL BACK from any road + on solid ground behind the dock
-      // the deep water must fall within the dock's own length (≤14u), so the pier truly runs from shore OUT INTO the water
-      let reaches=false; for(let t=3;t<=14;t+=1.5){ if(heightAt(d.sx+d.dx*t,d.sz+d.dz*t)<WATER_LEVEL-0.4){ reaches=true; break; } }
-      if(!reaches) continue;
-      sx=d.sx; sz=d.sz; dx=d.dx; dz=d.dz; found=true;
-    }
+      if(heightAt(hx,hz)<=WATER_LEVEL || onVolcano(hx,hz,2) || nearRoad(hx,hz,hcl)) continue;   // the store must sit WELL BACK from any road + on solid ground behind the dock
+      const fitLen=dockFit(d.sx,d.sz,d.dx,d.dz,flatTol); if(!fitLen) continue;   // flat/clear walk-path gate + the shore-specific dock length that reaches real deep water
+      sx=d.sx; sz=d.sz; dx=d.dx; dz=d.dz; found=true; foundLen=fitLen;
+    } }
   }
   if(!found){ DBG.log('FISHGROUNDS no water edge'); return; }
-  const len=clamp(_fishLake?_fishLake.r*0.55:13, 8, 22), ang=Math.atan2(dx,dz);
+  const len=foundLen, ang=Math.atan2(dx,dz);
   _fishPierDef={sx,sz,dx,dz,len,deckY:WATER_LEVEL+0.55,posts:pierPostPositions(sx,sz,len,ang)};   // lets the player walk out over the water; posts cached for the fish wall-avoidance
   const pier=buildFishPier(sx,sz,len,ang); scene.add(pier); _fishRig.push(pier);
   const headX=sx+dx*(len+1), headZ=sz+dz*(len+1);
