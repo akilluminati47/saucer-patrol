@@ -3913,8 +3913,8 @@ function enforcerHitSaucer(){
   Shield.hit();   // flash the saucer's force-field bubble on every enforcer rocket strike
   saucerHitT=Math.max(saucerHitT,0.55); addShake(0.7); vibrate(0.6*settings.shake,0.4*settings.shake,200);
   if(_enforcerHits>=ENFORCER_HITS_NEEDED){ startEnforcerAbduct(); }
-  else if(_enforcerHits===1) toast('🚨 ENFORCER HUMVEE: it\'s firing on us! ('+_enforcerHits+'/'+ENFORCER_HITS_NEEDED+')','#ff7a7a');
-  else if(_enforcerHits%6===0) toast('⚠ saucer hit '+_enforcerHits+'/'+ENFORCER_HITS_NEEDED,'var(--warn)');
+  else if(_enforcerHits===1) toast('ENFORCER HUMVEE!','#ff7a7a');
+  else if(_enforcerHits%6===0) toast('HIT! '+_enforcerHits+'/'+ENFORCER_HITS_NEEDED,'var(--warn)');
 }
 function updateEnforcer(dt,T){
   if(!_bigLevel) return;
@@ -3925,7 +3925,7 @@ function updateEnforcer(dt,T){
       for(let i=0;i<2;i++) buildChaser('police', nr?{x:nr.p.x+rand(-4,4),z:nr.p.z+rand(-4,4)}:null);   // a couple of squad cars
       for(let i=0;i<2;i++) buildBackupHumvee(nr?{x:nr.p.x+rand(-4,4),z:nr.p.z+rand(-4,4)}:null);        // two compact BACKUP humvees
       buildEnforcer(nr?{x:nr.p.x+rand(-3,3),z:nr.p.z+rand(-3,3)}:null);                                  // the detailed rocket ENFORCER
-      Audio.sfx.siren(); toast('🚓 REINFORCEMENTS: an ENFORCER HUMVEE + 2 backups join the chase!','#ff7a7a');
+      Audio.sfx.siren(); toast('REINFORCEMENTS: ENFORCER HUMVEE + HEAT','#ff7a7a');
     }
   }
   // backup humvees track the saucer with their cosmetic turrets (yaw only)
@@ -3985,7 +3985,7 @@ function updateEnforcerAbduct(dt,T){
     Beam.mat.opacity=0; Beam.core.material.opacity=0; Saucer.beamLight.intensity=0; Audio.beamOn&&Audio.beamOn(false);
     const enfPts=((h.userData&&h.userData.points)||240)*6;   // the alt-win prize: 6x the enforcer's normal worth, banked into this biome's DNA
     score+=enfPts; $('#scoreVal').textContent=Math.floor(score);
-    _enfAbductT=0; toast('🕴️ ENFORCER ABDUCTED: biome secured! +'+enfPts+' DNA','var(--neon)');
+    _enfAbductT=0; toast('ENFORCER ABDUCTED: BIOME SECURED! +'+enfPts+' DNA','var(--neon)');
     levelCleared();
   }
 }
@@ -5158,7 +5158,7 @@ function absorb(t){
   scene.remove(t);
   const i=targets.indexOf(t); if(i>=0)targets.splice(i,1);
   const ci=chasers.indexOf(t); if(ci>=0)chasers.splice(ci,1);
-  if(U.category==='cop'){ Audio.sfx.bonus(); toast('🚔 '+U.label+' ABDUCTED!  +'+Math.round(pts)+' bonus','var(--warn)');
+  if(U.category==='cop'){ Audio.sfx.bonus(); toast(U.label+' ABDUCTED! +'+Math.round(pts)+' BONUS','var(--warn)');
     Particles.burst(u,0xff2222,18,6,5); }
   abducted += (U.hasPassenger?2:1);                                // a taxi carrying a fare counts double
   if(U.hasPassenger){ toast('🚕 FARE + DRIVER!  ×2','var(--neon2)'); }
@@ -5167,7 +5167,7 @@ function absorb(t){
   // further abductions while the beam stays alive are "extras" worth an escalating DNA bonus. updatePlay finalizes
   // the clear once the beam catches nothing (see the quotaMet check after the beam loop). Police count toward quota too.
   if(abducted>=quota){
-    if(!quotaMet){ quotaMet=true; toast('✔️ QUOTA MET, keep the beam on the group for bonus DNA!','var(--neon)'); }
+    if(!quotaMet){ quotaMet=true; toast('QUOTA MET, EARN EXTRA DNA!','var(--neon)'); }
     else { extras++; const bonus=Math.round(U.points*0.5*extras); score+=bonus; $('#scoreVal').textContent=Math.floor(score);
       toast('🧬 EXTRA ×'+extras+'   +'+bonus+' DNA','var(--warn)'); }
   }
@@ -6063,7 +6063,7 @@ function updatePlay(dt){
   // -------- POLICE / FBI PURSUIT --------
   if(quota>0 && !chasersSpawned && abducted>=quota*0.5){              // the heat arrives at the MIDDLE of every level
     chasersSpawned=true; Audio.sfx.siren();
-    toast('🚨 HEAT INCOMING: police & FBI on your tail!','#ff7a7a');
+    toast('HEAT INCOMING!','#ff7a7a');
     // deploy the lead unit now, then trickle the rest in one-at-a-time from far road edges. Spreading each car's mesh
     // build + path steering across frames kills the all-at-once spawn stutter, and the spread-out far-edge staging
     // points (plus jittered timer) make the wave roll in from different directions at varied times.
@@ -6524,7 +6524,7 @@ function flyToNextBiome(escape){
       level++; const next=nextBiomeIdx(); DBG.log('→ genBiome', next, (BIOMES[next]&&BIOMES[next].key)); genBiome(next);
       Saucer.group.position.set(0,16,0); Saucer.group.rotation.set(0,0,0); vel.set(0,0,0);
       warmRender();   // upload the new biome under the black hold → resume hitch-free (true procedural-load wait)
-      if(enabledModes.saucer){ state=ST.TRANSITION; camMode=0; setCamTarget(0); _transT=0; combo=0; toast('Entering '+BIOMES[next].key+'!','var(--neon2)'); }
+      if(enabledModes.saucer){ state=ST.TRANSITION; camMode=0; setCamTarget(0); _transT=0; combo=0; toast('ENTERING '+BIOMES[next].key+'!','var(--neon2)'); }
       else { startDefense(); }
       // minimum black hold = present the warmed frame, THEN fade in (2 frames ≈ 1 swap). For a fixed beat use setTimeout(...,250|1000) instead.
       requestAnimationFrame(()=>requestAnimationFrame(()=>fade(0,FADE_IN)));
@@ -7780,7 +7780,7 @@ function endDefenseWin(){
 function endDefenseLose(msg){
   if(state!==ST.DEFENSE || _defenseLocked) return;
   _defenseLocked=true; _abductT=0; Humvee.group.scale.setScalar(1);
-  clearRockets(); Audio.alarmOn(false); toast('💥 '+msg+': re-engaging','#ff7a7a'); Audio.sfx.siren(); fbiVibrate(1,1,400);
+  clearRockets(); Audio.alarmOn(false); toast(msg+': RE-ENGAGING','#ff7a7a'); Audio.sfx.siren(); fbiVibrate(1,1,400);
   // retry on the same map (level unchanged). If the player paused in this window, DON'T stomp the pause state
   // (that strands the pause fade-to-black → stuck black on resume) — defer the retry until they unpause.
   setTimeout(()=>{ if(state===ST.PAUSE){ _resumePending='lose'; return; } startDefense(); }, 1600);
@@ -7821,7 +7821,7 @@ function updateHumveeAbduct(dt,T){
       saucerHitT=Math.max(saucerHitT,2.0);
     } else {
       Particles.burst(s.position.clone().setY(s.position.y-1.5),0x9effff,22,4,4);
-      fbiAmmo=fbiAmmoMax; fbiReload=0; stageHumvee(); fbiTimer=90; _abductT=0; toast('🚓 NEW UNIT DEPLOYED: continue!','var(--neon)');
+      fbiAmmo=fbiAmmoMax; fbiReload=0; stageHumvee(); fbiTimer=90; _abductT=0; toast('NEW UNIT DEPLOYED!','var(--neon)');
     }
   }
 }
@@ -8942,7 +8942,7 @@ function updateCast(dt,inp){
         const ddx=_fishLake.x-_angler.position.x, ddz=_fishLake.z-_angler.position.z, dd=Math.hypot(ddx,ddz)||1, reach=Math.min(maxD,dd-2);
         if(reach>2){ const x=_angler.position.x+ddx/dd*reach, z=_angler.position.z+ddz/dd*reach; if(heightAt(x,z)<WATER_LEVEL){ lx=x; lz=z; } }
       }
-      if(lx==null){ _castPhase='ready'; toast('No water in reach — step to the water’s edge','var(--warn)'); return; }
+      if(lx==null){ _castPhase='ready'; toast('No water in reach, step to the water’s edge','var(--warn)'); return; }
       _throwFrom=rodTipPos(); _throwTo=new THREE.Vector3(lx,WATER_LEVEL+0.06,lz); _throwT=0; _castPhase='throwing';   // snap forward → fling the bobber out (it lands in the 'throwing' phase)
       const throwK=clamp(_castPower*(0.45+rodRange()/40),0,1);                                    // a sharp throw-kick — harder with power + a longer rod
       try{ vibrate((0.35+0.6*throwK)*settings.shake,(0.25+0.45*throwK)*settings.shake,180); }catch(e){}
@@ -9431,7 +9431,7 @@ function showQuotaPhone(){ const raw=_creel.reduce((s,c)=>s+c.dna,0), mult=_boxe
   $('#fishPhone').classList.add('on'); _phoneShown=true; }
 function hideQuotaPhone(){ $('#fishPhone').classList.remove('on'); }
 function sellCreel(){ const n=_creel.length; if(n===0) return 0;
-  if(_boxesSold>=5){ toast('These waters are fished out — move to new waters','var(--warn)',3000); return 0; }   // store buys at most 5 boxes per biome
+  if(_boxesSold>=5){ toast('These waters are fished out, move to new waters','var(--warn)',3000); return 0; }   // store buys at most 5 boxes per biome
   let raw=0; for(const c of _creel) raw+=c.dna;
   const mult=_boxesSold>=1?1.2:1.0, total=Math.round(raw*mult);                                                  // boxes 2-5 pay +20%
   dna+=total; _boxesSold++; _fishSold+=n; saveGame(); const sd=$('#shopDNA'); if(sd) sd.textContent=_dna(dna);
@@ -9459,7 +9459,7 @@ function nextFishingWeather(){
 function fishingNextBiome(){ hideQuotaPhone(); sellCreel(); removeTelBeam(); _quotaScene=false; _phoneShown=false;
   const next=nextFishingBiome(); _forceWeather=nextFishingWeather(); fade(1,500);
   setTimeout(()=>{ genBiome(next); setupFishingGrounds(); state=ST.FISHING; $('#fishHud').style.display='block'; fade(0,600);
-    toast('🎣 New waters — '+BIOMES[next].key,'var(--neon2)',2600); }, 520);
+    toast('🎣 New waters: '+BIOMES[next].key,'var(--neon2)',2600); }, 520);
 }
 { const nb=$('#fishPhoneNext'), sb=$('#fishPhoneStay');   // wire the telepathy phone menu once
   if(nb) nb.onclick=()=>{ Audio.sfx.ui(); fishingNextBiome(); };
@@ -9546,7 +9546,7 @@ function startFishing(){
   Audio.beamOn(false); Audio.setAmbientActive(false);   // no saucer-hologram ambient drone in the fishing grounds (restored on exit to menu)
   last=performance.now()/1000;
   // onboarding note — boat (ocean) only; the on-foot angler gets no auto-walk popup (the HUD tip covers it)
-  if(_fishOnBoat) toast('🎣 Trolling grounds — drive with WASD through the gears; ease off the throttle and HOLD cast to fish any side','var(--neon2)', 5200);
+  if(_fishOnBoat) toast('🎣 Trolling grounds: drive WASD through the gears, ease off throttle, HOLD cast to fish any side','var(--neon2)', 5200);
   // CLEAR THE BLACK OVERLAY — the loader does fade(1,0) (instant black). The saucer/defense paths fade back in,
   // but the fisherman path never did, so the whole scene + intro cutscene rendered behind an opaque #fade ("pitch black" bug).
   // Stage one intro-camera frame first (double-rAF, matching the escape path), then reveal from black.
@@ -9570,7 +9570,7 @@ function startGame(){
         Saucer.group.position.set(_saucerSpot.x,16,_saucerSpot.z); vel.set(0,0,0);
         combo=0; score=0; $('#scoreVal').textContent='0';
         if(enabledModes.fisherman){ startFishing(); }
-        else if(enabledModes.saucer){ state=ST.TRANSITION; camMode=0; setCamTarget(0); _transT=0; fade(0,1300); toast('LAUNCH! Find the glowing targets 🛸','var(--neon)'); }
+        else if(enabledModes.saucer){ state=ST.TRANSITION; camMode=0; setCamTarget(0); _transT=0; fade(0,1300); toast('COLLECT DNA ON '+BIOMES[first].key+'.','var(--neon)'); }
         else { startDefense(); }   // FBI-only: jump straight into the counter-strike
       }, 220);
     }, 60);
