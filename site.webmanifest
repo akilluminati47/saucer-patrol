@@ -1,0 +1,16 @@
+{
+  "name": "Saucer Abduction Patrol",
+  "short_name": "Saucer Patrol",
+  "description": "Fly your saucer, abduct, and patrol the skies.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#10141c",
+  "theme_color": "#03040a",
+  "icons": [
+    { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" },
+    { "src": "/apple-touch-icon.png", "type": "image/png", "sizes": "180x180" }
+  ]
+}

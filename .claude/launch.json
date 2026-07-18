@@ -1,0 +1,29 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "aliens-static",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8772"],
+      "port": 8772
+    },
+    {
+      "name": "aliens-preview",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8773"],
+      "port": 8773
+    },
+    {
+      "name": "aliens-verify",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8874"],
+      "port": 8874
+    },
+    {
+      "name": "aliens-verify2",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8876"],
+      "port": 8876
+    }
+  ]
+}
