@@ -8754,6 +8754,25 @@ function updateFishing(dt,T){
   for(const b of _railBlockers){ if(_angler.position.y < b.base-1.6) continue;
     const dx=_angler.position.x-b.x, dz=_angler.position.z-b.z, d2=dx*dx+dz*dz, minD=0.75+ANGLER_R;
     if(d2<minD*minD && d2>1e-6){ const d=Math.sqrt(d2), k=(minD-d)/d; _angler.position.x+=dx*k; _angler.position.z+=dz*k; } }
+  // continuous safety net (mirrors humveeSolidPush's own bridge-rail clamp exactly): whichever road deck the
+  // angler is actually standing on, clamp his lateral offset from THAT road's centreline to just inside the
+  // rail line whenever the deck genuinely spans water/a drop. The point-pushes above are fine bumping into a
+  // post up close, but on a long span — an ordinary road bridge, an ISLES causeway, the PYRAMIDS arch — the
+  // sampled posts can end up spaced far enough apart that a fast or shallow-angle approach slips between them;
+  // this closes that gap on every biome's bridges instead of only near a rendered post.
+  if(onRoadDeck(_angler.position.x,_angler.position.z)){
+    const rp=nearestRoadPoint(_angler.position.x,_angler.position.z);
+    if(rp){ const rpts=rp.pts, j=rp.j;
+      const pa=rpts[Math.max(0,j-1)], pb=rpts[Math.min(rpts.length-1,j+1)];
+      let tx=pb.x-pa.x, tz=pb.z-pa.z; const tl=Math.hypot(tx,tz)||1; tx/=tl; tz/=tl;
+      const nx=-tz, nz=tx, off=(_angler.position.x-rp.p.x)*nx+(_angler.position.z-rp.p.z)*nz, side=off>=0?1:-1;
+      const deckY=roadDeckY(_angler.position.x,_angler.position.z);
+      const gEdge=heightAt(rp.p.x+nx*side*(ROAD_HALF+1.5), rp.p.z+nz*side*(ROAD_HALF+1.5));
+      const railed=deckY!==null && (gEdge<WATER_LEVEL+0.25 || deckY>gEdge+1.6);
+      const RAIL=ROAD_HALF-0.9;                                            // inner limit — keeps him well inside the guard-rail posts
+      if(railed && Math.abs(off)>RAIL){ const d=side*RAIL-off; _angler.position.x+=nx*d; _angler.position.z+=nz*d; }
+    }
+  }
   { const P=_fishPierDef;                                             // guardrails: clamp across-deck offset so the angler can't walk off the pier's sides over open water
     if(P){ const dxp=_angler.position.x-P.sx, dzp=_angler.position.z-P.sz, along=dxp*P.dx+dzp*P.dz, perpRaw=dxp*(-P.dz)+dzp*P.dx;
       const lim=Math.max(0.1,(along>P.len-0.6?1.9:1.25)-ANGLER_R*0.6);
