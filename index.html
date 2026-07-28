@@ -154,6 +154,10 @@
   .shopItem.equipped{border-color:var(--neon);box-shadow:0 0 0 2px var(--neon),0 0 20px rgba(124,255,178,.7);color:var(--neon)}
   .shopItem.locked{opacity:.5;cursor:not-allowed}
   .shopItem.focused{outline:3px solid var(--neon2);outline-offset:3px;transform:translateY(-3px);box-shadow:0 0 24px rgba(72,224,255,.8);opacity:1}
+  /* DNA shop only: a touch smaller than the shared .shopItem default so the whole panel reads a bit narrower */
+  #shop .shopItem{padding:10px 5px}
+  #shop .shopItem .sw{width:32px;height:32px}
+  #shop .shopItem .nm{font-size:10px;min-height:24px}
   /* controller face-button badges (Xbox colours): A = green, B = red */
   .gpbtn{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;
     font:900 13px/1 "JetBrains Mono","Courier New",monospace;color:#fff;vertical-align:middle;margin:0 3px;
@@ -297,8 +301,8 @@
   /* touch controls overlay — hidden on desktop, shown on touch devices during play */
   #touchOverlay{position:fixed;inset:0;z-index:200;pointer-events:none;display:none;touch-action:none}
   #touchOverlay.on{display:block}
-  .tJoy{position:absolute;width:180px;height:180px;border:3px solid rgba(124,255,178,.35);border-radius:50%;background:rgba(10,15,18,.45);pointer-events:auto}
-  .tJoy .tNub{position:absolute;left:50%;top:50%;width:72px;height:72px;border-radius:50%;background:rgba(124,255,178,.7);border:2px solid rgba(10,15,18,.5);transform:translate(-50%,-50%);box-shadow:0 3px 10px rgba(0,0,0,.5)}
+  .tJoy{position:absolute;width:130px;height:130px;border:3px solid rgba(124,255,178,.35);border-radius:50%;background:rgba(10,15,18,.45);pointer-events:auto}
+  .tJoy .tNub{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;background:rgba(124,255,178,.7);border:2px solid rgba(10,15,18,.5);transform:translate(-50%,-50%);box-shadow:0 3px 10px rgba(0,0,0,.5)}
   #tMove{left:20px;bottom:20px;opacity:.55;transition:opacity .25s}
   #tMove.grabbing{opacity:1;transition:opacity .12s}
   .tBtn{position:absolute;pointer-events:auto;width:72px;height:72px;border-radius:50%;border:3px solid rgba(10,15,18,.6);color:var(--neon);font-family:"JetBrains Mono","Courier New",monospace;font-variant-emoji:text;font-size:11px;font-weight:700;letter-spacing:0.5px;box-shadow:0 5px 0 rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;user-select:none;-webkit-user-select:none}
@@ -326,6 +330,11 @@
   #fbiHud #fbiTimer{transform:scale(var(--uiScale,1));transform-origin:top right}
   /* touch: scale the entire menu/card/overlay system aggressively for phones — use direct sizing, NOT transform (transform breaks touch hit detection) */
   body.touch .card{max-width:96vw!important;padding:12px 14px!important;margin-top:8px!important}
+  /* DNA shop on touch: a bit narrower than the generic card cap + a tighter item grid */
+  body.touch #shop .card{max-width:90vw!important;padding:12px 12px!important}
+  body.touch #shop h2{font-size:18px!important}
+  body.touch #shop #shopItems{gap:6px!important}
+  body.touch #shop .shopItem{padding:8px 3px!important}
   body.touch .title{font-size:clamp(26px,9vw,48px)!important;letter-spacing:2px!important}
   body.touch .subtitle{font-size:10px!important;letter-spacing:3px!important}
   body.touch .btn{font-size:13px!important;padding:10px 14px!important;cursor:pointer!important;touch-action:manipulation!important}
@@ -385,11 +394,19 @@
     body.touch .levelSel{gap:10px!important}
     body.touch .levelSel #lvlNum{font-size:28px!important;min-width:50px!important}
     /* GEAR SHOP fits a portrait phone: kill the desktop min-width, cap to the viewport and scroll inside the card */
-    body.touch #fishShop .card{min-width:auto!important;max-width:96vw!important;max-height:92vh;max-height:92dvh;overflow-y:auto;padding:10px 8px!important}
-    body.touch #fishShop h2{font-size:19px!important;margin:2px 0!important}
-    body.touch #fishShop .biomeChips{gap:5px!important}
-    body.touch #fishShop .shopItem{padding:8px 3px!important}
-    body.touch #fishShop .btn{font-size:12px!important;padding:8px 10px!important}
+    body.touch #fishShop .card{min-width:auto!important;max-width:94vw!important;max-height:88vh;max-height:88dvh;overflow-y:auto;padding:8px 8px!important}
+    body.touch #fishShop .termhead{font-size:9px!important;margin-bottom:1px!important}
+    body.touch #fishShop h2{font-size:15px!important;margin:1px 0!important}
+    body.touch #fishShop #fishShopDnaRow{font-size:11px!important;margin:2px 0 3px!important}
+    body.touch #fishShop #fishShopCaught{font-size:10px!important;margin:1px 0 2px!important}
+    body.touch #fishShop #fishShopSold,body.touch #fishShop #fishShopSpent{font-size:9px!important;min-height:11px!important;margin:0!important}
+    body.touch #fishShop .fsLabel{font-size:9px!important;margin:4px 0 2px!important}
+    body.touch #fishShop .biomeChips{gap:4px!important}
+    body.touch #fishShop .shopItem{padding:5px 2px!important;gap:1px!important}
+    body.touch #fishShop .shopItem b{font-size:10px!important;line-height:1.15!important}
+    body.touch #fishShop .shopItem span{font-size:8px!important}
+    body.touch #fishShop .row{margin-top:4px!important;gap:6px!important}
+    body.touch #fishShop .btn{font-size:11px!important;padding:6px 8px!important}
     /* 10th-fish telepathy phone caps to the viewport */
     body.touch #fishPhoneInner{width:min(260px,88vw)!important}
     /* moves tables (incl. the fisherman touch moveset) scale like the other menus */
@@ -720,11 +737,11 @@
 
 <!-- DNA SHOP -->
 <div id="shop" class="overlay lower hidden">
-  <div class="card panel holo" style="text-align:center;min-width:440px;max-width:600px">
+  <div class="card panel holo" style="text-align:center;min-width:380px;max-width:520px;padding:20px 24px">
     <div class="termhead"><span class="dot"></span>SAUCER LOADOUT · DNA SHOP<span class="grow"></span></div>
-    <h2 class="glow" style="letter-spacing:3px">COSMETICS</h2>
+    <h2 class="glow" style="letter-spacing:3px;font-size:22px">COSMETICS</h2>
     <div style="margin:6px 0 14px;font-size:15px">DNA points: <b id="shopDNA" style="color:var(--warn)">0</b></div>
-    <div id="shopItems" class="biomeChips" style="grid-template-columns:repeat(4,1fr);gap:10px"></div>
+    <div id="shopItems" class="biomeChips" style="grid-template-columns:repeat(4,1fr);gap:8px"></div>
     <div id="shopHint" style="margin-top:14px;font-size:13px;opacity:.92">Click to buy · click an owned item to equip / unequip</div>
     <div class="row"><button class="btn alt" id="shopBackBtn">BACK</button></div>
   </div>
@@ -735,15 +752,15 @@
   <div class="card panel holo" style="text-align:center;min-width:460px;max-width:640px">
     <div class="termhead"><span class="dot"></span>BAIT &amp; TACKLE<span class="grow"></span></div>
     <h2 class="glow" style="letter-spacing:3px">🎣 GEAR SHOP</h2>
-    <div style="margin:6px 0 8px;font-size:15px">🧬 DNA points: <b id="fishShopDNA" style="color:var(--warn)">0</b></div>
+    <div id="fishShopDnaRow" style="margin:6px 0 8px;font-size:15px">🧬 DNA points: <b id="fishShopDNA" style="color:var(--warn)">0</b></div>
     <div id="fishShopCaught" style="margin:2px 0 3px;font-size:13px;letter-spacing:1px">CAUGHT 0/10</div>
     <div id="fishShopSold" style="font-size:12px;color:var(--neon2);margin:1px 0;min-height:15px"></div>
     <div id="fishShopSpent" style="font-size:12px;color:var(--warn);margin:1px 0 8px;min-height:15px"></div>
-    <div style="font-size:12px;opacity:.7;margin:6px 0 4px">RODS — buy / equip (cast farther)</div>
+    <div class="fsLabel" style="font-size:12px;opacity:.7;margin:6px 0 4px">RODS — buy / equip (cast farther)</div>
     <div id="fishShopRods" class="biomeChips" style="grid-template-columns:repeat(4,1fr);gap:9px"></div>
-    <div style="font-size:12px;opacity:.7;margin:12px 0 4px">LURES — buy / tie on · lost on a snap (the shiner never is)</div>
+    <div class="fsLabel" style="font-size:12px;opacity:.7;margin:12px 0 4px">LURES — buy / tie on · lost on a snap (the shiner never is)</div>
     <div id="fishShopLures" class="biomeChips" style="grid-template-columns:repeat(3,1fr);gap:9px"></div>
-    <div style="font-size:12px;opacity:.7;margin:12px 0 4px">BOAT MATERIALS — recolour the hull + more diesel power (top speed &amp; rev)</div>
+    <div class="fsLabel" style="font-size:12px;opacity:.7;margin:12px 0 4px">BOAT MATERIALS — recolour the hull + more diesel power (top speed &amp; rev)</div>
     <div id="fishShopBoats" class="biomeChips" style="grid-template-columns:repeat(4,1fr);gap:9px"></div>
     <div id="fishShopNextWrap" class="row"><button class="btn" id="fishShopNext">MOVE TO NEW WATERS</button></div>
     <div class="row"><button class="btn alt" id="fishShopClose">LEAVE SHOP</button></div>
@@ -10225,7 +10242,7 @@ function initTouch(){
     inp.addEventListener('touchstart',e=>{e.stopPropagation();},{passive:true});
     inp.addEventListener('touchmove',e=>{e.stopPropagation();},{passive:true});
   });
-  function _joyRadius(){return 90;}
+  function _joyRadius(){return 65;}
   function _setNub(dx,dy){const n=_tEl.move.firstElementChild;n.style.left=`calc(50% + ${dx}px)`;n.style.top=`calc(50% + ${dy}px)`;}
   // ---- finger roles ----
   // The L-thumb joystick (_tMoveId) is FULLY INDEPENDENT: it never becomes a pinch/aim finger, and pinch/aim never
@@ -10253,7 +10270,7 @@ function initTouch(){
       if(left){
         if(_tMoveId===null){                       // L-thumb joystick (movement)
           _tMoveId=t.identifier;_tMoveCX=t.clientX;_tMoveCY=t.clientY;
-          _tEl.move.style.left=(t.clientX-90)+'px';_tEl.move.style.top=(t.clientY-90)+'px';_tEl.move.style.bottom='auto';
+          _tEl.move.style.left=(t.clientX-65)+'px';_tEl.move.style.top=(t.clientY-65)+'px';_tEl.move.style.bottom='auto';
           _tEl.move.classList.add('grabbing');
         }else if(_tStrafeId===null&&(state===ST.PLAY||state===ST.TRANSITION)){
           _tStrafeId=t.identifier; _touchSideStrafe=t.clientX<_tMoveCX?-1:1;   // 2nd left finger while joysticking → hard strafe L/R
