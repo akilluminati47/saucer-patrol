@@ -8612,11 +8612,11 @@ function _computeFishTouchMap(){
   const castLabel = ph==='hooked' ? 'REEL' : (ph==='cast'||ph==='bite') ? 'HOOK!' : 'CAST';   // the primary button reads the cast state
   if(carrying && !onBoat) return {a:'none',b:'none',la:'HAUL',lb:''};                          // on foot, hands full → walk the box to the hut, no actions
   if(onBoat){
-    if(carrying) return {a:'gas',b:'reverse',la:'GAS',lb:'REV'};                                // box in hand while aboard → just drive back to shore, no casting until it's cleared
+    if(carrying) return {a:'none',b:'none',la:'',lb:''};                                        // box in hand while aboard → the L-thumb alone drives back to shore, no GAS/REV buttons needed
     if(atSpot && ph==='ready' && boatLandSpot()!=null) return {a:'land',b:'none',la:'LAND',lb:''};   // beached + eased off → hold to step ashore (the cast button becomes LAND)
     if(atSpot){ if(ph==='hooked') return {a:'reel',b:'cancel',la:'REEL',lb:'CANCEL'};            // fighting → REEL + CANCEL lets it off the hook (ANGLE lives on the L-thumb ◄►)
       return {a:'cast', b:'cancel', la:castLabel, lb:'CANCEL'}; }                                // stopped/trolling eased off → cast from the boat
-    return {a:'gas',b:'reverse',la:'GAS',lb:'REV'};                                            // underway → drive: A throttle, B brake/reverse (the L-thumb steers + also throttles forward)
+    return {a:'none',b:'none',la:'',lb:''};                                                     // underway → the L-thumb steers + throttles forward/back on its own, so no GAS/REV buttons are shown
   }
   const nearBoat = _boat && _angler && Math.hypot(_angler.position.x-_boat.position.x,_angler.position.z-_boat.position.z)<3.4;   // stood by the moored hull → offer BOARD
   if(atSpot){ if(ph==='hooked') return {a:'reel',b:'cancel',la:'REEL',lb:'CANCEL'};             // fighting → REEL + CANCEL lets it off the hook (ANGLE lives on the L-thumb ◄►)
