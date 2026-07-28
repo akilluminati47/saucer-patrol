@@ -1357,10 +1357,12 @@ function _horizonTexture(B,weather,far){
     if(key==='METROPOLIS'){
       // distant mega-skyline: sparse super-blocks + spires floating in the haze
       let px=rand(0,60);
-      while(px<W-100){ const w=rand(38,92), h=rand(60,185), ty=G-h;
-        x.fillStyle=Math.random()<0.5?mid:lite; x.fillRect(px,ty,w,h);
-        if(Math.random()<0.3&&ty>40) x.fillRect(px+w*0.5-2, ty-rand(14,30), 4, 32);   // spire
-        win(px,ty,w,0.12,0.3);
+      while(px<W){ const w=rand(38,92), h=rand(60,185), ty=G-h, col=Math.random()<0.5?mid:lite;
+        const hasSpire=Math.random()<0.3&&ty>40, spireH=hasSpire?rand(14,30):0;
+        const draw=(bx)=>{ x.fillStyle=col; x.fillRect(bx,ty,w,h);
+          if(hasSpire) x.fillRect(bx+w*0.5-2, ty-spireH, 4, 32);   // spire
+          win(bx,ty,w,0.12,0.3); };
+        draw(px); if(px<w) draw(px+W); if(px>W-w) draw(px-W);   // wrap the shape across the seam so it repeats with no gap
         px+=w+rand(40,150); }
     } else if(key==='PYRAMIDS'){
       // far dune sea — long soft waves
@@ -1369,9 +1371,10 @@ function _horizonTexture(B,weather,far){
     } else if(key==='ISLES'){
       // hazy atolls + one tall smoking volcano on the sea line
       let ix=rand(30,120);
-      for(let i=0;i<6&&ix<W-320;i++){ const w=rand(150,300), h=rand(16,40);
-        x.fillStyle=Math.random()<0.5?lite:mid; x.beginPath();
-        x.moveTo(ix,G); x.quadraticCurveTo(ix+w/2,G-h*1.5, ix+w,G); x.closePath(); x.fill();
+      for(let i=0;i<6&&ix<W;i++){ const w=rand(150,300), h=rand(16,40), col=Math.random()<0.5?lite:mid;
+        const draw=(bx)=>{ x.fillStyle=col; x.beginPath();
+          x.moveTo(bx,G); x.quadraticCurveTo(bx+w/2,G-h*1.5, bx+w,G); x.closePath(); x.fill(); };
+        draw(ix); if(ix<w) draw(ix+W); if(ix>W-w) draw(ix-W);   // wrap across the seam so it repeats with no gap
         ix+=w+rand(200,380); }
       const vx=rand(W*0.3,W*0.7), vh=rand(95,130), vw=vh*1.35;
       x.fillStyle=mid; x.beginPath(); x.moveTo(vx-vw,G); x.lineTo(vx-vw*0.14,G-vh); x.lineTo(vx+vw*0.14,G-vh); x.lineTo(vx+vw,G); x.closePath(); x.fill();
@@ -1387,14 +1390,19 @@ function _horizonTexture(B,weather,far){
     if(key==='METROPOLIS'){
       // near skyline: a haze-lit back row, then a dark front row with antennas + rooftop tanks (lit windows at night)
       let px=rand(0,40);
-      while(px<W-70){ const w=rand(30,68), h=rand(48,150), ty=G-h;
-        x.fillStyle=mid; x.fillRect(px,ty,w,h); win(px,ty,w,0.2,0.5); px+=w+rand(6,26); }
+      while(px<W){ const w=rand(30,68), h=rand(48,150), ty=G-h;
+        const draw=(bx)=>{ x.fillStyle=mid; x.fillRect(bx,ty,w,h); win(bx,ty,w,0.2,0.5); };
+        draw(px); if(px<w) draw(px+W); if(px>W-w) draw(px-W);   // wrap across the seam
+        px+=w+rand(6,26); }
       px=rand(0,50);
-      while(px<W-90){ const w=rand(36,88), h=rand(66,195), ty=G-h;
-        x.fillStyle=dark; x.fillRect(px,ty,w,h);
-        if(Math.random()<0.34&&ty>48) x.fillRect(px+w/2-2, ty-rand(16,38), 4, 40);     // antenna mast
-        if(Math.random()<0.25) x.fillRect(px+rand(4,Math.max(5,w-16)), ty-7, 12, 7);   // rooftop tank/hut
-        win(px,ty,w,0.5,0.85);
+      while(px<W){ const w=rand(36,88), h=rand(66,195), ty=G-h;
+        const hasAntenna=Math.random()<0.34&&ty>48, antH=hasAntenna?rand(16,38):0;
+        const hasTank=Math.random()<0.25, tankX=hasTank?rand(4,Math.max(5,w-16)):0;
+        const draw=(bx)=>{ x.fillStyle=dark; x.fillRect(bx,ty,w,h);
+          if(hasAntenna) x.fillRect(bx+w/2-2, ty-antH, 4, 40);     // antenna mast
+          if(hasTank) x.fillRect(bx+tankX, ty-7, 12, 7);           // rooftop tank/hut
+          win(bx,ty,w,0.5,0.85); };
+        draw(px); if(px<w) draw(px+W); if(px>W-w) draw(px-W);   // wrap across the seam
         px+=w+rand(10,42); }
     } else if(key==='PYRAMIDS'){
       ridge(6,56,mid, 6,11,19, 18);                                // mid dunes
@@ -1409,15 +1417,17 @@ function _horizonTexture(B,weather,far){
     } else if(key==='ISLES'){
       // island chain with leaning palms + little sails on the water line
       let ix=rand(30,140);
-      while(ix<W-320){ const w=rand(150,280), h=rand(26,60);
-        x.fillStyle=dark; x.beginPath(); x.moveTo(ix,G); x.quadraticCurveTo(ix+w/2,G-h*1.5, ix+w,G); x.closePath(); x.fill();
-        const nP=randInt(1,3);
-        for(let p=0;p<nP;p++){ const pxx=ix+w*rand(0.25,0.75), py=G-h*rand(0.55,0.85), lean=rand(-0.35,0.35);
-          x.strokeStyle=dark; x.lineWidth=3; x.beginPath(); x.moveTo(pxx,py); x.quadraticCurveTo(pxx+lean*14,py-11, pxx+lean*22,py-20); x.stroke();
-          const hx=pxx+lean*22, hy=py-20; x.lineWidth=2.5;
-          for(let fr=0;fr<5;fr++){ const a=Math.PI+fr*(Math.PI/4)+rand(-0.1,0.1);
-            x.beginPath(); x.moveTo(hx,hy); x.quadraticCurveTo(hx+Math.cos(a)*8,hy+Math.sin(a)*2-4, hx+Math.cos(a)*13,hy+Math.sin(a)*5); x.stroke(); }
-        }
+      while(ix<W){ const w=rand(150,280), h=rand(26,60);
+        const nP=randInt(1,3), palms=[];
+        for(let p=0;p<nP;p++){ palms.push({dxp:w*rand(0.25,0.75), py:G-h*rand(0.55,0.85), lean:rand(-0.35,0.35), fr:[rand(-0.1,0.1),rand(-0.1,0.1),rand(-0.1,0.1),rand(-0.1,0.1),rand(-0.1,0.1)]}); }
+        const draw=(bx)=>{ x.fillStyle=dark; x.beginPath(); x.moveTo(bx,G); x.quadraticCurveTo(bx+w/2,G-h*1.5, bx+w,G); x.closePath(); x.fill();
+          for(const pl of palms){ const pxx=bx+pl.dxp, py=pl.py, lean=pl.lean;
+            x.strokeStyle=dark; x.lineWidth=3; x.beginPath(); x.moveTo(pxx,py); x.quadraticCurveTo(pxx+lean*14,py-11, pxx+lean*22,py-20); x.stroke();
+            const hx=pxx+lean*22, hy=py-20; x.lineWidth=2.5;
+            for(let fr=0;fr<5;fr++){ const a=Math.PI+fr*(Math.PI/4)+pl.fr[fr];
+              x.beginPath(); x.moveTo(hx,hy); x.quadraticCurveTo(hx+Math.cos(a)*8,hy+Math.sin(a)*2-4, hx+Math.cos(a)*13,hy+Math.sin(a)*5); x.stroke(); }
+          } };
+        draw(ix); if(ix<w) draw(ix+W); if(ix>W-w) draw(ix-W);   // wrap across the seam so it repeats with no gap
         ix+=w+rand(200,430); }
       if(!night) for(let s=0;s<2;s++){ const sx=rand(80,W-80), sl=rand(9,14);   // day/sunset: two tiny sails
         x.fillStyle='rgba(236,240,244,0.85)';
@@ -1426,11 +1436,14 @@ function _horizonTexture(B,weather,far){
       ridge(10,44,mid, 5,11,19, 16);
       // low-rise main street: gabled roofs + chimneys, a church steeple, the water tower
       let px=rand(0,30);
-      while(px<W-80){ const w=rand(26,48), h=rand(20,40);
-        x.fillStyle=dark; x.fillRect(px,G-h,w,h);
-        x.beginPath(); x.moveTo(px-2,G-h); x.lineTo(px+w/2,G-h-rand(8,15)); x.lineTo(px+w+2,G-h); x.closePath(); x.fill();
-        if(Math.random()<0.4) x.fillRect(px+rand(3,w-7),G-h-13,4,10);            // chimney
-        if(night&&Math.random()<0.55){ x.fillStyle='rgba(255,214,120,0.8)'; x.fillRect(px+rand(3,w-8),G-h+rand(4,Math.max(5,h-9)),4,5); }
+      while(px<W){ const w=rand(26,48), h=rand(20,40), roofPk=rand(8,15);
+        const hasChimney=Math.random()<0.4, chimX=hasChimney?rand(3,w-7):0;
+        const hasLight=night&&Math.random()<0.55, lightX=hasLight?rand(3,w-8):0, lightY=hasLight?rand(4,Math.max(5,h-9)):0;
+        const draw=(bx)=>{ x.fillStyle=dark; x.fillRect(bx,G-h,w,h);
+          x.beginPath(); x.moveTo(bx-2,G-h); x.lineTo(bx+w/2,G-h-roofPk); x.lineTo(bx+w+2,G-h); x.closePath(); x.fill();
+          if(hasChimney) x.fillRect(bx+chimX,G-h-13,4,10);            // chimney
+          if(hasLight){ x.fillStyle='rgba(255,214,120,0.8)'; x.fillRect(bx+lightX,G-h+lightY,4,5); } };
+        draw(px); if(px<w) draw(px+W); if(px>W-w) draw(px-W);   // wrap across the seam so it repeats with no gap
         px+=w+rand(14,60); }
       const stx=W*rand(0.30,0.40);                                 // church: nave + steeple
       x.fillStyle=dark; x.fillRect(stx-16,G-30,32,30); x.fillRect(stx-5,G-58,10,30);
@@ -1568,15 +1581,15 @@ function setTimeOfDay(mode, B){
   renderer.shadowMap.needsUpdate=true;   // light direction just changed — don't wait for the throttle
   // body: sun for day/sunset, moon for night
   sunDisc.visible=sunHalo.visible=!night; moonDisc.visible=moonHalo.visible=night;
-  if(!night){ sunDisc.position.copy(dir).multiplyScalar(480); sunHalo.position.copy(dir).multiplyScalar(486);  // halo a touch behind the disc
-    sunDisc.userData.skyDir=dir.clone(); sunHalo.userData.skyDir=dir.clone();   // so a low draw-distance far plane can pull them in without clipping
+  if(!night){ sunDisc.position.copy(camera.position).addScaledVector(dir,480); sunHalo.position.copy(camera.position).addScaledVector(dir,486);  // halo a touch behind the disc; centred on the camera (not world origin) so it doesn't drift off to the side as you cross the map
+    sunDisc.userData.skyDir=dir.clone(); sunDisc.userData.skyDist=480; sunHalo.userData.skyDir=dir.clone(); sunHalo.userData.skyDist=486;   // stored distance so the per-frame follow (below) can rebuild the same offset every frame
     [sunHalo,sunDisc].forEach(d=>d.lookAt(camera.position));
     sunDisc.scale.setScalar(sunset?1.05:1.0); sunHalo.scale.setScalar(sunset?1.45:1.0);
     sunDisc.material.color.setHex(sunset?0xff8a3c:0xfff2c0);
     sunHalo.material.color.setHex(sunset?0xff5a30:0xffe39a); sunHalo.material.opacity=sunset?0.36:0.22;
-  } else { moonDisc.position.copy(SUN_DIR_DAY).multiplyScalar(477); moonHalo.position.copy(SUN_DIR_DAY).multiplyScalar(483);
-    moonDisc.userData.skyDir=SUN_DIR_DAY.clone(); moonHalo.userData.skyDir=SUN_DIR_DAY.clone();
-    [moonHalo,moonDisc].forEach(d=>d.lookAt(0,0,0)); }
+  } else { moonDisc.position.copy(camera.position).addScaledVector(SUN_DIR_DAY,477); moonHalo.position.copy(camera.position).addScaledVector(SUN_DIR_DAY,483);
+    moonDisc.userData.skyDir=SUN_DIR_DAY.clone(); moonDisc.userData.skyDist=477; moonHalo.userData.skyDir=SUN_DIR_DAY.clone(); moonHalo.userData.skyDist=483;
+    [moonHalo,moonDisc].forEach(d=>d.lookAt(camera.position)); }
   if(starsPoints) starsPoints.visible=night;
   // light + sky palette
   let horizon,zenith,sunCol,sunInt,fogCol,fogDen,exposure;
@@ -5975,7 +5988,7 @@ function frame(){
   if(CloudLayer){ for(const s of CloudLayer.children){ s.position.x+=(s.userData.spd||4)*dt; if(s.position.x>760) s.position.x-=1520; } }   // slow cloud drift (wraps)
   const _lowFar=camera.far<560;                           // low draw distance → pull the sky bodies inside the far plane so they don't clip
   [sunHalo,sunDisc,moonHalo,moonDisc].forEach(d=>{ if(!d.visible) return;
-    if(_lowFar && d.userData.skyDir) d.position.copy(camera.position).addScaledVector(d.userData.skyDir, camera.far*0.8);
+    if(d.userData.skyDir){ const dist=_lowFar?camera.far*0.8:(d.userData.skyDist||480); d.position.copy(camera.position).addScaledVector(d.userData.skyDir, dist); }   // always follow the camera (was only re-centred in the low-draw-distance branch, so at normal draw distance the sun/glare stayed pinned near world origin and visibly drifted off to the side as you moved around the map)
     d.lookAt(camera.position); });
   if(starsPoints&&starsPoints.material.uniforms){ starsPoints.material.uniforms.uTime.value=T; }  // twinkle
   updateWeatherFog(dt,T);
@@ -8705,6 +8718,7 @@ function updateFishing(dt,T){
   // slide button: a snappy committed burst when there's momentum → spammable; a plain crouch-in-place when standing still
   if(slideEdge && !carrying && !_autoWalk && _slideT<=0 && _jumpY<=0.06 && _castPhase==='ready' && moving){
     const al=Math.hypot(moveX,moveZ)||1; _slideVX=moveX/al; _slideVZ=moveZ/al; _slideT=0.4; _anglerYaw=Math.atan2(_slideVX,_slideVZ); try{Audio.sfx.slide();}catch(e){}
+    try{ vibrate(0.45*settings.shake, 0.3*settings.shake, 100); }catch(e){}   // snappy kick on the slide launch
   }
   // ambient traffic drives straight THROUGH the angler (no car-vs-angler collision) — force a duck while a car is
   // passing so he squats under it instead of standing through the bodywork. Vertical gate keeps bank walks under a
@@ -8714,7 +8728,7 @@ function updateFishing(dt,T){
     const cdx=cg.position.x-_angler.position.x, cdz=cg.position.z-_angler.position.z;
     if(cdx*cdx+cdz*cdz<2.7*2.7 && Math.abs(cg.position.y-_angler.position.y)<2.2){ carDuck=true; break; } } }
   const crouching = carDuck || (!!inp.slide && !moving && _slideT<=0 && !carrying && _jumpY<=0.02 && _castPhase==='ready' && !_autoWalk);   // hold slide with no momentum → crouch; traffic passing through forces the duck
-  if(crouching && !_crouchPrev){ try{Audio.sfx.duck();}catch(e){} } _crouchPrev=crouching;   // one-shot quick-duck sfx on the stand→crouch transition
+  if(crouching && !_crouchPrev){ try{Audio.sfx.duck();}catch(e){} if(carDuck) try{ vibrate(0.95*settings.shake, 0.75*settings.shake, 200); }catch(e){} } _crouchPrev=crouching;   // one-shot quick-duck sfx on the stand→crouch transition; a strong jolt when it's traffic forcing the duck (hit by a car passing through)
   let speed = (carrying?4.2 : sprinting?9.2 : 5.2) * 1.66;   // manual movement +66% overall
   if(_slideT>0){ _slideT-=dt; moveX=_slideVX; moveZ=_slideVZ; moving=true; speed=(4+12*clamp(_slideT/0.4,0,1))*1.66; }   // slide owns movement: fast snappy launch → quick decel
   _fishIdleT = moving ? 0 : _fishIdleT+dt;                             // stillness timer: any movement resets it; the "walk to the water" tip waits for 3s of it
@@ -8746,7 +8760,7 @@ function updateFishing(dt,T){
   } else { _angler.userData.legL.rotation.x*=0.8; _angler.userData.legR.rotation.x*=0.8;
     const ra=_angler.userData._restArm; if(ra) ra.rotation.x += (0.04-ra.rotation.x)*0.2; }   // arm eases back to a relaxed hang when standing still
   // jump: a vertical hop while roaming (not at the cast spot, not carrying); gravity integrates every frame
-  if(jumpEdge && !carrying && !_anglerAtSpot && _castPhase==='ready' && _jumpY<=0.02){ _jumpVel=6.4; try{Audio.sfx.jump();}catch(e){} }
+  if(jumpEdge && !carrying && !_anglerAtSpot && _castPhase==='ready' && _jumpY<=0.02){ _jumpVel=6.4; try{Audio.sfx.jump();}catch(e){} try{ vibrate(0.4*settings.shake, 0.25*settings.shake, 90); }catch(e){} }
   _jumpVel -= 18*dt; _jumpY = Math.max(0, _jumpY + _jumpVel*dt); if(_jumpY===0 && _jumpVel<0) _jumpVel=0;
   collideBuildings(_angler.position, null, ANGLER_R);                 // same building collision as the humvee — no walking through the hut/structures
   // road guard rails are SOLID to the angler (every biome) — no clipping through the posts and over the roadside into the drink;
@@ -9429,7 +9443,8 @@ function boardBoat(){ if(!_boat) return; _fishOnBoat=true; _anglerAtSpot=true; _
   DBG.log('BOAT board'); }
 function boatImpact(k){ k=clamp(k,0,1); if(_boatImpactCD>0 || k<0.1) return; _boatImpactCD=0.45;   // one kick per hit, scaled to how hard the hull came in
   _boatRockA=Math.max(_boatRockA, 0.05+k*0.2); _boatRockT=0;
-  try{ vibrate((0.3+0.65*k)*settings.shake, (0.2+0.45*k)*settings.shake, 150); }catch(e){} }
+  try{ vibrate(Math.min(1,0.5+0.85*k)*settings.shake, Math.min(1,0.35+0.65*k)*settings.shake, 220); }catch(e){}   // strong bump kick, scaled up so a hard beaching/collision really lands
+}
 function updateBoat(dt,T){
   // telepathy cutscene / shop hold reuse the angler position (which we keep glued to the boat)
   if(_quotaScene){ _quotaT+=dt; showAnglerFullBody(); if(_boat.userData.rod) _boat.userData.rod.visible=_boatPoleOut; if(_telBeam){ _telBeam.position.set(_boat.position.x,_boat.position.y,_boat.position.z); _telBeam.rotation.y+=dt*0.7; const rs=_telBeam.userData.rings||[]; for(let i=0;i<rs.length;i++) rs[i].position.y=rs[i].userData.r0+((_quotaT*2+i)%4); }
