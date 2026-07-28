@@ -53,6 +53,12 @@
   #app{position:fixed;inset:0}
   canvas{display:block}
   #audioGate,#audioGate *{cursor:auto!important}
+  /* splash stays invisible (body's dark --bg already fills the screen, so this is never a black flash) until
+     JS confirms webfonts are loaded AND the viewport/canvas has settled at its real size — see the readiness
+     IIFE at the end of the module script. Prevents the title/button momentarily rendering in a fallback font
+     at different metrics (FOUT) or at a pre-layout-settle size on mobile (address-bar collapse, etc). */
+  #audioGate{opacity:0}
+  #audioGate.ready{opacity:1;transition:opacity .35s ease}
 
   /* ---------- shared UI ---------- */
   .panel{
@@ -834,7 +840,10 @@ const DBG = (()=>{
     log(...a){ const s=a.map(x=>typeof x==='object'?fmt(x):String(x)).join(' '); console.log('%c[DBG]','color:#6f6',s); push(s); },
     warn(...a){ const s=a.join(' '); console.warn('[DBG]',s); push('⚠ '+s); },
     err(where,e,extra){ errs++; console.error('[DBG]',where,e,extra||''); push('❌ '+where+': '+fmt(e)+(extra?(' | '+extra):'')); },
-    guard(name,fn){ return function(...args){ try{ return fn.apply(this,args); }catch(e){ api.err(name,e,'('+(args.length)+' args)'); throw e; } }; }
+    guard(name,fn){ return function(...args){ try{ const r=fn.apply(this,args);
+        if(r&&typeof r.then==='function') r.catch(e=>api.err(name,e,'('+(args.length)+' args, async)'));   // log async rejections (e.g. genBiome) without swallowing the promise — caller still awaits/catches it
+        return r;
+      }catch(e){ api.err(name,e,'('+(args.length)+' args)'); throw e; } }; }
   };
   addEventListener('error', ev=>{ const f=ev.filename?(ev.filename.split('/').pop()||'index.html'):'?'; api.err('window.onerror:'+f+':'+ev.lineno, ev.error||ev.message, 'col:'+ev.colno); });
   addEventListener('unhandledrejection', ev=>api.err('unhandledrejection', ev.reason));
@@ -4492,6 +4501,12 @@ function updateWeatherFog(dt,t){ FogPatches.update(dt,t); }
 /* ---- generate a biome ---- */
 let curBiomeIdx=0, level=1, score=0, quota=0, abducted=0;
 let _mapMaxed=false;   // true once the biome can't grow any further → buffs the FBI-mode AI saucer
+// genBiome() is now chunked across animation frames (see the `await nextFrame()` calls inside it) so a full
+// map rebuild never blocks the main thread in one long synchronous batch — smooth for the browser/OS, no
+// "page not responding" risk, and the fade/loading-overlay callers already cover the visual gap either way.
+// frame() checks this flag and skips update+render while a rebuild is in flight (the scene is only half-built).
+let _biomeBuilding=false;
+function nextFrame(){ return new Promise(res=>requestAnimationFrame(()=>res())); }
 // free GPU buffers from the previous biome so memory doesn't pile up over many levels (→ context-loss crash)
 function disposeObj(o){ if(!o) return; o.traverse(n=>{
   if(n.geometry && !n.isSprite && !n.geometry.userData.keep) n.geometry.dispose();   // NB: Sprites + keep-flagged shared geometries are reused across biomes — never dispose them
@@ -4667,7 +4682,13 @@ function buildWornPaths(routes, opts={}){
   const mesh=new THREE.Mesh(geo,mat); mesh.position.set(cX,0,cZ); mesh.rotation.x=-Math.PI/2;
   mesh.receiveShadow=true; mesh.userData.noBlock=true; mesh.renderOrder=1; scene.add(mesh); decor.push(mesh);
 }
-function genBiome(idx){
+async function genBiome(idx){
+  // wrapper: guarantees _biomeBuilding always clears (even if the build throws) so frame() never gets stuck
+  // skipping render/update forever — the try/catch at each call site still handles recovering to the menu.
+  _biomeBuilding=true;
+  try{ await _genBiomeImpl(idx); } finally { _biomeBuilding=false; }
+}
+async function _genBiomeImpl(idx){
   // clear old (remove AND dispose so the GPU memory is actually released)
   targets.forEach(t=>{scene.remove(t); disposeObj(t);}); targets.length=0; chasers.length=0; chasersSpawned=false; _copQueue.length=0; _copSpawnT=0; _jamSpawned=false;
   disposeFoliageInst();   // free the previous biome's instanced-foliage meshes before clearing decor
@@ -4736,6 +4757,8 @@ function genBiome(idx){
   DBG.log('FISH lakes='+lakes.length+' n='+_fishes.length+(_fishLake?(' fishLake r='+Math.round(_fishLake.r)):''));
   buildBackgrounds(B, weather);   // layered parallax horizon rings + far-ground apron + clouds (per biome/weather)
 
+  await nextFrame();   // chunk boundary: clear/reset done → let the browser breathe before terrain/water
+
   // ground (height-mapped: hills, mountains, lake basins)
   const gGeo=new THREE.PlaneGeometry(WORLD*2.2,WORLD*2.2,120,120);
   const pos=gGeo.attributes.position;
@@ -4787,6 +4810,8 @@ function genBiome(idx){
   // volumetric-style fog over water / mountain tops (and eerie night haze)
   FogPatches.build(B);
 
+  await nextFrame();   // chunk boundary: terrain/water/fog done → let the browser breathe before roads
+
   // roads + powerlines FIRST so _roadPts is populated before structures/foliage spawn
   buildRoadsAndPower();
   // FARMLANDS: lay a lake-sized corn field beside a road + drop in its grazing crows (old corn/crows already disposed with decor above)
@@ -4827,6 +4852,8 @@ function genBiome(idx){
   if(B.key==='METROPOLIS'){ _park=metropolisParkRect(); if(_park) buildPark(_park); }   // central park in the largest city block
   placeStopSigns();   // METROPOLIS: a 2-way stop on one road at the central crossing
 
+  await nextFrame();   // chunk boundary: roads/power/traffic done → let the browser breathe before structures
+
   // structures — more towers in the city, road-aware placement for all biomes (count scales with objScale)
   const nStruct = Math.round((B.key==='METROPOLIS' ? randInt(28,40) : randInt(9,15))*objScale);
   for(let i=0;i<nStruct;i++) buildStructure(pick(B.structures));
@@ -4861,6 +4888,8 @@ function genBiome(idx){
       buildFoliage(pick(riverFol),0,new THREE.Vector3(x,0,z));
     }
   }
+
+  await nextFrame();   // chunk boundary: structures/foliage done → let the browser breathe before targets/traffic
 
   // targets — mix per biome (people, vehicle, animals, small houses)
   // requirement is ROUND-based (constant across a round, steps up per playthrough), not per-level — stays small early
@@ -4999,6 +5028,9 @@ function genBiome(idx){
   $('#levelVal').textContent=level;
   updateQuota();
   noteHighScore();
+
+  await nextFrame();   // chunk boundary: targets/traffic done → let the browser breathe before the final pass
+
   // build ring-blocker cache: buildings + decor (trees, poles, lights, etc.) so the beam ring climbs over everything
   _ringBlockers = _buildingFootprints.filter(f=>f.kind!=='pyramid').map(f=>({x:f.x,z:f.z,r:f.r,top:f.top,isBldg:true}));   // isBldg: hit-tested as a true box elsewhere; circle here is only for the beam-ring climb
   decor.forEach(d=>{ const bp=d.position; if(!bp) return;
@@ -5753,6 +5785,10 @@ function updateLampHalos(T){
 }
 let _rafId=0;   // tracked RAF handle so the loop can be safely restarted on refocus (no double-loop)
 function frame(){
+  // a chunked genBiome() is mid-rebuild (scene is only partially populated) — every call site already covers
+  // this window with a fade/loading overlay, so just hold the last rendered frame and keep the rAF loop alive
+  // (audio/dt bookkeeping stays correct) rather than touching the half-built scene.
+  if(_biomeBuilding){ _rafId=requestAnimationFrame(frame); return; }
   Audio.resume();   // mobile: keep audio context alive every frame
   const now=performance.now()/1000; let dt=Math.min(now-last,0.05); last=now; T+=dt;
   adaptResolution(dt);   // perf: auto-tune render resolution to the hardware
@@ -6583,12 +6619,13 @@ function flyToNextBiome(escape){
   else { _cruising=true; flyT=0; Audio.setEngine(1); fade(0,0); }   // stay visible; the cockpit cruise animates in updateFade
   clearTimeout(flyToNextBiome._fadeT);
   flyToNextBiome._fadeT=setTimeout(()=>fade(1,FADE_OUT), lead);     // fade to black AFTER the cutscene (the animation keeps playing through the fade)
-  clearTimeout(flyToNextBiome._t); flyToNextBiome._t=setTimeout(()=>{
+  clearTimeout(flyToNextBiome._t); flyToNextBiome._t=setTimeout(async ()=>{
     DBG.log('flyToNextBiome.commit escape='+(!!escape)+' saucerMode='+!!enabledModes.saucer);
     _cruising=false; $('#dmgFlash').style.opacity='0';
     try{
       _escaping=false; Shield.clear();
-      level++; const next=nextBiomeIdx(); DBG.log('→ genBiome', next, (BIOMES[next]&&BIOMES[next].key)); genBiome(next);
+      level++; const next=nextBiomeIdx(); DBG.log('→ genBiome', next, (BIOMES[next]&&BIOMES[next].key));
+      await genBiome(next);   // chunked across frames — screen is held black by the fade the whole time, so no visible hitch
       Saucer.group.position.set(0,16,0); Saucer.group.rotation.set(0,0,0); vel.set(0,0,0);
       warmRender();   // upload the new biome under the black hold → resume hitch-free (true procedural-load wait)
       if(enabledModes.saucer){ state=ST.TRANSITION; camMode=0; setCamTarget(0); _transT=0; combo=0; toast('ENTERING '+BIOMES[next].key+'!','var(--neon2)'); }
@@ -8185,7 +8222,7 @@ function enterFromGate(){
   $('#audioGate').classList.add('hidden');
   $('#menu').classList.remove('hidden');
   placeCursor();   // keep the alien cursor hidden until the mouse actually moves (buttons/sliders are tap+pad usable)
-  setTimeout(preloadAssets, 60);   // warm every shader/texture variant while the menu sits, so flight + mode swaps never hitch
+  setTimeout(preloadAssets, 60);   // safety fallback — preloadAssets() already ran at boot (behind the splash); the _preloaded guard makes this a no-op unless that first call somehow failed
 }
 // procedural game → "assets" = shader programs + canvas textures. Warm one of EVERY material variant
 // (and the lazy textures) up front so nothing compiles/uploads mid-play. renderer.compile links the
@@ -9589,7 +9626,7 @@ function nextFishingWeather(){
 }
 function fishingNextBiome(){ hideQuotaPhone(); sellCreel(); removeTelBeam(); _quotaScene=false; _phoneShown=false;
   const next=nextFishingBiome(); _forceWeather=nextFishingWeather(); fade(1,500);
-  setTimeout(()=>{ genBiome(next); setupFishingGrounds(); state=ST.FISHING; $('#fishHud').style.display='block'; fade(0,600);
+  setTimeout(async ()=>{ await genBiome(next); setupFishingGrounds(); state=ST.FISHING; $('#fishHud').style.display='block'; fade(0,600);
     toast('🎣 New waters: '+BIOMES[next].key,'var(--neon2)',2600); }, 520);
 }
 { const nb=$('#fishPhoneNext'), sb=$('#fishPhoneStay');   // wire the telepathy phone menu once
@@ -9691,8 +9728,8 @@ function startGame(){
   // build the world + compile shaders behind the loading hologram so flight starts hitch-free
   level=1;                              // fresh launch starts at level 1
   const first = enabledModes.fisherman ? pickFishingBiome() : (enabledBiomes.includes(0)?0:(enabledBiomes[0]??0));
-  setTimeout(()=>{ $('#loadfill').style.width='70%';
-    genBiome(first);                   // (also runs renderer.compile internally)
+  setTimeout(async ()=>{ $('#loadfill').style.width='70%';
+    await genBiome(first);             // chunked across frames — the loading bar keeps painting smoothly while this runs
     warmRender();                      // upload the first biome behind the loading hologram → flight starts hitch-free
     setTimeout(()=>{ $('#loadfill').style.width='100%';
       setTimeout(()=>{
@@ -9734,8 +9771,8 @@ $('#restartBtn').onclick=()=>{ Audio.sfx.ui(); Audio.sfx.launch();
   $('#menu').classList.add('hidden');
   $('#startBtn').style.display=''; $('#resumeGameBtn').style.display='none'; $('#restartBtn').style.display='none';
   $('#loading').classList.remove('hidden'); $('#loadfill').style.width='30%';
-  setTimeout(()=>{ $('#loadfill').style.width='70%';
-    genBiome(curBiomeIdx);
+  setTimeout(async ()=>{ $('#loadfill').style.width='70%';
+    await genBiome(curBiomeIdx);       // chunked across frames — the loading bar keeps painting smoothly while this runs
     setTimeout(()=>{ $('#loadfill').style.width='100%';
       setTimeout(()=>{
         fade(1,0); $('#loading').classList.add('hidden'); $('#loadfill').style.width='0%';
@@ -10030,8 +10067,8 @@ function startAtLevel(lvl){
   const timeKeys=Object.keys(enabledTimes).filter(k=>enabledTimes[k]);
   _forceWeather=timeKeys.length?pick(timeKeys):'day';
   const first=enabledModes.fisherman?pickFishingBiome():pick(enabledBiomes);
-  setTimeout(()=>{ $('#loadfill').style.width='70%';
-    genBiome(first);
+  setTimeout(async ()=>{ $('#loadfill').style.width='70%';
+    await genBiome(first);             // chunked across frames — the loading bar keeps painting smoothly while this runs
     setTimeout(()=>{ $('#loadfill').style.width='100%';
       setTimeout(()=>{
         fade(1,0); $('#loading').classList.add('hidden'); $('#loadfill').style.width='0%';
@@ -10208,6 +10245,21 @@ function warmup(){
   chasers.length=0;
 }
 warmup();
+// warm every shader/texture variant NOW, behind the still-hidden splash, instead of waiting until 60ms after the
+// player clicks start — by the time they see & click "START GAME" everything is already compiled, so the menu
+// and the first flight both start completely hitch-free. preloadAssets() is idempotent (_preloaded guard) so
+// the fallback call in enterFromGate is harmless if this one somehow fails silently.
+preloadAssets();
+// ---- reveal the splash only once it's guaranteed to look right: webfont loaded (no FOUT reflow) and the
+// viewport/canvas settled at its real size (mobile browsers can still be resolving address-bar collapse etc.
+// a frame or two after the module script starts). Until then #audioGate sits at opacity:0 over the correctly
+// -coloured body background, so there's nothing wrong-sized or unstyled to flash — just a brief hold.
+(async ()=>{
+  try{ if(document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, new Promise(r=>setTimeout(r,1200))]); }catch(_){}
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));   // let one full layout/paint settle
+  applyViewport(); renderer.setSize(innerWidth,innerHeight); makeFrameTex();   // re-measure now that things have settled (covers the mobile toolbar-collapse case)
+  const gate=$('#audioGate'); if(gate) gate.classList.add('ready');
+})();
 function genBiomePreview(){ // light preview behind menu (farm) without targets noise
   setTimeOfDay('sunset', BIOMES[0]);   // gorgeous sunset backdrop behind the cockpit menu
   const gGeo=new THREE.PlaneGeometry(WORLD*2.2,WORLD*2.2,40,40);
