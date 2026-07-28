@@ -1145,6 +1145,7 @@ function adaptResolution(dt){
   if(r!==_pixRatio){ _pixRatio=r; renderer.setPixelRatio(r); makeFrameTex(); _prCooldown=1.2; }   // rebuild blur target to the new size
 }
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate=false; renderer.shadowMap.needsUpdate=true;   // perf: redrawing every caster into the light's depth map is the priciest part of a busy frame — worst in dense biomes like the city (lots of buildings/traffic/pedestrians all casting). The sun barely moves frame-to-frame, so refresh the map on a throttle (see updateShadowFollow) instead of 60x/sec — free performance, not lost quality.
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15;
 $('#app').appendChild(renderer.domElement);
 
@@ -1212,7 +1213,25 @@ sunMoon.position.copy(SUN_DIR).multiplyScalar(180); sunMoon.castShadow=true;
 sunMoon.shadow.mapSize.set(1024,1024);   // perf: 1k shadow map (was 2k) — big fill/VRAM win on weak GPUs
 const sc=sunMoon.shadow.camera; sc.left=-180;sc.right=180;sc.top=180;sc.bottom=-180; sc.near=1; sc.far=560;
 sunMoon.shadow.bias=-0.0004;
-scene.add(sunMoon); scene.add(sunMoon.target);   // target stays at origin -> consistent shadow angle
+scene.add(sunMoon); scene.add(sunMoon.target);
+
+// ---- shadow-frustum follow: keep the sun's shadow box centred on wherever the player actually is ----
+// Previously the light + its target sat locked to world origin forever, so the shadow frustum (only ±180 units
+// wide) silently ran out of coverage the moment a level's geometry (e.g. a big city biome) sat away from origin —
+// buildings out there just came up shadowless. Recentring on the camera fixes that AND, combined with the
+// throttle above, means the (expensive) depth pass only has to be redrawn when it's actually worth it.
+let _shadowFocusX=0,_shadowFocusZ=0,_shadowClock=0,_sunDirCur=SUN_DIR.clone();
+const SHADOW_REFRESH_DT=1/15;   // recompute at a fixed ~15Hz cap — plenty for a slow-moving sun, a big cut from 60Hz in a heavy scene
+const SHADOW_FOLLOW_SNAP=6;    // world units of drift before we bother re-centring (ignores small camera jitter)
+function updateShadowFollow(dt,fx,fz){
+  _shadowClock+=dt;
+  const moved=Math.hypot(fx-_shadowFocusX,fz-_shadowFocusZ)>SHADOW_FOLLOW_SNAP;
+  if(_shadowClock<SHADOW_REFRESH_DT && !moved) return;
+  _shadowClock=0; _shadowFocusX=fx; _shadowFocusZ=fz;
+  sunMoon.target.position.set(fx,0,fz); sunMoon.target.updateMatrixWorld();
+  sunMoon.position.set(fx+_sunDirCur.x*180, _sunDirCur.y*180, fz+_sunDirCur.z*180);
+  renderer.shadowMap.needsUpdate=true;
+}
 
 // stars (hidden during day)
 let starsPoints=null;
@@ -1544,7 +1563,9 @@ function setTimeOfDay(mode, B){
   curWeather=mode;
   const day=mode==='day', sunset=mode==='sunset', night=mode==='night';
   const dir = sunset?SUN_DIR_SET:SUN_DIR_DAY;
-  sunMoon.position.copy(dir).multiplyScalar(180);
+  _sunDirCur.copy(dir);
+  sunMoon.position.set(_shadowFocusX+dir.x*180, dir.y*180, _shadowFocusZ+dir.z*180);
+  renderer.shadowMap.needsUpdate=true;   // light direction just changed — don't wait for the throttle
   // body: sun for day/sunset, moon for night
   sunDisc.visible=sunHalo.visible=!night; moonDisc.visible=moonHalo.visible=night;
   if(!night){ sunDisc.position.copy(dir).multiplyScalar(480); sunHalo.position.copy(dir).multiplyScalar(486);  // halo a touch behind the disc
@@ -5752,6 +5773,7 @@ function frame(){
     _tEl.overlay.classList.toggle('on', playMode||state===ST.DEFENSE||fishing);
     const tMode = state===ST.DEFENSE ? 'fbi' : (playMode ? 'saucer' : (fishing ? 'angler' : null));
     if(tMode && tMode!==_tModeShown){ window._showTouchMode(tMode); _tModeShown=tMode; }   // only swap button set when the mode actually changes
+    if(_tEl.move) _tEl.move.style.visibility=(fishing&&_fishShopOpen)?'hidden':'visible';   // the L-thumb joystick has nothing to steer while the Bait & Tackle shop menu is up — hide it there, restore everywhere else
     if(fishing){
       // relabel the two context buttons from the live map (computed each frame in _foldFishTouch); hide them during the cutscenes that own input
       const m=_fishTouchMap, inCut=_fishIntro||_shopCut||_quotaScene||_fishShopOpen;
@@ -5949,6 +5971,7 @@ function frame(){
   if(state!==ST.DEFENSE && state!==ST.FADE && state!==ST.FISHING && _enfAbductT<=0) updateCamera(dt,T);   // defense/fade/fishing hold their own camera; the enforcer-abduct cutscene owns the camera too
   if(!usingPad && state!==ST.DEFENSE){ _cursorIdleT+=dt; if(_cursorIdleT>3.0) showCursor(false); }  // auto-fade cursor after 3s idle
   skyDome.position.copy(camera.position);                 // keep the gradient sky infinitely far
+  updateShadowFollow(dt, camera.position.x, camera.position.z);   // recentre + (throttled) refresh the shadow map on wherever the player actually is
   if(CloudLayer){ for(const s of CloudLayer.children){ s.position.x+=(s.userData.spd||4)*dt; if(s.position.x>760) s.position.x-=1520; } }   // slow cloud drift (wraps)
   const _lowFar=camera.far<560;                           // low draw distance → pull the sky bodies inside the far plane so they don't clip
   [sunHalo,sunDisc,moonHalo,moonDisc].forEach(d=>{ if(!d.visible) return;
