@@ -5305,8 +5305,16 @@ function absorb(t){
   // the clear once the beam catches nothing (see the quotaMet check after the beam loop). Police count toward quota too.
   if(abducted>=quota){
     if(!quotaMet){ quotaMet=true; toast('QUOTA MET, EARN EXTRA DNA!','var(--neon)'); }
-    else { extras++; const bonus=Math.round(U.points*0.5*extras); score+=bonus; $('#scoreVal').textContent=Math.floor(score);
-      toast('🧬 EXTRA ×'+extras+'   +'+bonus+' DNA','var(--warn)'); }
+    // extras track BEINGS past the quota line, not grab events — so the clear screen's "(+N extra)" always equals
+    // abducted-quota. A fare-carrying taxi is 2 beings in one grab (and the grab that MEETS quota can itself overshoot
+    // by one), both of which the old per-grab extras++ silently swallowed: 72/60 on METROPOLIS read "+10 extra".
+    const over=abducted-quota;
+    if(over>extras){
+      let bonus=0;
+      while(extras<over){ extras++; bonus+=Math.round(U.points*0.5*extras); }   // each being keeps its own escalating step
+      score+=bonus; $('#scoreVal').textContent=Math.floor(score);
+      toast('🧬 EXTRA ×'+extras+'   +'+bonus+' DNA','var(--warn)');
+    }
   }
 }
 
