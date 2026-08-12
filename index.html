@@ -3226,6 +3226,46 @@ function buildRoadRibbon(parent,a,b,width,others,polyUnits=-3){
       p.z=clamp(lerp(cp[i].z,p.z+tnz*nudge*0.12,0.3),-WORLD*0.95,WORLD*0.95);
     }
   }
+  // STRAIGHT WATER CROSSINGS: the three nudge passes above shove points sideways to hunt low/dry ground — and the
+  // goldilocks pass literally steers AWAY from water — so the path develops a lateral jog right at the shoreline, i.e.
+  // exactly where a bridge/causeway springs. Every span that crosses water (plus its approaches) is forced dead straight
+  // here. All the nudging is purely lateral along the fixed base normal (tnx,tnz), so the path is chord + o[i]·n; making
+  // o[i] AFFINE in i over a range makes that range a perfectly straight line (chord is affine in i too). A smoothstep
+  // blend either side eases back onto the wandering path with matching tangent (w'=0 at the straight edge) — no new kink.
+  {
+    const segLen=Math.hypot(b.x-a.x,b.z-a.z)/N||1;
+    const APPROACH=Math.max(2,Math.round(30/segLen));   // ~30u of dead-straight road on each bank before/after the water
+    const BLEND=Math.max(2,Math.round(30/segLen));      // ~30u easing back to the terrain-following path
+    const off=new Array(N+1);
+    for(let i=0;i<=N;i++){ const t=i/N, bx=lerp(a.x,b.x,t), bz=lerp(a.z,b.z,t);
+      off[i]=(pts[i].x-bx)*tnx+(pts[i].z-bz)*tnz; }
+    // contiguous wet runs, grown by the approach margin and merged where they overlap
+    const spans=[];
+    for(let i=0;i<=N;){
+      if(heightAt(pts[i].x,pts[i].z)>=WATER_LEVEL+0.3){ i++; continue; }
+      const wS=i; while(i<=N && heightAt(pts[i].x,pts[i].z)<WATER_LEVEL+0.3) i++;
+      const s=Math.max(0,wS-APPROACH), e=Math.min(N,i-1+APPROACH);
+      const prev=spans[spans.length-1];
+      if(prev && s<=prev.e+1) prev.e=Math.max(prev.e,e); else spans.push({s,e});
+    }
+    for(const sp of spans){
+      const s=sp.s, e=sp.e, span=e-s;
+      if(span<2) continue;
+      const o0=off[s], o1=off[e];
+      const lin=i=>lerp(o0,o1,(i-s)/span);            // affine → straight
+      for(let i=s;i<=e;i++) off[i]=lin(i);
+      // ease back on either side: smoothstep from the straight line's own extension out to the original offsets
+      const inOther=i=>spans.some(o=>o!==sp && i>=o.s && i<=o.e);   // never bend a neighbouring crossing's straight run
+      for(let k=1;k<=BLEND;k++){
+        const sm=t=>t*t*(3-2*t), w=sm(1-k/(BLEND+1));
+        const i0=s-k; if(i0>=0 && !inOther(i0)) off[i0]=lerp(off[i0], lin(i0), w);
+        const i1=e+k; if(i1<=N && !inOther(i1)) off[i1]=lerp(off[i1], lin(i1), w);
+      }
+    }
+    if(spans.length) for(let i=0;i<=N;i++){ const t=i/N;
+      pts[i].x=clamp(lerp(a.x,b.x,t)+tnx*off[i],-WORLD*0.95,WORLD*0.95);
+      pts[i].z=clamp(lerp(a.z,b.z,t)+tnz*off[i],-WORLD*0.95,WORLD*0.95); }
+  }
   const verts=[], idx=[], uv=[], dir=new THREE.Vector3(); const rys=new Array(N+1), archSpan=new Array(N+1).fill(false);
   const shoulder=width*0.85;
   // pass 1: level road-top heights, lightly smoothed along the length so the top stays flat
